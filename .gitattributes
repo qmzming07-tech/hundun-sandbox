@@ -1,0 +1,2 @@
+# 文本文件在仓库和工作区都用 LF，避免 Windows 上 Godot 重写 .import 等文件后被误报为已修改。
+* text=auto eol=lf
