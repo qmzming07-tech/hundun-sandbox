@@ -101,7 +101,10 @@ func test_default_clock_is_real_time() -> void:
 	var steps := {"n": 0}
 	s.add(func() -> bool:
 		steps["n"] += 1
-		OS.delay_usec(500)
+		# 按时钟忙等，不用 OS.delay_usec：Windows 的休眠粒度约 1–2 ms，睡 0.5 ms 实际会睡约 2 ms
+		var until := Time.get_ticks_usec() + 500
+		while Time.get_ticks_usec() < until:
+			pass
 		return false)
 	var st := s.run_frame()
 	assert_true(st.steps >= 3 and st.steps <= 6, "真实时钟下 2ms 预算应执行约 4 步，实际 %d" % st.steps)
