@@ -14,15 +14,15 @@ var margin := 1
 var grid: WorldGrid
 var scheduler: FrameBudgetScheduler
 
-var _tile_set: TileSet
+var _art: TileArt
 var _views: Dictionary = {}          # 可视坐标 Vector2i -> ChunkView
 var _by_logical: Dictionary = {}     # 逻辑坐标 Vector2i -> Array[ChunkView]
 var _pool: Array[ChunkView] = []
 var _core: Array[Vector2i] = []      # 镜头矩形本身覆盖的可视 chunk（不含 margin）
 
 
-func setup(p_grid: WorldGrid, p_scheduler: FrameBudgetScheduler, tile_set: TileSet) -> void:
-	_tile_set = tile_set
+func setup(p_grid: WorldGrid, p_scheduler: FrameBudgetScheduler, art: TileArt) -> void:
+	_art = art
 	scheduler = p_scheduler
 	bind_grid(p_grid)
 
@@ -31,10 +31,12 @@ func setup(p_grid: WorldGrid, p_scheduler: FrameBudgetScheduler, tile_set: TileS
 func bind_grid(p_grid: WorldGrid) -> void:
 	if grid != null and grid.cell_changed.is_connected(_on_cell_changed):
 		grid.cell_changed.disconnect(_on_cell_changed)
+		grid.chunk_loaded.disconnect(_on_chunk_loaded)
 	for v: Vector2i in _views.keys():
 		_release(v)
 	grid = p_grid
 	grid.cell_changed.connect(_on_cell_changed)
+	grid.chunk_loaded.connect(_on_chunk_loaded)
 
 
 ## view_rect_px：镜头可见范围（像素，可视坐标）。
@@ -102,12 +104,12 @@ func _task_key(v: Vector2i) -> String:
 func _acquire(v: Vector2i, prio: int) -> void:
 	var view: ChunkView
 	if _pool.is_empty():
-		view = ChunkView.new(_tile_set)
+		view = ChunkView.new(_art)
 		add_child(view)
 	else:
 		view = _pool.pop_back()
 	var logical := Vector2i(grid.shape.wrap_chunk_x(v.x), v.y)
-	view.assign(v, logical)
+	view.assign(v, logical, grid)
 	_views[v] = view
 	if not _by_logical.has(logical):
 		_by_logical[logical] = []
@@ -133,12 +135,39 @@ func _release(v: Vector2i) -> void:
 	_pool.append(view)
 
 
+## 一格变了：它自己和四个邻格的图集格子都可能要换（邻格可能在别的 chunk 里）。
 func _on_cell_changed(x: int, y: int) -> void:
-	var logical := grid.shape.chunk_of(x, y)
-	var lx := x % WorldShape.CHUNK_SIZE
-	var ly := y % WorldShape.CHUNK_SIZE
-	var v := grid.get_cell(x, y)
-	for view: ChunkView in _by_logical.get(logical, []):
-		# 还没画到的行稍后绘制时会读到新值
-		if ly < view.painted_rows:
-			view.set_local(lx, ly, v)
+	for d: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+		_refresh_cell(x + d.x, y + d.y)
+
+
+## 一个 chunk 刚加载：相邻 chunk 朝向它的那一排格子此前把它当作“相连”画的，要按真实内容重画。
+func _on_chunk_loaded(coord: Vector2i) -> void:
+	var n := WorldShape.CHUNK_SIZE
+	var x0 := coord.x * n
+	var y0 := coord.y * n
+	# 先看四个相邻 chunk 有没有正在显示的视图，没有就什么都不用做（大多数加载都是这样）
+	if _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x - 1), coord.y)):
+		for i in n:
+			_refresh_cell(x0 - 1, y0 + i)
+	if _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x + 1), coord.y)):
+		for i in n:
+			_refresh_cell(x0 + n, y0 + i)
+	if _by_logical.has(Vector2i(coord.x, coord.y - 1)):
+		for i in n:
+			_refresh_cell(x0 + i, y0 - 1)
+	if _by_logical.has(Vector2i(coord.x, coord.y + 1)):
+		for i in n:
+			_refresh_cell(x0 + i, y0 + n)
+
+
+func _refresh_cell(x: int, y: int) -> void:
+	if not grid.shape.in_bounds_y(y):
+		return
+	var wx := grid.shape.wrap_x(x)
+	var logical := grid.shape.chunk_of(wx, y)
+	var views: Array = _by_logical.get(logical, [])
+	if views.is_empty():
+		return
+	for view: ChunkView in views:
+		view.refresh_local(wx % WorldShape.CHUNK_SIZE, y % WorldShape.CHUNK_SIZE)

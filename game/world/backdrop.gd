@@ -1,0 +1,132 @@
+class_name Backdrop
+extends Node2D
+## 视差背景：天空、星海、天体、远峰、台地、近山脊，以及地下的地壳与深层远景。画在屏幕空间（放进底层 CanvasLayer）。
+##
+## 环形世界：水平相位用连续累计的镜头位移（cam_x 不取模，由 main 按最短路累加），再按各层贴图宽度取模，
+## 所以主角穿过接缝、镜头瞬移一整圈时背景不会跳。竖直方向以“平均地平线”为基准，每层有自己的竖直视差。
+## 素材缺失时整层跳过；全都没有时只剩清屏色，与灰盒期一样。
+
+## 参考画面高 360 像素（见 docs/art/batch-01）：各层顶边与地平线在参考画面中的 y
+const REF_HORIZON := 264.0
+## id、水平视差、竖直视差、参考顶边 y
+const SKY_LAYERS := [
+	["bg.far_peaks", 0.10, 0.25, 64.0],
+	["bg.mid_mesa", 0.25, 0.40, 96.0],
+	["bg.near_ridge", 0.45, 0.60, 155.0],
+]
+const SKY_FY := 0.15
+const STARS_FX := 0.02
+const BODY_FX := 0.04
+## 天体在参考画面中的位置（相对屏幕宽度的比例，参考 y）
+const SUN_AT := Vector2(0.70, 36.0)
+const MOON_AT := Vector2(0.22, 72.0)
+const CAVE_FX := 0.2
+
+var art: ArtManifest
+## 镜头中心（世界像素，x 为连续累计值）、缩放、视口大小
+var cam := Vector2.ZERO
+var zoom := 1.0
+var view_size := Vector2(1280, 720)
+## 世界像素：平均地平线、地壳远景起点、深层远景起点
+var horizon_y := 0.0
+var crust_y := 0.0
+var deep_y := 0.0
+
+var _edge_colors: Dictionary = {}
+
+
+func _ready() -> void:
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+
+
+func set_view(p_cam: Vector2, p_zoom: float, p_view_size: Vector2) -> void:
+	cam = p_cam
+	zoom = p_zoom
+	view_size = p_view_size
+	queue_redraw()
+
+
+## 背景像素放大倍数：拉远镜头时背景不缩小（远景本来就几乎不随镜头缩放），拉近时与方块同步放大。
+func art_scale() -> float:
+	return maxf(1.0, roundf(zoom))
+
+
+## 世界 y 在屏幕上的位置，按竖直视差 fy 衰减。
+func screen_y(world_y: float, fy: float) -> float:
+	return view_size.y * 0.5 + (world_y - cam.y) * zoom * fy
+
+
+func _draw() -> void:
+	if art == null:
+		return
+	var s := art_scale()
+	var w := view_size.x
+	# 天空：竖直色阶，上下用两端颜色补满
+	var sky_line := screen_y(horizon_y, SKY_FY)
+	var sky_top := sky_line - REF_HORIZON * s
+	var sky := art.texture("bg.sky")
+	if sky != null:
+		var h := sky.get_height() * s
+		draw_rect(Rect2(0, 0, w, maxf(0.0, sky_top)), _edge_color("bg.sky", true))
+		draw_texture_rect(sky, Rect2(0, sky_top, w, h), false)
+		draw_rect(Rect2(0, sky_top + h, w, maxf(0.0, view_size.y - sky_top - h)), _edge_color("bg.sky", false))
+	# 星海：只铺在天际线以上
+	var stars := art.texture("bg.stars")
+	if stars != null:
+		var bottom := sky_top + (REF_HORIZON - 80.0) * s
+		if bottom > 0.0:
+			_draw_tiled(stars, Rect2(0, 0, w, bottom), STARS_FX, Vector2(0, -sky_top / s), s)
+	_draw_bodies(sky_top, s)
+	var last_bottom := -1.0
+	var last_id := ""
+	for l: Array in SKY_LAYERS:
+		var tex := art.texture(l[0])
+		if tex == null:
+			continue
+		var top := screen_y(horizon_y, l[2]) - (REF_HORIZON - float(l[3])) * s
+		var h := tex.get_height() * s
+		_draw_tiled(tex, Rect2(0, top, w, h), l[1], Vector2.ZERO, s)
+		last_bottom = top + h
+		last_id = l[0]
+	if last_id != "" and last_bottom < view_size.y:
+		draw_rect(Rect2(0, last_bottom, w, view_size.y - last_bottom), _edge_color(last_id, false))
+	# 地下远景：与世界竖直对齐，盖住天空各层（地表方块与背景墙再盖在它上面）
+	for pair: Array in [["bg.cave_crust", crust_y], ["bg.cave_deep", deep_y]]:
+		var tex := art.texture(pair[0])
+		var top := screen_y(pair[1], 1.0)
+		if tex == null or top >= view_size.y:
+			continue
+		top = maxf(top, 0.0)
+		var phase_y := (top - view_size.y * 0.5) / s + cam.y * zoom * CAVE_FX / s
+		_draw_tiled(tex, Rect2(0, top, w, view_size.y - top), CAVE_FX, Vector2(0, phase_y), s)
+
+
+func _draw_bodies(sky_top: float, s: float) -> void:
+	var tex := art.texture("bg.sky_body")
+	if tex == null:
+		return
+	var shift := fposmod(cam.x * zoom * BODY_FX, view_size.x + 96.0 * s)
+	for item: Array in [[SUN_AT, Rect2(0, 0, 48, 48)], [MOON_AT, Rect2(48, 16, 32, 32)]]:
+		var at: Vector2 = item[0]
+		var src: Rect2 = item[1]
+		var x := fposmod(at.x * view_size.x - shift + 48.0 * s, view_size.x + 96.0 * s) - 48.0 * s
+		draw_texture_rect_region(tex, Rect2(x, sky_top + at.y * s, src.size.x * s, src.size.y * s), src)
+
+
+## 平铺绘制：dest 为屏幕矩形；水平相位 = 镜头 x × 缩放 × 视差 ÷ 放大倍数，按贴图宽取模（依赖 texture_repeat）。
+func _draw_tiled(tex: Texture2D, dest: Rect2, fx: float, phase: Vector2, s: float) -> void:
+	var tw := float(tex.get_width())
+	var th := float(tex.get_height())
+	var px := fposmod((cam.x * zoom * fx - view_size.x * 0.5) / s, tw)
+	var py := fposmod(phase.y, th) if phase.y != 0.0 else 0.0
+	draw_texture_rect_region(tex, dest, Rect2(px, py, dest.size.x / s, dest.size.y / s))
+
+
+## 贴图顶行或底行中间的颜色，用来补满贴图上下的空白。
+func _edge_color(id: String, top: bool) -> Color:
+	var key := "%s:%s" % [id, top]
+	if not _edge_colors.has(key):
+		var img := art.texture(id).get_image()
+		var y := 0 if top else img.get_height() - 1
+		_edge_colors[key] = img.get_pixel(img.get_width() / 2, y)
+	return _edge_colors[key]
