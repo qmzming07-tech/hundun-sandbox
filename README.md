@@ -10,4 +10,4 @@ GODOT=/path/to/godot tools/run_tests.sh
 
 协作约定见 [AGENTS.md](AGENTS.md)，审查接口见 [review/README.md](review/README.md)，美术规范见 [art/STYLE.md](art/STYLE.md)，技术决定见 [docs/adr/](docs/adr/)。
 
-当前进度：阶段 0（基建与设定数字化）完成。
+当前进度：阶段 1（世界技术原型）。试玩方法见 [docs/playtest/README.md](docs/playtest/README.md)。

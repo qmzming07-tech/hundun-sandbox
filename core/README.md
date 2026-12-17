@@ -6,5 +6,6 @@
 |------|------|----------|
 | 位格 | `rank/rank_value.gd`、`rank/rank_check.gd` | `world-data/rules/rank_check.md` |
 | 数据读取 | `data/world_data.gd` | 读取 world-data 子模块 |
+| 方块登记 | `world/tile_registry.gd` | 方块 id 与运行期序号互相映射，附带实心与位格 |
 
 计划中（阶段 2–3）：灵机经济、修行进度、出力档位。
