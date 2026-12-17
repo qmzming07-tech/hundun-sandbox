@@ -1,0 +1,12 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+export.cfg
+export_credentials.cfg
+
+# Python
+__pycache__/
+*.pyc
+
+.DS_Store

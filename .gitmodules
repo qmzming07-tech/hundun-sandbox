@@ -1,0 +1,3 @@
+[submodule "world-data"]
+	path = world-data
+	url = ../hundun-lore

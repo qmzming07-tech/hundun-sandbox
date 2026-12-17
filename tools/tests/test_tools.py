@@ -1,0 +1,202 @@
+"""游戏仓库工具的自测：分层检查、审查结论校验、素材验收、审查包生成都必须能发现问题。"""
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import check_assets  # noqa: E402
+import check_layers  # noqa: E402
+import check_review_result  # noqa: E402
+import make_review_packet  # noqa: E402
+from artlib import hex_to_rgb, load_palette, palette_rgb, world_entries  # noqa: E402
+
+
+class TmpDir(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="tools-"))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write(self, rel: str, text: str) -> Path:
+        p = self.tmp / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        return p
+
+
+class CheckLayersTest(TmpDir):
+    def test_real_project_is_clean(self):
+        self.assertEqual(check_layers.check(ROOT), [])
+
+    def test_core_extends_node(self):
+        self.write("core/a.gd", "extends Node\n")
+        self.assertTrue(any("继承了 Node" in p for p in check_layers.check(self.tmp)))
+
+    def test_core_uses_scene_tree(self):
+        self.write("core/a.gd", "extends RefCounted\nfunc f():\n\tget_tree().quit()\n")
+        self.assertTrue(any("场景树" in p for p in check_layers.check(self.tmp)))
+
+    def test_core_references_game_path(self):
+        self.write("core/a.gd", 'extends RefCounted\nconst X = preload("res://game/main.gd")\n')
+        self.assertTrue(any("上层 game/" in p for p in check_layers.check(self.tmp)))
+
+    def test_sim_uses_game_class(self):
+        self.write("game/hud.gd", "class_name Hud\nextends Node\n")
+        self.write("sim/world.gd", "extends RefCounted\nvar h: Hud\n")
+        self.assertTrue(any("类 Hud" in p for p in check_layers.check(self.tmp)))
+
+    def test_comments_and_strings_ignored(self):
+        self.write("game/hud.gd", "class_name Hud\nextends Node\n")
+        self.write("core/a.gd", 'extends RefCounted\n# 不要用 get_tree 或 Hud\nvar s := "Hud"\n')
+        self.assertEqual(check_layers.check(self.tmp), [])
+
+    def test_downward_dependency_allowed(self):
+        self.write("core/r.gd", "class_name R\nextends RefCounted\n")
+        self.write("game/m.gd", "extends Node\nvar r := R.new()\n")
+        self.assertEqual(check_layers.check(self.tmp), [])
+
+
+class CheckReviewResultTest(TmpDir):
+    def result(self, name="0001", **over) -> Path:
+        doc = {"packet": "0001", "reviewer": "gpt-6.3-astra", "verdict": "approve", "findings": []}
+        doc.update(over)
+        return self.write(f"{name}.json", json.dumps(doc, ensure_ascii=False))
+
+    def finding(self, **over):
+        f = {"id": "F1", "severity": "minor", "category": "tests", "issue": "缺少接缝测试"}
+        f.update(over)
+        return f
+
+    def code(self, p: Path) -> int:
+        return check_review_result.check(p)[0]
+
+    def test_approve_passes(self):
+        self.assertEqual(self.code(self.result()), 0)
+
+    def test_minor_and_major_pass(self):
+        p = self.result(verdict="changes_requested",
+                        findings=[self.finding(), self.finding(id="F2", severity="major")])
+        self.assertEqual(self.code(p), 0)
+
+    def test_blocker_blocks(self):
+        p = self.result(verdict="changes_requested", findings=[self.finding(severity="blocker")])
+        self.assertEqual(self.code(p), 1)
+
+    def test_bad_json(self):
+        self.assertEqual(self.code(self.write("0001.json", "{oops")), 2)
+
+    def test_bad_enum(self):
+        self.assertEqual(self.code(self.result(verdict="lgtm")), 2)
+
+    def test_filename_mismatch(self):
+        self.assertEqual(self.code(self.result(name="0002")), 2)
+
+    def test_redline_must_be_blocker(self):
+        p = self.result(verdict="changes_requested", findings=[self.finding(redline=1)])
+        self.assertEqual(self.code(p), 2)
+
+    def test_approve_with_blocker_is_invalid(self):
+        self.assertEqual(self.code(self.result(findings=[self.finding(severity="blocker")])), 2)
+
+    def test_duplicate_finding_ids(self):
+        p = self.result(verdict="comment", findings=[self.finding(), self.finding()])
+        self.assertEqual(self.code(p), 2)
+
+
+class CheckAssetsTest(TmpDir):
+    def setUp(self):
+        super().setUp()
+        self.entries = world_entries()
+        self.palette = palette_rgb()
+        colors = {c["name"]: hex_to_rgb(c["hex"]) for c in load_palette()}
+        self.sand = colors["浅砂"] + (255,)
+        self.glow = colors["灵光"] + (255,)
+
+    def png(self, name, size=(16, 16), color=None, mode="RGBA") -> Path:
+        p = self.tmp / name
+        Image.new(mode, size, color or self.sand).save(p)
+        return p
+
+    def problems(self, p: Path) -> list[str]:
+        return check_assets.check_file(p, self.entries, self.palette).problems
+
+    def test_good_tile(self):
+        self.assertEqual(self.problems(self.png("tile.weathered_sand.png")), [])
+
+    def test_atlas_size_ok(self):
+        self.assertEqual(self.problems(self.png("tile.red_shale.png", (64, 64))), [])
+
+    def test_unknown_id(self):
+        self.assertTrue(any("不是 world-data" in m for m in self.problems(self.png("tile.nope.png"))))
+
+    def test_wrong_size(self):
+        self.assertTrue(any("尺寸" in m for m in self.problems(self.png("tile.red_shale.png", (17, 16)))))
+
+    def test_off_palette(self):
+        p = self.png("tile.red_shale.png", color=(1, 2, 3, 255))
+        self.assertTrue(any("调色板" in m for m in self.problems(p)))
+
+    def test_semi_transparent(self):
+        p = self.png("tile.red_shale.png", color=self.sand[:3] + (128,))
+        self.assertTrue(any("半透明" in m for m in self.problems(p)))
+
+    def test_not_rgba(self):
+        p = self.png("tile.red_shale.png", color=self.sand[:3], mode="RGB")
+        self.assertTrue(any("RGBA" in m for m in self.problems(p)))
+
+    def test_mundane_with_supernatural_color(self):
+        p = self.png("tile.weathered_sand.png", color=self.glow)
+        self.assertTrue(any("超凡色" in m for m in self.problems(p)))
+
+    def test_supernatural_tile_may_glow(self):
+        self.assertEqual(self.problems(self.png("tile.lingshi_vein.low.png", color=self.glow)), [])
+
+    def test_cli_apply_copies_only_passing(self):
+        src, dest = self.tmp / "src", self.tmp / "dest"
+        src.mkdir()
+        Image.new("RGBA", (16, 16), self.sand).save(src / "tile.red_shale.png")
+        Image.new("RGBA", (8, 8), self.sand).save(src / "tile.ruin_brick.png")
+        code = check_assets.main(["--source", str(src), "--dest", str(dest),
+                                  "--report", str(self.tmp / "r.md"), "--apply"])
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(p.name for p in dest.iterdir()), ["tile.red_shale.png"])
+        self.assertIn("tile.ruin_brick.png", (self.tmp / "r.md").read_text(encoding="utf-8"))
+
+    def test_placeholders_pass(self):
+        for p in sorted((ROOT / "assets/placeholder").glob("*.png")):
+            self.assertEqual(self.problems(p), [], p.name)
+
+
+class ReviewPacketTest(TmpDir):
+    def test_packet_contains_all_sections(self):
+        code = make_review_packet.main(["--base", "HEAD", "--goal", "自测", "--skip-tests",
+                                        "--id", "9999", "--out-dir", str(self.tmp)])
+        self.assertEqual(code, 0)
+        text = (self.tmp / "9999.md").read_text(encoding="utf-8")
+        for heading in ["改动目标", "完整 diff", "设定条目", "AGENTS.md", "审查清单", "设定红线", "测试结果", "输出格式"]:
+            self.assertIn(heading, text)
+        self.assertIn('"packet": "9999"', text)
+
+    def test_touched_entries_includes_canon_text(self):
+        text = make_review_packet.touched_entries('+ var t := data.rank_of("realm.tuifan")')
+        self.assertIn("realm.tuifan", text)
+        self.assertIn("总档 三.1 原文", text)
+
+    def test_next_id_increments(self):
+        (self.tmp / "0001.md").write_text("x")
+        (self.tmp / "0007.md").write_text("x")
+        self.assertEqual(make_review_packet.next_id(self.tmp), "0008")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "审查结论",
+  "type": "object",
+  "required": ["packet", "reviewer", "verdict", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "packet": {"type": "string", "pattern": "^[0-9]{4}$", "description": "审查包编号"},
+    "reviewer": {"type": "string", "minLength": 1, "description": "审查者，如 gpt-6.3-astra"},
+    "verdict": {"enum": ["approve", "changes_requested", "comment"]},
+    "summary": {"type": "string"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "severity", "category", "issue"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^F[0-9]+$"},
+          "severity": {"enum": ["blocker", "major", "minor"]},
+          "category": {"enum": ["correctness", "architecture", "performance", "canon", "tests"]},
+          "file": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1},
+          "issue": {"type": "string", "minLength": 1},
+          "suggestion": {"type": "string"},
+          "redline": {"type": "integer", "minimum": 1, "description": "违反的 REDLINES.md 条目编号"}
+        }
+      }
+    }
+  }
+}
