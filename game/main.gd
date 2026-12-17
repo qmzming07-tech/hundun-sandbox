@@ -6,7 +6,6 @@ const PLAYER_RANK := Vector2i(1, 1)   # 蜕凡初期
 const DEFAULT_SEED := 20261217
 const FRAME_BUDGET_USEC := 3000
 const REACH_CELLS := 14.0
-const BREAK_INTERVAL := 0.06
 const SKY_COLOR := Color("#24303f")   # 调色板“夜空蓝”
 const ZOOM_LEVELS: Array[float] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
 
@@ -33,7 +32,8 @@ var _curr_pos := Vector2.ZERO
 var _zoom_index := 2
 var _place_choices: PackedInt32Array = []
 var _place_index := 0
-var _break_cooldown := 0.0
+var _break_stroke := EditStroke.new()
+var _place_stroke := EditStroke.new()
 var _message := ""
 var _message_time := 0.0
 var _last_frame_usec := 0
@@ -225,9 +225,6 @@ func _physics_process(dt: float) -> void:
 	if autopilot.active and autopilot.after_step(body, grid):
 		_finish_autopilot()
 
-	_break_cooldown -= dt
-	if not autopilot.active:
-		_handle_edit_input()
 	_work_usec += Time.get_ticks_usec() - t0
 
 
@@ -252,9 +249,9 @@ func _process(delta: float) -> void:
 	streamer.update(body.center())
 	var st := scheduler.run_frame()
 
-	var mouse := get_global_mouse_position() / TileSetFactory.TILE_PX
-	_hover_cell = Vector2i(mouse.floor())
+	_hover_cell = _mouse_cell()
 	_cursor.queue_redraw()
+	_handle_edit_input()
 
 	_work_usec += Time.get_ticks_usec() - t0
 	if frame_ms > 0.0:
@@ -279,7 +276,11 @@ func _save_screenshot(path: String) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if grid == null:
 		return
-	if event.is_action_pressed("save_game"):
+	if event.is_action_pressed("break_block"):
+		_break_stroke.press_at(_mouse_cell())
+	elif event.is_action_pressed("place_block"):
+		_place_stroke.press_at(_mouse_cell())
+	elif event.is_action_pressed("save_game"):
 		_save_game()
 	elif event.is_action_pressed("load_game"):
 		_load_game()
@@ -301,31 +302,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		_zoom_index = maxi(_zoom_index - 1, 0)
 
 
+## 每帧处理挖掘与放置：点击在输入事件里登记，拖动时补上两帧之间经过的格子。
 func _handle_edit_input() -> void:
-	if _break_cooldown > 0.0:
-		return
-	var c := _hover_cell
-	var in_reach := Vector2(grid.shape.delta_x(body.center().x, c.x + 0.5), c.y + 0.5 - body.center().y).length() <= REACH_CELLS
-	if Input.is_action_pressed("break_block"):
-		_break_cooldown = BREAK_INTERVAL
-		if not in_reach:
-			return
+	var breaking := not autopilot.active and Input.is_action_pressed("break_block")
+	for c in _break_stroke.collect(breaking, _hover_cell):
+		if not _in_reach(c):
+			continue
 		var id := registry.id_of(grid.get_fg(c.x, c.y))
 		match grid.break_cell(c.x, c.y, player_rank):
 			WorldGrid.BreakOutcome.NULLIFIED:
 				_say("%s：位格不足，作用无效" % data.text(id))
 			WorldGrid.BreakOutcome.INVALID:
 				_say("位格值不合法")
-	elif Input.is_action_pressed("place_block") and not _place_choices.is_empty():
-		_break_cooldown = BREAK_INTERVAL
-		if not in_reach:
-			return
+	var placing := not autopilot.active and Input.is_action_pressed("place_block")
+	for c in _place_stroke.collect(placing, _hover_cell):
+		if _place_choices.is_empty() or not _in_reach(c):
+			continue
 		# 不能把方块放进自己身体里（按可视坐标比较，接缝两侧都算）
 		var cell_rect := Rect2(Vector2(c), Vector2.ONE)
 		var body_rect := Rect2(Vector2(float(c.x) + grid.shape.delta_x(float(c.x), body.position.x), body.position.y), body.size)
-		if cell_rect.intersects(body_rect):
-			return
-		grid.place_cell(c.x, c.y, _place_choices[_place_index])
+		if not cell_rect.intersects(body_rect):
+			grid.place_cell(c.x, c.y, _place_choices[_place_index])
+
+
+func _in_reach(c: Vector2i) -> bool:
+	var d := Vector2(grid.shape.delta_x(body.center().x, c.x + 0.5), c.y + 0.5 - body.center().y)
+	return d.length() <= REACH_CELLS
+
+
+func _mouse_cell() -> Vector2i:
+	return Vector2i((get_global_mouse_position() / TileSetFactory.TILE_PX).floor())
 
 
 func _finish_autopilot() -> void:
@@ -337,9 +343,9 @@ func _finish_autopilot() -> void:
 	rep["ok"] = ok
 	var line := "AUTOPILOT " + JSON.stringify(rep)
 	print(line)
-	_say("绕星一圈完成：帧间隔平均 %.2f ms、最慢 %.1f ms，超过 16.7 ms 的帧 %d；脚本平均 %.2f ms、最慢 %.1f ms；画面空洞帧 %d" % [
-		rep["avg_ms"], rep["max_ms"], rep["frames_over_16_7ms"], rep["work_avg_ms"], rep["work_max_ms"],
-		rep["unpainted_frames"]])
+	_say("绕星一圈完成：帧间隔平均 %.2f ms、最慢 %.1f ms，掉帧（超过 %.0f ms）%d 帧；脚本平均 %.2f ms、最慢 %.1f ms；画面空洞帧 %d" % [
+		rep["avg_ms"], rep["max_ms"], rep["hitch_threshold_ms"], rep["hitch_frames"], rep["work_avg_ms"],
+		rep["work_max_ms"], rep["unpainted_frames"]])
 	if _cli.has("quit"):
 		get_tree().quit(0 if ok else 1)
 

@@ -84,15 +84,27 @@ func record_frame(interval_ms: float, script_ms: float, unpainted: int, pending:
 	max_pending = maxi(max_pending, pending)
 
 
+## 显示器刷新间隔（毫秒）。无窗口或取不到时按 60 Hz。
+static func refresh_interval_ms() -> float:
+	var hz := DisplayServer.screen_get_refresh_rate()
+	return 1000.0 / (hz if hz > 1.0 else 60.0)
+
+
+## 掉帧阈值：1.5 倍刷新间隔。垂直同步下正常帧间隔就在刷新间隔上下抖动，不能用刷新间隔本身判断。
+static func hitch_threshold_ms() -> float:
+	return refresh_interval_ms() * 1.5
+
+
 static func _summary(values: PackedFloat32Array) -> Dictionary:
 	var sorted := values.duplicate()
 	sorted.sort()
 	var n := sorted.size()
 	var sum := 0.0
 	var over := 0
+	var limit := hitch_threshold_ms()
 	for v in sorted:
 		sum += v
-		if v > 1000.0 / 60.0:
+		if v > limit:
 			over += 1
 	return {
 		"avg": sum / maxi(n, 1),
@@ -111,10 +123,13 @@ func report(scheduler: FrameBudgetScheduler) -> Dictionary:
 		"avg_ms": f["avg"],
 		"p99_ms": f["p99"],
 		"max_ms": f["max"],
-		"frames_over_16_7ms": f["over"],
+		"refresh_ms": refresh_interval_ms(),
+		"hitch_threshold_ms": hitch_threshold_ms(),
+		"hitch_frames": f["over"],
 		"work_avg_ms": w["avg"],
 		"work_p99_ms": w["p99"],
 		"work_max_ms": w["max"],
+		"work_hitch_frames": w["over"],
 		"unpainted_frames": unpainted_frames,
 		"max_step_cells": max_jump,
 		"lap_completed": not stuck,

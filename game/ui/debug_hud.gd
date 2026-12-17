@@ -16,6 +16,7 @@ func _ready() -> void:
 	layer = 10
 	var panel := PanelContainer.new()
 	panel.position = Vector2(8, 8)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0, 0, 0, 0.55)
 	style.set_content_margin_all(8)

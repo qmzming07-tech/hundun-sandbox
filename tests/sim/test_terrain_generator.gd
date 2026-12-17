@@ -115,3 +115,21 @@ func test_full_size_planet_generates_quickly() -> void:
 	print("    （构建列缓存 %.1f ms，生成一个地下 chunk %.1f ms）" % [(t1 - t0) / 1000.0, (t2 - t1) / 1000.0])
 	assert_true(t1 - t0 < 500_000, "列缓存过慢")
 	assert_true(t2 - t1 < 200_000, "单个 chunk 生成过慢")
+
+
+func test_ruins_have_walk_through_doorways() -> void:
+	# 2026-12-17 试玩反馈第 5 条：遗迹外墙不应挡住步行路线
+	var brick := reg.index_of(TerrainGenerator.TILE_BRICK)
+	var checked := 0
+	for seed: int in range(1, 30):
+		var g := TerrainGenerator.new(seed, WorldShape.new(), reg)
+		for x in g.shape.width_cells:
+			if g._ruin_top[x] < 0 or g._ruin_edge[x] == 0:
+				continue
+			var base: int = g._ruin_base[x]
+			for y in range(base - TerrainGenerator.RUIN_DOOR_HEIGHT, base):
+				assert_ne(Cell.fg(g.cell_at(x, y)), brick, "种子 %d 遗迹外墙 x=%d y=%d 没有门洞" % [seed, x, y])
+			checked += 1
+		if checked >= 6:
+			break
+	assert_true(checked >= 6, "样本里遗迹太少：%d" % checked)

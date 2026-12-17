@@ -11,7 +11,10 @@ extends ChunkGenerator
 ## 生成参数暂写在本文件（PARAMS）。阶段 3 起迁入 world-data 的 maps.json，由设定仓库发布。
 
 const ID := "huangxing.layers"
-const VERSION := 1
+## 2：遗迹两侧外墙底部留 3 格门洞，步行可以穿过（2026-12-17 试玩反馈）
+const VERSION := 2
+
+const RUIN_DOOR_HEIGHT := 3
 
 const TILE_SAND := "tile.weathered_sand"
 const TILE_SHALE := "tile.red_shale"
@@ -165,7 +168,9 @@ func _ruin_cell(wx: int, y: int) -> int:
 	var base := _ruin_base[wx]
 	if y >= base:
 		return Cell.pack(_t_brick, _t_brick)   # 地基：填到实际地表
-	var outline := _ruin_edge[wx] == 1 or y == top
+	# 两侧外墙底部留门洞，步行可以穿过遗迹
+	var doorway := _ruin_edge[wx] == 1 and y >= base - RUIN_DOOR_HEIGHT and y != top
+	var outline := (_ruin_edge[wx] == 1 and not doorway) or y == top
 	if outline:
 		# 残垣：约七分之一的砖块已经风化掉
 		if ChunkGenerator.mix32(world_seed ^ wx, y) % 7 == 0:
