@@ -1,0 +1,89 @@
+class_name LiftView
+extends Node2D
+## 力场托举中的那片地形：用与世界相同的方块图集画出来，外面套一圈力场（fx.force_field 九宫格），
+## 并标出放下时会被碾碎的格子。position 由 PowerController 每帧设定（像素，可视坐标）。
+
+const TILE := 16
+const FIELD_ID := "fx.force_field"
+const FIELD_PAD := 6.0
+## 程序画法用的调色板颜色：灵光 / 封纹紫
+const FIELD_COLOR := Color("#8ce0c8")
+const CRUSH_COLOR := Color("#c49be0")
+
+var art: ArtManifest
+## 会被碾碎的格（相对左上角）
+var blocked: Array[Vector2i] = []
+
+var _tiles: TileMapLayer
+var _field: NinePatchRect
+var _bounds := Rect2()
+var _time := 0.0
+
+
+func setup(tile_art: TileArt, p_art: ArtManifest) -> void:
+	art = p_art
+	_tiles = TileMapLayer.new()
+	_tiles.tile_set = tile_art.fg_set
+	_tiles.collision_enabled = false
+	_tiles.navigation_enabled = false
+	_tiles.occlusion_enabled = false
+	add_child(_tiles)
+	if art != null and art.has(FIELD_ID):
+		_field = NinePatchRect.new()
+		_field.texture = art.texture(FIELD_ID)
+		var s: Array = art.spec(FIELD_ID).get("slice_px", [16, 16, 16, 16])
+		_field.patch_margin_left = int(s[0])
+		_field.patch_margin_top = int(s[1])
+		_field.patch_margin_right = int(s[2])
+		_field.patch_margin_bottom = int(s[3])
+		_field.draw_center = false
+		_field.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_field)
+	visible = false
+
+
+## 显示一片托举中的地形；piece 为 null 时隐藏。
+func show_piece(piece: TerrainLift.Piece, tile_art: TileArt) -> void:
+	_tiles.clear()
+	blocked.clear()
+	if piece == null:
+		visible = false
+		return
+	var lo := Vector2i(piece.size)
+	var hi := Vector2i(-1, -1)
+	for l: Vector2i in piece.filled():
+		var t := piece.tile_at(l.x, l.y)
+		lo = Vector2i(mini(lo.x, l.x), mini(lo.y, l.y))
+		hi = Vector2i(maxi(hi.x, l.x), maxi(hi.y, l.y))
+		if tile_art.fg_cells[t] > 1:
+			var m := tile_art.fg_mask(t, piece.tile_at(l.x, l.y - 1), piece.tile_at(l.x + 1, l.y),
+				piece.tile_at(l.x, l.y + 1), piece.tile_at(l.x - 1, l.y))
+			_tiles.set_cell(l, t, tile_art.fg_atlas(t, m, l.x, l.y))
+		else:
+			_tiles.set_cell(l, t, Vector2i.ZERO)
+	_bounds = Rect2(Vector2(lo * TILE) - Vector2.ONE * FIELD_PAD, Vector2((hi - lo + Vector2i.ONE) * TILE) + Vector2.ONE * FIELD_PAD * 2.0)
+	if _field != null:
+		_field.position = _bounds.position
+		_field.size = _bounds.size
+	visible = true
+
+
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	_time += delta
+	if _field != null:
+		var i := int(_time * art.fps(FIELD_ID)) % art.frame_count(FIELD_ID)
+		_field.region_rect = art.frame_rect(FIELD_ID, i)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _field == null:
+		var a := 0.55 + 0.25 * sin(_time * 8.0)
+		draw_rect(_bounds, Color(FIELD_COLOR, a), false, 2.0)
+		draw_rect(_bounds.grow(-3), Color(FIELD_COLOR, a * 0.4), false, 1.0)
+	for l in blocked:
+		var r := Rect2(Vector2(l * TILE), Vector2.ONE * TILE)
+		draw_rect(r, Color(CRUSH_COLOR, 0.35))
+		draw_rect(r, CRUSH_COLOR, false, 1.0)

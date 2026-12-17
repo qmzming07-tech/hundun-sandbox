@@ -19,10 +19,15 @@ const KEYS := {
 	"autopilot": [KEY_F10],
 	"zoom_in": [KEY_EQUAL, KEY_KP_ADD],
 	"zoom_out": [KEY_MINUS, KEY_KP_SUBTRACT],
+	"switch_power": [KEY_R],
+	"power_restrained": [KEY_1],
+	"power_full": [KEY_2],
+	"lift_terrain": [KEY_E],
 }
 const MOUSE := {
 	"break_block": [MOUSE_BUTTON_LEFT],
 	"place_block": [MOUSE_BUTTON_RIGHT],
+	"lift_terrain": [MOUSE_BUTTON_MIDDLE],
 	"zoom_in": [MOUSE_BUTTON_WHEEL_UP],
 	"zoom_out": [MOUSE_BUTTON_WHEEL_DOWN],
 }
