@@ -6,7 +6,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           # 设定仓库是私有的：在仓库 Secrets 中放一个对 hundun-lore 有读权限的令牌
