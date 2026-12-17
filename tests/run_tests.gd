@@ -27,10 +27,23 @@ class ErrorCounter extends Logger:
 
 
 var _errors := ErrorCounter.new()
+var _ran := false
 
 
 func _initialize() -> void:
 	OS.add_logger(_errors)
+
+
+## 在第一帧里跑测试而不是在 _initialize 里：此时场景树的根节点已就绪，
+## 测试把场景 add_child 到根节点后 _ready 会立即执行（表现层组装测试需要）。
+func _process(_delta: float) -> bool:
+	if not _ran:
+		_ran = true
+		_run_all()
+	return false
+
+
+func _run_all() -> void:
 	var filter := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--filter="):

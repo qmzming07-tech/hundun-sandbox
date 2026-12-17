@@ -1,0 +1,173 @@
+class_name WorldSave
+extends RefCounted
+## 世界档：世界种子 + 生成器版本 + 每个改动过的 chunk 的差分。
+##
+## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
+##
+## 文档结构（version 1）：
+## {
+##   "kind": "world", "version": 1,
+##   "seed": int, "generator": {"id": str, "version": int},
+##   "shape": {"width_chunks": int, "height_chunks": int, "chunk_size": 32},
+##   "data_version": str,            # 保存时的 world-data 版本，仅供排查
+##   "palette": [str, ...],          # 保存时的方块序号 -> id，序号 0 为空气 ""
+##   "chunks": [ {"x": int, "y": int, "enc": "sparse", "idx": b64(int32[]), "val": b64(int32[])}
+##             | {"x": int, "y": int, "enc": "full", "cells": b64(int32[1024])} ]
+## }
+## 差分以“当前生成器在同一种子下的输出”为基准：sparse 只存与基准不同的格子（存最终值，不存增量），
+## 改动超过 SPARSE_LIMIT 格时整块存储。
+
+const KIND := "world"
+const FORMAT_VERSION := 1
+const SPARSE_LIMIT := 384
+
+
+class LoadResult extends RefCounted:
+	var ok: bool = false
+	var grid: WorldGrid
+	var error: String = ""
+	var warnings: PackedStringArray = []
+
+
+## 当前版本的迁移器。以后改格式时在这里 register。
+static func migrator() -> SaveMigrator:
+	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
+	return m
+
+
+static func serialize(grid: WorldGrid, data_version: String = "") -> Dictionary:
+	var chunks: Array = []
+	var modified := grid.modified_chunks()
+	modified.sort_custom(func(a: Chunk, b: Chunk) -> bool:
+		return a.coord.y < b.coord.y or (a.coord.y == b.coord.y and a.coord.x < b.coord.x))
+	for c in modified:
+		var base := grid.generator.generate(c.coord)
+		var idx := PackedInt32Array()
+		var val := PackedInt32Array()
+		for i in WorldShape.CHUNK_CELLS:
+			if c.cells[i] != base.cells[i]:
+				idx.append(i)
+				val.append(c.cells[i])
+		if idx.is_empty():
+			continue   # 改了又改回去：与生成结果一致，不必存
+		var entry := {"x": c.coord.x, "y": c.coord.y}
+		if idx.size() > SPARSE_LIMIT:
+			entry["enc"] = "full"
+			entry["cells"] = _b64(c.cells)
+		else:
+			entry["enc"] = "sparse"
+			entry["idx"] = _b64(idx)
+			entry["val"] = _b64(val)
+		chunks.append(entry)
+	return {
+		"kind": KIND,
+		"version": FORMAT_VERSION,
+		"seed": grid.world_seed,
+		"generator": {"id": grid.generator.generator_id(), "version": grid.generator.generator_version()},
+		"shape": {"width_chunks": grid.shape.width_chunks, "height_chunks": grid.shape.height_chunks,
+			"chunk_size": WorldShape.CHUNK_SIZE},
+		"data_version": data_version,
+		"palette": Array(grid.registry.palette()),
+		"chunks": chunks,
+	}
+
+
+## 由文档重建世界。make_generator: func(seed: int, shape: WorldShape) -> ChunkGenerator。
+## 文档会先经过迁移器升级到当前版本。
+static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable) -> LoadResult:
+	var r := LoadResult.new()
+	var mig := migrator().migrate(doc)
+	if not mig.ok:
+		r.error = mig.error
+		return r
+	var d := mig.doc
+	var shape_d: Dictionary = d.get("shape", {})
+	if int(shape_d.get("chunk_size", 0)) != WorldShape.CHUNK_SIZE:
+		r.error = "chunk 尺寸不符：%s" % str(shape_d.get("chunk_size"))
+		return r
+	var wc := int(shape_d.get("width_chunks", 0))
+	var hc := int(shape_d.get("height_chunks", 0))
+	if wc < 3 or hc < 1:
+		r.error = "世界尺寸不合法：%d×%d" % [wc, hc]
+		return r
+	var shape := WorldShape.new(wc, hc)
+	var gen: ChunkGenerator = make_generator.call(int(d.get("seed", 0)), shape)
+	var gen_d: Dictionary = d.get("generator", {})
+	if str(gen_d.get("id", "")) != gen.generator_id():
+		r.error = "地形生成器不符：存档为 %s，当前为 %s" % [str(gen_d.get("id", "")), gen.generator_id()]
+		return r
+	if int(gen_d.get("version", 0)) != gen.generator_version():
+		r.warnings.append("地形生成器版本由 %d 变为 %d：改动过的格子保持原样，其余区域按新版本生成" % [
+			int(gen_d.get("version", 0)), gen.generator_version()])
+
+	# 存档调色板 -> 当前序号
+	var palette: Array = d.get("palette", [])
+	var remap := PackedInt32Array()
+	remap.resize(palette.size())
+	for i in palette.size():
+		var id := str(palette[i])
+		var now := registry.index_of(id)
+		if now < 0:
+			r.warnings.append("存档中的方块 %s 在当前数据中不存在，已替换为空气" % id)
+			now = TileRegistry.AIR
+		remap[i] = now
+
+	var grid := WorldGrid.new(gen, registry)
+	for e: Variant in d.get("chunks", []):
+		if typeof(e) != TYPE_DICTIONARY:
+			r.error = "chunk 条目格式错误"
+			return r
+		var coord := Vector2i(int(e.get("x", -1)), int(e.get("y", -1)))
+		if coord.x < 0 or coord.x >= wc or coord.y < 0 or coord.y >= hc:
+			r.error = "chunk 坐标越界：%s" % str(coord)
+			return r
+		var c := gen.generate(coord)
+		match str(e.get("enc", "")):
+			"full":
+				var cells: Variant = _unb64(str(e.get("cells", "")))
+				if cells == null or cells.size() != WorldShape.CHUNK_CELLS:
+					r.error = "chunk %s 数据长度错误" % str(coord)
+					return r
+				for i in WorldShape.CHUNK_CELLS:
+					c.cells[i] = _remap_cell(cells[i], remap)
+			"sparse":
+				var idx: Variant = _unb64(str(e.get("idx", "")))
+				var val: Variant = _unb64(str(e.get("val", "")))
+				if idx == null or val == null or idx.size() != val.size():
+					r.error = "chunk %s 差分长度不一致" % str(coord)
+					return r
+				for k in idx.size():
+					if idx[k] < 0 or idx[k] >= WorldShape.CHUNK_CELLS:
+						r.error = "chunk %s 差分下标越界" % str(coord)
+						return r
+					c.cells[idx[k]] = _remap_cell(val[k], remap)
+			_:
+				r.error = "chunk %s 编码未知：%s" % [str(coord), str(e.get("enc", ""))]
+				return r
+		c.modified = true
+		grid.add_chunk(c)
+	r.grid = grid
+	r.ok = true
+	return r
+
+
+static func _remap_cell(v: int, remap: PackedInt32Array) -> int:
+	var fg := Cell.fg(v)
+	var wall := Cell.wall(v)
+	fg = remap[fg] if fg < remap.size() else TileRegistry.AIR
+	wall = remap[wall] if wall < remap.size() else TileRegistry.AIR
+	return Cell.pack(fg, wall, Cell.flags(v))
+
+
+static func _b64(a: PackedInt32Array) -> String:
+	return Marshalls.raw_to_base64(a.to_byte_array())
+
+
+## 解码失败（长度不是 4 的倍数）时返回 null。
+static func _unb64(s: String) -> Variant:
+	if s == "":
+		return PackedInt32Array()
+	var raw := Marshalls.base64_to_raw(s)
+	if raw.size() % 4 != 0:
+		return null
+	return raw.to_int32_array()

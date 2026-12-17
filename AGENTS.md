@@ -38,6 +38,7 @@ tools/run_tests.sh               # 数据校验 + 分层检查 + 工具测试 + 
 - 测试放 `tests/**/test_*.gd`，继承 `TestCase`，方法名以 `test_` 开头。
 - 运行：`tools/run_tests.sh`，或只跑 Godot 部分：`godot --headless --path . -s res://tests/run_tests.gd -- --filter=rank`。
 - 运行期脚本错误与脚本编译失败都算测试失败。
+- `run_tests.sh` 最后一步是绕星一圈冒烟测试：无窗口运行主场景，自动飞完一圈，脚本出错、位置跳变或卡住都算失败。
 - 不得为了通过而跳过、删除或放宽测试。
 
 ## 代码风格

@@ -1,16 +1,395 @@
-extends Node
-## 主场景占位。阶段 1 起在这里接入世界渲染。表现层只读规则层的结果。
+extends Node2D
+## 阶段 1 世界技术原型的主场景：把模拟层（网格、流式加载、物理、存档、调度器）接到表现层。
+## 本文件只做组装与输入，规则在 core/，世界数据与物理在 sim/。
 
-@onready var _label: Label = $Label
+const PLAYER_RANK := Vector2i(1, 1)   # 蜕凡初期
+const DEFAULT_SEED := 20261217
+const FRAME_BUDGET_USEC := 3000
+const REACH_CELLS := 14.0
+const BREAK_INTERVAL := 0.06
+const SKY_COLOR := Color("#24303f")   # 调色板“夜空蓝”
+const ZOOM_LEVELS: Array[float] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+
+var data := WorldData.new()
+var registry: TileRegistry
+var grid: WorldGrid
+var scheduler := FrameBudgetScheduler.new(FRAME_BUDGET_USEC)
+var streamer: ChunkStreamer
+var motor := PlayerMotor.new()
+var body := Body.new()
+var player_rank := RankValue.new(PLAYER_RANK.x, PLAYER_RANK.y)
+var slot := SaveSlot.new()
+var autopilot := Autopilot.new()
+
+var _renderer: ChunkRenderer
+var _player_view: PlayerView
+var _camera: Camera2D
+var _cursor: Node2D
+var _hud: DebugHud
+var _error_label: Label
+
+var _prev_pos := Vector2.ZERO
+var _curr_pos := Vector2.ZERO
+var _zoom_index := 2
+var _place_choices: PackedInt32Array = []
+var _place_index := 0
+var _break_cooldown := 0.0
+var _message := ""
+var _message_time := 0.0
+var _last_frame_usec := 0
+var _hover_cell := Vector2i.ZERO
+var _cli := {}
+## 本帧脚本工作耗时（物理步 + 每帧逻辑 + 调度器），不含引擎渲染
+var _work_usec := 0
+
+
+class ErrorCounter extends Logger:
+	var count := 0
+
+	func _log_error(_f: String, _file: String, _line: int, _code: String, _r: String,
+			_n: bool, error_type: int, _bt: Array[ScriptBacktrace]) -> void:
+		if error_type != ERROR_TYPE_WARNING:
+			count += 1
+
+
+var _errors := ErrorCounter.new()
 
 
 func _ready() -> void:
-	var data := WorldData.new()
+	OS.add_logger(_errors)
+	RenderingServer.set_default_clear_color(SKY_COLOR)
+	_parse_cli()
+	InputSetup.ensure_actions()
 	if not data.load_from():
-		_label.text = "world-data 加载失败：\n" + "\n".join(data.errors)
+		_fatal("world-data 加载失败：\n" + "\n".join(data.errors) + "\n\n请先执行 git submodule update --init")
 		return
-	var lines: PackedStringArray = ["混沌七天：荒星（灰盒）", "world-data v%s" % data.data_version, ""]
-	for t: Dictionary in data.table("tiles"):
-		var r := data.rank_of(t["id"])
-		lines.append("%s  位格 %d.%d" % [data.text(t["name_key"]), r.rank, r.sub_rank])
-	_label.text = "\n".join(lines)
+	registry = TileRegistry.from_world_data(data)
+	if not registry.errors.is_empty():
+		_fatal("方块表有误：\n" + "\n".join(registry.errors))
+		return
+	for i in range(1, registry.size()):
+		if registry.rank_of(i).is_mundane():
+			_place_choices.append(i)
+
+	_renderer = ChunkRenderer.new()
+	add_child(_renderer)
+	_player_view = PlayerView.new()
+	_player_view.size_px = body.size * TileSetFactory.TILE_PX
+	add_child(_player_view)
+	_cursor = Node2D.new()
+	_cursor.draw.connect(_draw_cursor)
+	add_child(_cursor)
+	_camera = Camera2D.new()
+	add_child(_camera)
+	_camera.make_current()
+	_hud = DebugHud.new()
+	add_child(_hud)
+
+	var seed := int(_cli.get("seed", DEFAULT_SEED))
+	if not _cli.has("autopilot") and not _cli.has("seed") and slot.exists():
+		if _load_game():
+			return
+	_new_world(seed)
+	if _cli.has("autopilot"):
+		autopilot.start(body, scheduler)
+		_say("自动绕星一圈开始")
+
+
+func _exit_tree() -> void:
+	OS.remove_logger(_errors)
+
+
+func _parse_cli() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			_cli["seed"] = int(a.trim_prefix("--seed="))
+		elif a == "--autopilot":
+			_cli["autopilot"] = true
+		elif a == "--quit":
+			_cli["quit"] = true
+		elif a.begins_with("--x="):
+			_cli["x"] = float(a.trim_prefix("--x="))
+		elif a.begins_with("--zoom="):
+			_cli["zoom"] = float(a.trim_prefix("--zoom="))
+		elif a.begins_with("--screenshot="):
+			_cli["screenshot"] = a.trim_prefix("--screenshot=")
+
+
+func _fatal(text: String) -> void:
+	_error_label = Label.new()
+	_error_label.text = text
+	_error_label.position = Vector2(24, 24)
+	var layer := CanvasLayer.new()
+	layer.add_child(_error_label)
+	add_child(layer)
+	printerr(text)
+	set_process(false)
+	set_physics_process(false)
+
+
+# ---- 世界的建立与替换 ----
+
+func _make_generator(seed: int, shape: WorldShape) -> ChunkGenerator:
+	return TerrainGenerator.new(seed, shape, registry)
+
+
+func _new_world(seed: int) -> void:
+	var gen := _make_generator(seed, WorldShape.new()) as TerrainGenerator
+	_install_grid(WorldGrid.new(gen, registry))
+	# 出生点放在接缝左侧不远处，向右走几步就能验证接缝
+	var x := grid.shape.wrap_xf(float(_cli.get("x", grid.shape.width_cells - 40)))
+	body.position = Vector2(x, _spawn_y(floori(x)))
+	body.velocity = Vector2.ZERO
+	body.flying = false
+	_after_teleport()
+	_say("新世界：种子 %d" % seed)
+
+
+func _spawn_y(x: int) -> float:
+	for y in grid.shape.height_cells:
+		for dx in range(0, ceili(body.size.x) + 1):
+			if grid.is_solid(x + dx, y):
+				return float(y) - body.size.y - 0.01
+	return 0.0
+
+
+func _install_grid(g: WorldGrid) -> void:
+	scheduler.clear()
+	grid = g
+	if streamer == null:
+		streamer = ChunkStreamer.new(grid, scheduler)
+	else:
+		streamer.reset()
+		streamer.grid = grid
+	if _renderer.grid == null:
+		_renderer.setup(grid, scheduler, TileSetFactory.build(registry))
+	else:
+		_renderer.bind_grid(grid)
+	_player_view.shape = grid.shape
+
+
+func _after_teleport() -> void:
+	_prev_pos = body.position
+	_curr_pos = body.position
+	_update_camera(body.position)
+	streamer.update(body.center(), true)
+	_renderer.update_view(_view_rect())
+	scheduler.run_until_idle()
+
+
+func _save_game() -> void:
+	var err := slot.write(WorldSave.serialize(grid, data.data_version), CharacterSave.serialize(body))
+	_say("已存档（%d 个改动过的 chunk）" % grid.modified_chunks().size() if err == "" else "存档失败：" + err)
+
+
+func _load_game() -> bool:
+	var docs := slot.read()
+	if docs["error"] != "":
+		_say(docs["error"])
+		return false
+	var r := WorldSave.deserialize(docs["world"], registry, _make_generator)
+	if not r.ok:
+		_say("读档失败：" + r.error)
+		return false
+	var probe := Body.new()
+	var err := CharacterSave.apply(docs["character"], probe, r.grid.shape)
+	if err != "":
+		_say("读档失败：" + err)
+		return false
+	_install_grid(r.grid)
+	body.position = probe.position
+	body.velocity = probe.velocity
+	body.flying = probe.flying
+	_after_teleport()
+	_say("已读档：种子 %d%s" % [grid.world_seed, "" if r.warnings.is_empty() else "\n" + "\n".join(r.warnings)])
+	return true
+
+
+# ---- 每帧 ----
+
+func _physics_process(dt: float) -> void:
+	if grid == null:
+		return
+	var t0 := Time.get_ticks_usec()
+	var intent := PlayerMotor.Intent.new()
+	if autopilot.active:
+		autopilot.drive(body, grid, intent)
+	else:
+		intent.move = Vector2(Input.get_axis("move_left", "move_right"), Input.get_axis("move_up", "move_down"))
+		intent.jump = Input.is_action_pressed("jump")
+		intent.boost = Input.is_action_pressed("boost")
+		intent.toggle_fly = Input.is_action_just_pressed("toggle_fly")
+	_prev_pos = body.position
+	motor.step(body, intent, grid, dt)
+	_curr_pos = body.position
+	if autopilot.active and autopilot.after_step(body, grid):
+		_finish_autopilot()
+
+	_break_cooldown -= dt
+	if not autopilot.active:
+		_handle_edit_input()
+	_work_usec += Time.get_ticks_usec() - t0
+
+
+func _process(delta: float) -> void:
+	if grid == null:
+		return
+	var now := Time.get_ticks_usec()
+	var t0 := now
+	var frame_ms := 0.0 if _last_frame_usec == 0 else (now - _last_frame_usec) / 1000.0
+	_last_frame_usec = now
+
+	# 物理 60Hz、画面可能更高：按插值系数画在两个物理步之间。x 方向走最短路，跨接缝也平滑。
+	var f := Engine.get_physics_interpolation_fraction()
+	var d := Vector2(grid.shape.delta_x(_prev_pos.x, _curr_pos.x), _curr_pos.y - _prev_pos.y)
+	var render_pos := _prev_pos + d * f
+	_update_camera(render_pos)
+	_player_view.position = render_pos * TileSetFactory.TILE_PX
+	_player_view.flying = body.flying
+	var view := _view_rect()
+	_player_view.view_rect = view
+	_renderer.update_view(view)
+	streamer.update(body.center())
+	var st := scheduler.run_frame()
+
+	var mouse := get_global_mouse_position() / TileSetFactory.TILE_PX
+	_hover_cell = Vector2i(mouse.floor())
+	_cursor.queue_redraw()
+
+	_work_usec += Time.get_ticks_usec() - t0
+	if frame_ms > 0.0:
+		_hud.record_frame(frame_ms, _work_usec / 1000.0)
+		if autopilot.active:
+			autopilot.record_frame(frame_ms, _work_usec / 1000.0, _renderer.visible_unpainted(), st.pending)
+	_work_usec = 0
+	_message_time -= delta
+	_hud.refresh(delta, _hud_lines(st))
+	if _cli.has("screenshot") and Engine.get_process_frames() == 30:
+		_save_screenshot(str(_cli["screenshot"]))
+
+
+## 调试用：--screenshot=路径 在第 30 帧截图后退出。
+func _save_screenshot(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var err := get_viewport().get_texture().get_image().save_png(path)
+	print("截图 %s：%s" % [path, error_string(err)])
+	get_tree().quit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if grid == null:
+		return
+	if event.is_action_pressed("save_game"):
+		_save_game()
+	elif event.is_action_pressed("load_game"):
+		_load_game()
+	elif event.is_action_pressed("new_world"):
+		_new_world(randi() & 0x7FFFFFFF)
+	elif event.is_action_pressed("toggle_hud"):
+		_hud.visible = not _hud.visible
+	elif event.is_action_pressed("autopilot"):
+		autopilot.start(body, scheduler)
+		_say("自动绕星一圈开始（再按 F10 无效，等它飞完）")
+	elif event.is_action_pressed("cycle_tile") and not _place_choices.is_empty():
+		_place_index = (_place_index + 1) % _place_choices.size()
+		_say("放置方块：" + data.text(registry.id_of(_place_choices[_place_index])))
+	elif event.is_action_pressed("zoom_in"):
+		_cli.erase("zoom")
+		_zoom_index = mini(_zoom_index + 1, ZOOM_LEVELS.size() - 1)
+	elif event.is_action_pressed("zoom_out"):
+		_cli.erase("zoom")
+		_zoom_index = maxi(_zoom_index - 1, 0)
+
+
+func _handle_edit_input() -> void:
+	if _break_cooldown > 0.0:
+		return
+	var c := _hover_cell
+	var in_reach := Vector2(grid.shape.delta_x(body.center().x, c.x + 0.5), c.y + 0.5 - body.center().y).length() <= REACH_CELLS
+	if Input.is_action_pressed("break_block"):
+		_break_cooldown = BREAK_INTERVAL
+		if not in_reach:
+			return
+		var id := registry.id_of(grid.get_fg(c.x, c.y))
+		match grid.break_cell(c.x, c.y, player_rank):
+			WorldGrid.BreakOutcome.NULLIFIED:
+				_say("%s：位格不足，作用无效" % data.text(id))
+			WorldGrid.BreakOutcome.INVALID:
+				_say("位格值不合法")
+	elif Input.is_action_pressed("place_block") and not _place_choices.is_empty():
+		_break_cooldown = BREAK_INTERVAL
+		if not in_reach:
+			return
+		# 不能把方块放进自己身体里（按可视坐标比较，接缝两侧都算）
+		var cell_rect := Rect2(Vector2(c), Vector2.ONE)
+		var body_rect := Rect2(Vector2(float(c.x) + grid.shape.delta_x(float(c.x), body.position.x), body.position.y), body.size)
+		if cell_rect.intersects(body_rect):
+			return
+		grid.place_cell(c.x, c.y, _place_choices[_place_index])
+
+
+func _finish_autopilot() -> void:
+	var rep := autopilot.report(scheduler)
+	rep["script_errors"] = _errors.count
+	var ok: bool = bool(rep["lap_completed"]) and float(rep["max_step_cells"]) < 2.0 and _errors.count == 0
+	if int(rep["unpainted_frames"]) > 0:
+		push_warning("绕星途中有 %d 帧画面未画完（调度预算跟不上）" % int(rep["unpainted_frames"]))
+	rep["ok"] = ok
+	var line := "AUTOPILOT " + JSON.stringify(rep)
+	print(line)
+	_say("绕星一圈完成：帧间隔平均 %.2f ms、最慢 %.1f ms，超过 16.7 ms 的帧 %d；脚本平均 %.2f ms、最慢 %.1f ms；画面空洞帧 %d" % [
+		rep["avg_ms"], rep["max_ms"], rep["frames_over_16_7ms"], rep["work_avg_ms"], rep["work_max_ms"],
+		rep["unpainted_frames"]])
+	if _cli.has("quit"):
+		get_tree().quit(0 if ok else 1)
+
+
+# ---- 镜头、光标与面板 ----
+
+func _update_camera(pos_cells: Vector2) -> void:
+	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index]))
+	_camera.position = (pos_cells + body.size * 0.5) * TileSetFactory.TILE_PX
+
+
+func _view_rect() -> Rect2:
+	var size := get_viewport_rect().size / _camera.zoom
+	return Rect2(_camera.position - size * 0.5, size)
+
+
+func _draw_cursor() -> void:
+	var r := Rect2(Vector2(_hover_cell * TileSetFactory.TILE_PX), Vector2.ONE * TileSetFactory.TILE_PX)
+	_cursor.draw_rect(r, Color(1, 1, 1, 0.8), false, 1.0)
+
+
+func _say(text: String) -> void:
+	_message = text
+	_message_time = 4.0
+	print(text)
+
+
+func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
+	var fs := _hud.frame_stats()
+	var cx := floori(body.center().x)
+	var cy := floori(body.center().y)
+	var chunk := grid.shape.chunk_of(cx, cy)
+	var seam := mini(cx, grid.shape.width_cells - cx)
+	var hover_id := registry.id_of(grid.get_fg(_hover_cell.x, _hover_cell.y))
+	var lines: PackedStringArray = [
+		"FPS %d   帧间隔 %.2f ms（最慢 %.1f）  脚本 %.2f ms（最慢 %.1f）  调度 %.2f/%.1f ms  步数 %d  排队 %d" % [
+			Engine.get_frames_per_second(), fs["avg"], fs["max"], fs["work_avg"], fs["work_max"], st.used_usec / 1000.0,
+			scheduler.budget_usec / 1000.0, st.steps, st.pending],
+		"种子 %d   已加载 chunk %d（改动 %d）  渲染 chunk %d  画面空洞 %d" % [
+			grid.world_seed, grid.loaded_count(), grid.modified_chunks().size(),
+			_renderer.view_count(), _renderer.visible_unpainted()],
+		"位置 (%d, %d)  chunk (%d, %d)  距接缝 %d 格  %s  缩放 %.2f" % [
+			cx, cy, chunk.x, chunk.y, seam, "飞行" if body.flying else ("着地" if body.on_floor else "空中"),
+			_camera.zoom.x],
+		"光标 (%d, %d) %s   放置：%s   自身位格：蜕凡初期" % [
+			grid.shape.wrap_x(_hover_cell.x), _hover_cell.y, data.text(hover_id) if hover_id != "" else "空",
+			data.text(registry.id_of(_place_choices[_place_index])) if not _place_choices.is_empty() else "-"],
+	]
+	if autopilot.active:
+		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])
+	if _message_time > 0.0:
+		lines.append(_message)
+	return lines
