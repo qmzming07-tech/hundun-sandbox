@@ -14,6 +14,11 @@ signal attacked(actor: Actor, hit: CreatureField.Hit)
 signal knocked_out(actor: Actor, by_id: String, lost: float)
 ## 待领取的物品有了空位、收回了随身包：claimed 为 物品 id -> 数量（审查 0010 F2）
 signal pending_claimed(actor: Actor, claimed: Dictionary)
+## 修士拾取了世界掉落：物品 id -> 数量
+signal drops_picked(actor: Actor, picked: Dictionary)
+
+## 默认的灵气浓度条目（地图数据在阶段 E 接入后由地图指定）
+const DEFAULT_AURA := "aura.barren_star"
 
 var data: WorldData
 var registry: TileRegistry
@@ -24,6 +29,10 @@ var creatures: CreatureField
 ## 物品定义（items 表）与留在这个世界的容器（岩匣等，随世界档保存，ADR 0012）
 var catalog: ItemCatalog
 var containers: WorldContainers
+## 世界掉落（B1）：随世界档保存
+var world_drops: WorldDrops
+## 当前星球的灵气浓度条目（draft-data/aura.json）
+var aura: Dictionary = {}
 var actors: Array[Actor] = []
 ## 世界时间（秒）：本次运行中模拟推进的总时长。1c 起进世界档，3c 的昼夜与闭关以它为准
 var world_time := 0.0
@@ -47,8 +56,25 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 		var t := registry.index_of(str(item.get("from_tile", "")))
 		if t > 0:
 			drops[t] = str(item["id"])
-			if int(item.get("refine_yield", 0)) > 0:
-				vein_tiles[t] = true
+	set_aura(DEFAULT_AURA)
+
+
+## 换星球的灵气浓度条目：基准浓度倍数交给每位修士，局部来源方块决定“附近灵石脉”数哪些格。
+func set_aura(aura_id: String) -> void:
+	aura = data.entry(aura_id)
+	vein_tiles.clear()
+	for tid: Variant in aura.get("sources", []):
+		var t := registry.index_of(str(tid))
+		if t > 0:
+			vein_tiles[t] = true
+	for a in actors:
+		a.aura_scale = aura_scale()
+	if creatures != null:
+		creatures.vein_tiles = vein_tiles
+
+
+func aura_scale() -> float:
+	return maxf(0.0, float(aura.get("base_scale", 1.0)))
 
 
 func make_generator(seed: int, shape: WorldShape) -> ChunkGenerator:
@@ -56,6 +82,7 @@ func make_generator(seed: int, shape: WorldShape) -> ChunkGenerator:
 
 
 func add_actor(a: Actor) -> void:
+	a.aura_scale = aura_scale()
 	actors.append(a)
 
 
@@ -66,9 +93,9 @@ func find_actor(actor_id: String) -> Actor:
 	return null
 
 
-## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。世界容器换成 p_containers（读档时），
-## 没给时为空表（新世界）。
-func install_grid(g: WorldGrid, p_containers: WorldContainers = null) -> void:
+## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。世界容器、世界掉落换成读档得到的
+## p_containers / p_drops，没给时为空表（新世界）。
+func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: WorldDrops = null) -> void:
 	scheduler.clear()
 	grid = g
 	if streamer == null:
@@ -81,6 +108,8 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null) -> void:
 	creatures.enabled = creatures_enabled
 	creatures.player_invulnerable = invulnerable
 	containers = p_containers if p_containers != null else WorldContainers.new(catalog, grid.shape)
+	world_drops = p_drops if p_drops != null else WorldDrops.new(catalog, grid.shape)
+	creatures.world_drops = world_drops
 	world_time = 0.0
 
 
@@ -130,7 +159,13 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 				pending_claimed.emit(a, got)
 	for a in actors:
 		var intent: Actor.Intent = intents.get(a.id, Actor.Intent.new())
-		a.step_motion(intent, grid, dt)
+		a.step_motion(intent, grid, dt, creatures.count_veins)
+		if a.cultivation != null:
+			# 瞬时额度只随模拟步恢复（不随面板、读档、渲染帧）
+			a.cultivation.quota.advance(dt)
+			var picked := world_drops.pickup(a.body.center(), a.cultivation.inventory)
+			if not picked.is_empty():
+				picked_any(a, picked)
 	if actors.is_empty():
 		return
 	var target := actors[0]
@@ -140,6 +175,11 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 			# 一步最多一次重伤：扣费、行为记录与重生只执行一次，之后的旧报告不再处理（审查 0008 F1）
 			knockout(target, h.creature.id)
 			break
+
+
+func picked_any(a: Actor, picked: Dictionary) -> void:
+	a.behavior.record("pickup.world_drop")
+	drops_picked.emit(a, picked)
 
 
 ## 每帧推进修士的修行动作。allowed：actor.id → bool（缺省为 true）。返回 actor.id → 事件数组。

@@ -5,7 +5,9 @@
     "creatures": "creatures.json",
     "items": "items.json",
     "cultivation": "cultivation.json",
-    "inventory_layouts": "inventory.json"
+    "inventory_layouts": "inventory.json",
+    "gather_presets": "gather.json",
+    "aura": "aura.json"
   },
   "locales": {
     "zh_CN": "locale/zh_CN.json"

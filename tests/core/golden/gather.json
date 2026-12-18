@@ -1,0 +1,18 @@
+{
+  "rule": "gather",
+  "rule_version": 1,
+  "spec": "docs/rules-draft/flight_gather.md",
+  "params": "draft-data/gather.json",
+  "note": "B1 草案（规格书 v0.9 第 3 章“采集、炼化与防复制”，验收 T08）。每个用例给出预设与接收条件，期望最终去向。",
+  "cases": [
+    {"id": "gat-001", "desc": "主动采集，包有空位：保留的产物入包", "input": {"preset": {"mode": "gather", "refine": [], "discard": []}, "item": "item.weathered_sand", "category": "material", "bag_room": true, "refine_room": true}, "expect": {"route": "keep"}},
+    {"id": "gat-002", "desc": "主动采集，包满：保留原块，不处理", "input": {"preset": {"mode": "gather", "refine": [], "discard": []}, "item": "item.weathered_sand", "category": "material", "bag_room": false, "refine_room": true}, "expect": {"route": "keep_block"}},
+    {"id": "gat-003", "desc": "预设把材料类炼化，灵机接得住：炼化", "input": {"preset": {"mode": "gather", "refine": ["category:material"], "discard": []}, "item": "item.weathered_sand", "category": "material", "bag_room": false, "refine_room": true}, "expect": {"route": "refine"}},
+    {"id": "gat-004", "desc": "要炼化但灵机（自身与容器）全满：主动采集保留原块", "input": {"preset": {"mode": "gather", "refine": ["item.lingshi.low"], "discard": []}, "item": "item.lingshi.low", "category": "lingshi", "bag_room": true, "refine_room": false}, "expect": {"route": "keep_block"}},
+    {"id": "gat-005", "desc": "破坏动作：产物按类别合并为世界掉落（即使包有空位）", "input": {"preset": {"mode": "destroy", "refine": [], "discard": []}, "item": "item.lingshi.low", "category": "lingshi", "bag_room": true, "refine_room": true}, "expect": {"route": "world_drop"}},
+    {"id": "gat-006", "desc": "破坏动作要炼化但灵机全满：落地，不丢", "input": {"preset": {"mode": "destroy", "refine": ["item.lingshi.low"], "discard": []}, "item": "item.lingshi.low", "category": "lingshi", "bag_room": true, "refine_room": false}, "expect": {"route": "world_drop"}},
+    {"id": "gat-007", "desc": "明确选择消散的才舍弃", "input": {"preset": {"mode": "gather", "refine": [], "discard": ["item.weathered_sand"]}, "item": "item.weathered_sand", "category": "material", "bag_room": false, "refine_room": false}, "expect": {"route": "discard"}},
+    {"id": "gat-008", "desc": "没有产物的普通岩土：化尘即消散（预览单独计数）", "input": {"preset": {"mode": "gather", "refine": [], "discard": []}, "item": "", "category": "", "bag_room": false, "refine_room": false}, "expect": {"route": "dissipate"}},
+    {"id": "gat-009", "desc": "discard 优先于 refine：两边都列出时按明确消散", "input": {"preset": {"mode": "gather", "refine": ["category:material"], "discard": ["item.weathered_sand"]}, "item": "item.weathered_sand", "category": "material", "bag_room": true, "refine_room": true}, "expect": {"route": "discard"}}
+  ]
+}

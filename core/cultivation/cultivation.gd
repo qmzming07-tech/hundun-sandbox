@@ -5,7 +5,13 @@ extends RefCounted
 ## 规则（草案，见 docs/rules-draft/cultivation.md，黄金用例 tests/core/golden/cultivation.json）：
 ## - 灵机池容量随转化率线性增长（参数 capacity）。灵机不能超过容量，也不能为负。
 ## - 纳灵：每秒 base_per_s，附近每格灵石脉再加 per_vein_per_s（最多计 max_veins 格）。荒星灵机匮乏，纳灵极慢。
-## - 有限炼化：一块灵石耗时 refine.seconds，得到 refine_yield × refine.efficiency 灵机。蜕凡只能有限炼化外物。
+## - 有限炼化：一块灵石耗时 refine.seconds，得到 refine_yield × refine.efficiency 灵机，且不超过物品的 refine_cap
+##   （任何加成后都不得超过，B1）。所得先补自身，再补允许接收的容器（lingji_sinks）；接不住整块所得就不开始，
+##   不会炼掉灵石却只收进一部分。允许跨小阶炼化，禁止向上跨大阶（物品大位格高于自身时不能炼化）。
+## - 凝聚（自凝，B1）：花物品 condense.cost 灵机、condense.seconds 秒凝出一枚灵石，只允许当前或更低位格；
+##   随身包放不下就不开始。凝聚花费 >= 炼回上限（数据检查保证），反复凝聚再炼化不会无中生有（T08）。
+## - 飞行（B1）：飞行消耗按 FlightRule 结算，记在 flight_spent_total；参数在 flight 块。
+## - 瞬时额度（B1）：采集立刻处理的格数（BurstQuota，参数在 gather_quota 块），随角色档保存。
 ## - 转化：以每秒 convert.lingji_per_s 的速度把灵机投入转化率；每 1% 的价钱随转化率线性上涨（cost_per_percent）。
 ##   转化率到 stage_cap 为止（阶段 3 为 90%，此后到 99% 与一点真在阶段 4 开放）。
 ## - 转化率内部是整数基点（conversion_bp，10000 = 100%，规格书 K3）：灵机只按整基点买入，
@@ -17,7 +23,8 @@ extends RefCounted
 signal sub_rank_changed(old_sub_rank: int, new_sub_rank: int)
 
 ## 2：转化率改为整数基点（A2，规格书 K3）
-const RULE_VERSION := 2
+## 3：炼化上限 refine_cap 与“接不住不开始”、凝聚、飞行收支、瞬时额度（B1）
+const RULE_VERSION := 3
 ## 转化率的整数精度：10000 基点 = 100%
 const BP_SCALE := 10000
 
@@ -50,6 +57,12 @@ var guard: float:
 var inventory: Inventory
 ## 当前这块灵石还要炼化多少秒；< 0 表示没有在炼化
 var refine_left := -1.0
+## 当前这枚灵石还要凝聚多少秒；< 0 表示没有在凝聚（不存档：完成时才扣灵机，中断不扣）
+var condense_left := -1.0
+## 瞬时额度（采集立刻处理的格数，随角色档保存）
+var quota := BurstQuota.new()
+## 允许接收灵机的容器（先补自身，再按顺序补这些）。首版为空，储能法器以后登记进来
+var lingji_sinks: Array[LingjiSink] = []
 ## 修炼的进度时间：每秒累积 lingji_per_s，够买下一个基点才扣灵机（不存档，停下即清零）
 var _convert_credit := 0.0
 ## 累计统计（界面与测试用）
@@ -57,6 +70,11 @@ var absorbed_total := 0.0
 var refined_total := 0.0
 var invested_total := 0.0
 var spent_total := 0.0
+## 飞行累计扣掉的灵机（也计入 spent_total）
+var flight_spent_total := 0.0
+## 凝聚累计花掉的灵机（也计入 spent_total）与凝出的枚数
+var condensed_spent_total := 0.0
+var condensed_count := 0
 ## 被更高位格完全挡下的出手累计扣掉的灵机
 var blocked_spent_total := 0.0
 
@@ -73,6 +91,7 @@ static func from_data(data: WorldData, params_id: String = "cultivation.tuifan",
 	c.realm = data.entry(str(c.params.get("realm", "")))
 	c.rank = p_rank if p_rank != null else RankValue.new()
 	c.vitals = Vitals.from_params(c.params.get("guard", {}), c.params.get("vitality", {}))
+	c.quota = BurstQuota.from_params(c.params.get("gather_quota", {}))
 	c.inventory = Inventory.from_data(data)
 	c.reset()
 	return c
@@ -87,7 +106,8 @@ func problems() -> PackedStringArray:
 		out.append("修行参数指向的境界不存在")
 	if inventory != null:
 		out.append_array(inventory.problems())
-	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "guard", "vitality", "knockout"]:
+	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "guard", "vitality", "knockout",
+			"flight", "gather_quota"]:
 		if not params.has(k):
 			out.append("修行参数缺少 %s" % k)
 	return out
@@ -100,7 +120,9 @@ func reset() -> void:
 	if inventory != null:
 		inventory.reset()
 	refine_left = -1.0
+	condense_left = -1.0
 	_convert_credit = 0.0
+	quota.reset()
 	_update_rank()
 	lingji = minf(float(params.get("start_lingji", 0.0)), capacity())
 
@@ -206,19 +228,60 @@ func lingji_between(a: float, b: float) -> float:
 	return total
 
 
-func absorb_rate(veins: int) -> float:
+## 纳灵速度：基准浓度（base_per_s × 星球的 base_scale，见 draft-data/aura.json）+ 局部来源（每格灵石脉 per_vein_per_s，
+## 最多计 max_veins 格）。主动纳灵与飞行中的被动纳灵用同一个速度。
+func absorb_rate(veins: int, base_scale: float = 1.0) -> float:
 	var a: Dictionary = params.get("absorb", {})
 	var n := clampi(veins, 0, int(a.get("max_veins", 0)))
-	return float(a.get("base_per_s", 0.0)) + float(a.get("per_vein_per_s", 0.0)) * n
+	return float(a.get("base_per_s", 0.0)) * maxf(0.0, base_scale) + float(a.get("per_vein_per_s", 0.0)) * n
 
 
 func absorb_radius() -> int:
 	return int(params.get("absorb", {}).get("radius", 8))
 
 
-## 一块物品炼化后得到的灵机（有限炼化：只取其中一部分）。
+## 一块物品炼化后得到的灵机（有限炼化：只取其中一部分），不超过物品的 refine_cap（B1）。
 func refine_gain(item: Dictionary) -> float:
-	return float(item.get("refine_yield", 0)) * float(params.get("refine", {}).get("efficiency", 0.5))
+	var g := maxf(0.0, float(item.get("refine_yield", 0)) * float(params.get("refine", {}).get("efficiency", 0.5)))
+	if item.has("refine_cap"):
+		g = minf(g, maxf(0.0, float(item["refine_cap"])))
+	return g
+
+
+## 物品的位格 {"rank", "sub_rank"}；没写时按凡俗。
+static func item_rank(item: Dictionary) -> RankValue:
+	var r: Variant = item.get("rank")
+	if typeof(r) != TYPE_DICTIONARY:
+		return RankValue.new()
+	return RankValue.from_dict(r)
+
+
+## 能否炼化该物品：大位格不高于自身（允许跨小阶，禁止向上跨大阶，规格书第 3 章）。
+func can_refine_rank(item: Dictionary) -> bool:
+	return item_rank(item).rank <= rank.rank
+
+
+## 能否凝聚该物品：物品带 condense，且位格不高于自身（只允许当前或更低位格）。
+func can_condense_rank(item: Dictionary) -> bool:
+	if typeof(item.get("condense")) != TYPE_DICTIONARY:
+		return false
+	var r := item_rank(item)
+	return r.rank < rank.rank or (r.rank == rank.rank and r.sub_rank <= rank.sub_rank)
+
+
+func condense_cost(item: Dictionary) -> float:
+	var c: Variant = item.get("condense")
+	return maxf(0.0, float((c as Dictionary).get("cost", 0.0))) if typeof(c) == TYPE_DICTIONARY else 0.0
+
+
+func condense_seconds(item: Dictionary) -> float:
+	var c: Variant = item.get("condense")
+	return maxf(0.0, float((c as Dictionary).get("seconds", 1.0))) if typeof(c) == TYPE_DICTIONARY else 1.0
+
+
+## 飞行参数（flight 块）。
+func flight_params() -> Dictionary:
+	return params.get("flight", {})
 
 
 func refine_seconds() -> float:
@@ -239,6 +302,35 @@ func sub_rank_for_bp(bp: int) -> int:
 
 
 # ---- 灵机 ----
+
+## 灵机还能接收多少：自身余量 + 允许接收的容器余量。
+func lingji_room() -> float:
+	var r := maxf(0.0, capacity() - lingji)
+	for s in lingji_sinks:
+		r += maxf(0.0, s.room())
+	return r
+
+
+## 存入灵机：先补自身，再按顺序补允许接收的容器。返回实际存入的量（全满时少于 amount）。
+func store_lingji(amount: float) -> float:
+	var left := maxf(0.0, amount)
+	var stored := gain(left)
+	left -= stored
+	for s in lingji_sinks:
+		if left <= 1e-9:
+			break
+		var put := clampf(s.put(minf(left, maxf(0.0, s.room()))), 0.0, left)
+		stored += put
+		left -= put
+	return stored
+
+
+## 付飞行费（FlightRule.step_cost 算好的量）：尽量支付，返回实际扣掉的量。
+func pay_flight(cost: float) -> float:
+	var paid := pay_up_to(cost)
+	flight_spent_total += paid
+	return paid
+
 
 ## 增加灵机（不超过容量），返回实际增加的量。
 func gain(amount: float) -> float:
@@ -307,17 +399,29 @@ func _settle(due: float) -> float:
 
 
 ## 纳灵 dt 秒，veins 为附近灵石脉格数。返回实际纳入的灵机。
-func absorb(dt: float, veins: int) -> float:
-	var g := gain(absorb_rate(veins) * dt)
+func absorb(dt: float, veins: int, base_scale: float = 1.0) -> float:
+	var g := gain(absorb_rate(veins, base_scale) * dt)
 	absorbed_total += g
 	return g
 
 
-## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、灵机已满时不开始。
+## 这块物品现在为什么不能炼化："" 表示可以；"no_item" 没有、"rank" 大位格高于自身、"lingji_full" 接不住整块所得。
+func refine_block_reason(item: Dictionary) -> String:
+	if item_count(str(item.get("id", ""))) <= 0:
+		return "no_item"
+	if not can_refine_rank(item):
+		return "rank"
+	var g := refine_gain(item)
+	if g <= 0.0 or g > lingji_room() + 1e-6:
+		return "lingji_full"
+	return ""
+
+
+## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、位格不够、灵机接不住整块所得时不开始（B1：不再炼掉整块只收一部分）。
 ## 返回本次完成的一块所得灵机（没有完成时为 0）。
 func refine_step(dt: float, item: Dictionary) -> float:
 	var id := str(item.get("id", ""))
-	if item_count(id) <= 0 or lingji >= capacity() - 1e-6:
+	if refine_block_reason(item) != "":
 		refine_left = -1.0
 		return 0.0
 	if refine_left < 0.0:
@@ -328,9 +432,49 @@ func refine_step(dt: float, item: Dictionary) -> float:
 	refine_left = -1.0
 	if not inventory.remove(id, 1):
 		return 0.0
-	var g := gain(refine_gain(item))
+	var g := store_lingji(refine_gain(item))
 	refined_total += g
 	return g
+
+
+## 这枚灵石现在为什么不能凝聚："" 表示可以；"not_condensable"、"rank"（高于自身位格）、
+## "no_lingji"（灵机不够花费）、"bag_full"（随身包放不下）。
+func condense_block_reason(item: Dictionary) -> String:
+	if typeof(item.get("condense")) != TYPE_DICTIONARY:
+		return "not_condensable"
+	if not can_condense_rank(item):
+		return "rank"
+	if not can_pay(condense_cost(item)):
+		return "no_lingji"
+	if item_space(str(item.get("id", ""))) < 1:
+		return "bag_full"
+	return ""
+
+
+## 凝聚 dt 秒（按住凝聚键时每帧调用）。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
+## 返回本步凝出的枚数（0 或 1）。
+func condense_step(dt: float, item: Dictionary) -> int:
+	if condense_block_reason(item) != "":
+		condense_left = -1.0
+		return 0
+	if condense_left < 0.0:
+		condense_left = condense_seconds(item)
+	condense_left -= dt
+	if condense_left > 0.0:
+		return 0
+	condense_left = -1.0
+	var cost := condense_cost(item)
+	# 上面已确认付得起、放得下：先入包再扣费，入包失败就不扣
+	if add_item(str(item.get("id", "")), 1) > 0:
+		return 0
+	pay(cost)
+	condensed_spent_total += cost
+	condensed_count += 1
+	return 1
+
+
+func cancel_condense() -> void:
+	condense_left = -1.0
 
 
 func cancel_refine() -> void:
@@ -403,12 +547,13 @@ func stash_item(id: String, n: int) -> bool:
 	return true
 
 
-## 收进随身包，放不下的进待领取。返回实际入包的个数。
-func receive_item(id: String, n: int) -> int:
+## 收进随身包（所有入包的统一入口）。放不下的交给 spill(id, n) -> bool（B1 起由世界掉落接住，见 WorldDrops）；
+## 没给 spill 或 spill 接不住时进待领取，绝不丢。返回实际入包的个数。
+func receive_item(id: String, n: int, spill: Callable = Callable()) -> int:
 	if n <= 0:
 		return 0
 	var left := add_item(id, n)
-	if left > 0:
+	if left > 0 and not (spill.is_valid() and bool(spill.call(id, left))):
 		stash_item(id, left)
 	return n - left
 
@@ -443,6 +588,7 @@ func knockout() -> float:
 	lingji -= lost
 	vitals.reset()
 	refine_left = -1.0
+	condense_left = -1.0
 	return lost
 
 
@@ -453,12 +599,14 @@ func to_dict() -> Dictionary:
 	var d := {"realm": str(realm.get("id", "")), "conversion_bp": conversion_bp, "lingji": lingji}
 	# 护体、体魄与三项计时（guard_slow_left / body_slow_left / rebuild_left，审查 0008 F3）
 	d.merge(vitals.to_dict())
+	# 瞬时额度当前值（角色档 v6，B1）：读档原样恢复，不刷新
+	d["gather_quota"] = quota.value
 	return d
 
 
 ## 当前版本存档里 cultivation 必须有的字段（审查 0011 F2）
 const SAVE_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
-	"guard_slow_left", "body_slow_left", "rebuild_left"]
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
 
 
 ## 从存档恢复。返回错误信息，空字符串表示成功。
@@ -497,6 +645,13 @@ func apply_dict(d: Variant, require_all: bool = false) -> String:
 	var terr := nv.apply_timers(d)
 	if terr != "":
 		return terr
+	# 瞬时额度（v6）：旧档没有这项时按满额（迁移来的文档才允许缺，require_all 已拦住当前版本缺字段）
+	var qv := quota.max_value
+	if d.has("gather_quota"):
+		var qerr := BurstQuota.value_error(d["gather_quota"])
+		if qerr != "":
+			return qerr
+		qv = clampf(float(d["gather_quota"]), 0.0, quota.max_value)
 	if nv.guard <= 0.0 and nv.max_guard() > 0.0 and not nv.rebuilding():
 		# 旧档（角色档 v3 及更早）没有 rebuild_left：护体为 0 时重新开始重构
 		nv.rebuild_left = float(nv.guard_params.get("rebuild_s", 5.0))
@@ -508,7 +663,9 @@ func apply_dict(d: Variant, require_all: bool = false) -> String:
 	vitals.guard_since_hurt = nv.guard_since_hurt
 	vitals.body_since_hurt = nv.body_since_hurt
 	vitals.rebuild_left = nv.rebuild_left
+	quota.value = qv
 	refine_left = -1.0
+	condense_left = -1.0
 	_convert_credit = 0.0
 	_update_rank()
 	return ""
@@ -517,7 +674,7 @@ func apply_dict(d: Variant, require_all: bool = false) -> String:
 ## 黄金用例入口：{"op": ..., ...}
 ##   capacity / cost_per_percent / sub_rank：{"conversion": c}
 ##   lingji_between：{"from": a, "to": b}
-##   absorb_rate：{"veins": n}
+##   absorb_rate：{"veins": n, "base_scale": s（可省，默认 1）}
 ##   refine_gain：{"refine_yield": y}
 ##   bp_from_fraction：{"conversion": c} → 基点（截断）
 ##   sub_rank_bp：{"bp": n}
@@ -533,9 +690,12 @@ func resolve_dict(input: Dictionary) -> Dictionary:
 		"lingji_between":
 			return {"value": snappedf(lingji_between(float(input["from"]), float(input["to"])), 1.0)}
 		"absorb_rate":
-			return {"value": snappedf(absorb_rate(int(input["veins"])), 0.001)}
+			return {"value": snappedf(absorb_rate(int(input["veins"]), float(input.get("base_scale", 1.0))), 0.001)}
 		"refine_gain":
-			return {"value": snappedf(refine_gain({"refine_yield": input["refine_yield"]}), 0.01)}
+			var it := {"refine_yield": input["refine_yield"]}
+			if input.has("refine_cap"):
+				it["refine_cap"] = input["refine_cap"]
+			return {"value": snappedf(refine_gain(it), 0.01)}
 		"bp_from_fraction":
 			return {"value": bp_from_fraction(float(input["conversion"]))}
 		"sub_rank_bp":

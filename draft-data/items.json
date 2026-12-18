@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "table": "items",
-  "note": "物品定义（A2 起，ADR 0012）。字段：category（lingshi/material/block/equipment/container/placeable/consumable）、stack（每格最多几个，带 equip/container/places 的必须为 1）、可选 equip.slot（装备位种类，见 inventory.json）、container（自带储物空间：slots 格数、holds_containers 能否装容器类物品）、places（放进世界后成为什么，world_container = 留在世界的容器）、retired（停产：存档仍可读，不再产出）。名称与数值为 Claude 按规格书 v0.9 试算值，试玩再调；B1/B2 再补采集来源与配方。",
+  "note": "物品定义（A2 起，ADR 0012）。字段：category（lingshi/material/block/equipment/container/placeable/consumable）、stack（每格最多几个，带 equip/container/places 的必须为 1）、可选 equip.slot（装备位种类，见 inventory.json）、container（自带储物空间：slots 格数、holds_containers 能否装容器类物品）、places（放进世界后成为什么，world_container = 留在世界的容器）、retired（停产：存档仍可读，不再产出）。名称与数值为 Claude 按规格书 v0.9 试算值，试玩再调；B1 起：from_tile 为化尘采集来源；refine_cap 为炼化回收上限（任何加成后都不得超过，且不得超过 condense.cost）；condense 为凝聚花费与用时，只允许凝聚当前或更低位格。B2 再补配方。",
   "entries": [
     {
       "id": "item.lingshi.low",
@@ -13,7 +13,9 @@
       "is_mundane": false,
       "from_tile": "tile.lingshi_vein.low",
       "refine_yield": 20,
-      "note": "化尘下品灵石脉时自动收取；炼化得灵机。refine_yield 与 tiles.json 中灵石脉一致。"
+      "refine_cap": 80,
+      "condense": {"cost": 100, "seconds": 2.0},
+      "note": "化尘下品灵石脉时自动收取；炼化得灵机。refine_yield 与 tiles.json 中灵石脉一致。B1：凝聚（自凝）花 100 灵机、炼回上限 refine_cap 80（规格书第 3 章能量守恒试算单位）；自凝与天然同品同规。"
     },
     {
       "id": "item.lingshi.mid",
@@ -23,7 +25,10 @@
       "stack": 99,
       "rank": {"rank": 1, "sub_rank": 2},
       "is_mundane": false,
-      "note": "中品灵石。来源与炼化收益在 B1 定（规格书第 3 章凝聚 400 回 340）。"
+      "refine_yield": 80,
+      "refine_cap": 340,
+      "condense": {"cost": 400, "seconds": 4.0},
+      "note": "中品灵石。B1：凝聚 400、炼回上限 340（规格书第 3 章试算）；refine_yield 为 Claude 试算值。只有中期及以上可以凝聚。"
     },
     {
       "id": "item.lingshi.high",
@@ -33,7 +38,10 @@
       "stack": 99,
       "rank": {"rank": 1, "sub_rank": 3},
       "is_mundane": false,
-      "note": "上品灵石。来源与炼化收益在 B1 定（凝聚 1600 回 1440）。"
+      "refine_yield": 320,
+      "refine_cap": 1440,
+      "condense": {"cost": 1600, "seconds": 8.0},
+      "note": "上品灵石。B1：凝聚 1600、炼回上限 1440（规格书第 3 章试算）；refine_yield 为 Claude 试算值。只有后期及以上可以凝聚。"
     },
     {
       "id": "item.weathered_sand",
@@ -43,7 +51,8 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "风化砂岩（规格书材料表），对应方块 tile.weathered_sand；采集去向在 B1 接入。"
+      "from_tile": "tile.weathered_sand",
+      "note": "风化砂岩（规格书材料表），化尘方块 tile.weathered_sand 时按采集预设收取（B1）。"
     },
     {
       "id": "item.rock_brick",

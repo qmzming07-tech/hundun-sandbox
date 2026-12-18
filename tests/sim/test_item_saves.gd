@@ -127,7 +127,7 @@ func test_character_v4_migrates_to_v5() -> void:
 	assert_eq(c.item_count(STONE), 150)
 	assert_eq(c.inventory.carry.at(0).count, 99)
 	var doc := CharacterSave.serialize("c_1", "甲", c, BehaviorLog.new())
-	assert_eq(doc["version"], 5)
+	assert_eq(doc["version"], CharacterSave.FORMAT_VERSION, "重存为当前版本")
 	assert_false((doc["cultivation"] as Dictionary).has("conversion"))
 	assert_false((doc["cultivation"] as Dictionary).has("items"))
 	assert_true((doc["inventory"] as Dictionary).has("carry"))

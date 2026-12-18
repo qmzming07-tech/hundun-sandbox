@@ -4,9 +4,9 @@ extends RefCounted
 ##
 ## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
 ##
-## 文档结构（version 3）：
+## 文档结构（version 4）：
 ## {
-##   "kind": "world", "version": 3,
+##   "kind": "world", "version": 4,
 ##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
 ##   "spawn_x": float | null,        # 世界的全局出生点 x（v2；null 表示按默认位置）
 ##   "world_time": float,            # 世界时间（秒，v2）
@@ -16,14 +16,15 @@ extends RefCounted
 ##   "palette": [str, ...],          # 保存时的方块序号 -> id，序号 0 为空气 ""
 ##   "chunks": [ {"x": int, "y": int, "enc": "sparse", "idx": b64(int32[]), "val": b64(int32[])}
 ##             | {"x": int, "y": int, "enc": "full", "cells": b64(int32[1024])} ],
-##   "containers": [ {"id": "wc_…", "cell": [x, y], "kind": 物品 id, "items": ItemContainer} ]   # 留在世界的容器（v3，A2）
+##   "containers": [ {"id": "wc_…", "cell": [x, y], "kind": 物品 id, "items": ItemContainer} ],  # 留在世界的容器（v3，A2）
+##   "drops": [ {"id": "wd_…", "cell": [x, y], "category": 类别, "items": {物品 id: 数量}} ]    # 世界掉落（v4，B1）
 ## }
-## v2 → v3：补空的 containers。
+## v2 → v3：补空的 containers。v3 → v4：补空的 drops（旧世界里还没有任何掉落）。
 ## 差分以“当前生成器在同一种子下的输出”为基准：sparse 只存与基准不同的格子（存最终值，不存增量），
 ## 改动超过 SPARSE_LIMIT 格时整块存储。
 
 const KIND := "world"
-const FORMAT_VERSION := 3
+const FORMAT_VERSION := 4
 const DEFAULT_NAME := "荒星"
 const SPARSE_LIMIT := 384
 
@@ -40,6 +41,8 @@ class LoadResult extends RefCounted:
 	var world_time := 0.0
 	## 留在世界的容器；deserialize 传了 catalog 才构建，否则为 null
 	var containers: WorldContainers
+	## 世界掉落；deserialize 传了 catalog 才构建，否则为 null
+	var drops: WorldDrops
 
 
 ## 当前版本的迁移器。以后改格式时在这里 register。
@@ -47,6 +50,7 @@ static func migrator() -> SaveMigrator:
 	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
 	m.register(1, _v1_to_v2)
 	m.register(2, _v2_to_v3)
+	m.register(3, _v3_to_v4)
 	return m
 
 
@@ -67,8 +71,16 @@ static func _v2_to_v3(doc: Dictionary) -> Dictionary:
 	return doc
 
 
-## meta：{"id", "name", "spawn_x", "world_time"}（都可省略）。containers 为 null 时写空表。
-static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictionary = {}, containers: WorldContainers = null) -> Dictionary:
+## v3（A2）没有世界掉落。
+static func _v3_to_v4(doc: Dictionary) -> Dictionary:
+	doc["version"] = 4
+	doc["drops"] = []
+	return doc
+
+
+## meta：{"id", "name", "spawn_x", "world_time"}（都可省略）。containers、drops 为 null 时写空表。
+static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictionary = {}, containers: WorldContainers = null,
+		drops: WorldDrops = null) -> Dictionary:
 	var chunks: Array = []
 	var modified := grid.modified_chunks()
 	modified.sort_custom(func(a: Chunk, b: Chunk) -> bool:
@@ -107,6 +119,7 @@ static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictiona
 		"palette": Array(grid.registry.palette()),
 		"chunks": chunks,
 		"containers": containers.to_array() if containers != null else [],
+		"drops": drops.to_array() if drops != null else [],
 	}
 
 
@@ -122,6 +135,10 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 	# v3 起 containers 是必需结构：缺失或类型错不当成“没有箱子”（审查 0010 F3；v2 迁移时补的是明确的空表）
 	if typeof(d.get("containers")) != TYPE_ARRAY:
 		r.error = "世界档缺少 containers（或格式错误）"
+		return r
+	# v4 起 drops 同样是必需结构（v3 迁移时补的是明确的空表）
+	if typeof(d.get("drops")) != TYPE_ARRAY:
+		r.error = "世界档缺少 drops（或格式错误）"
 		return r
 	r.id = str(d.get("id", ""))
 	r.name = str(d.get("name", DEFAULT_NAME))
@@ -199,6 +216,11 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		var cerr := r.containers.apply_array(d["containers"])
 		if cerr != "":
 			r.error = cerr
+			return r
+		r.drops = WorldDrops.new(catalog, shape)
+		var derr := r.drops.apply_array(d["drops"])
+		if derr != "":
+			r.error = derr
 			return r
 	r.grid = grid
 	r.ok = true

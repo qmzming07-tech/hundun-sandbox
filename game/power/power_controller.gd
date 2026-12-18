@@ -48,6 +48,10 @@ var cultivation: Cultivation
 var creatures: CreatureField
 ## 化尘时自动收取的物品：方块序号 -> 物品 id
 var drops: Dictionary = {}
+## 物品表与采集预设（档位 id -> gather_presets 条目，B1）、世界掉落；换世界前由 main 设置
+var catalog: ItemCatalog = null
+var gather_presets: Dictionary = {}
+var world_drops: WorldDrops = null
 
 ## 蓄力中剩余秒数；< 0 表示没有在蓄力
 var windup_left := -1.0
@@ -83,7 +87,11 @@ func set_world(p_grid: WorldGrid) -> void:
 	queue = DissolveQueue.new(grid, scheduler, actor_rank)
 	queue.cultivation = cultivation
 	queue.drops = drops
+	queue.catalog = catalog
+	queue.presets = gather_presets
+	queue.world_drops = world_drops
 	queue.cell_dissolved.connect(_on_dissolved)
+	queue.cell_refine_full.connect(_on_refine_full)
 	queue.cell_resisted.connect(_on_resisted)
 	queue.cell_starved.connect(_on_starved)
 	queue.cell_bag_full.connect(_on_bag_full)
@@ -354,6 +362,38 @@ func _on_bag_full(x: int, y: int, tile: int, _t: int = 0) -> void:
 		fx.deny(Vector2i(x, y))
 	var id := grid.registry.id_of(tile)
 	_say_throttled("starve", "随身包满了：%s留在原处（腾出空位再化尘）" % (describe.call(id) if describe.is_valid() else id))
+
+
+func _on_refine_full(x: int, y: int, tile: int, _t: int = 0) -> void:
+	if fx != null:
+		fx.deny(Vector2i(x, y))
+	var id := grid.registry.id_of(tile)
+	_say_throttled("starve", "灵机满了：%s要炼化的灵机接不住，原块保留" % (describe.call(id) if describe.is_valid() else id))
+
+
+## 光标处这一档出手的采集预览（B1：分类总量、包内余位、预计灵机与去向），一行文字。
+func preview_text(cell: Vector2i) -> String:
+	if queue == null or lift.holding():
+		return ""
+	var p := queue.preview(cell, tier, _strike_seed)
+	if int(p["cells"]) == 0:
+		return ""
+	var name := func(id: String) -> String: return describe.call(id) if describe.is_valid() else id
+	var parts: PackedStringArray = []
+	for key: String in ["keep", "refine", "world_drop", "discard", "keep_block"]:
+		var label: String = {"keep": "入包", "refine": "炼化", "world_drop": "落地", "discard": "消散", "keep_block": "包满留原块"}[key]
+		var d: Dictionary = p[key]
+		for id: String in d:
+			parts.append("%s%s×%d" % [label, name.call(id), int(d[id])])
+	if int(p["dissipate"]) > 0:
+		parts.append("岩土化尘 %d 格" % int(p["dissipate"]))
+	if int(p["blocked"]) > 0:
+		parts.append("位格挡下 %d 格" % int(p["blocked"]))
+	if float(p["refine_gain"]) > 0.0:
+		parts.append("炼得灵机 %d" % roundi(float(p["refine_gain"])))
+	if int(p["queued"]) > 0:
+		parts.append("额度外 %d 格慢慢处理" % int(p["queued"]))
+	return "预览：%s   预计耗灵机 %d / %d   包余 %d 格" % ["，".join(parts), ceili(float(p["cost"])), floori(float(p["lingji"])), int(p["bag_free"])]
 
 
 func _on_crushed(x: int, y: int, tile: int) -> void:

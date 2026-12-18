@@ -22,6 +22,8 @@ var spent := 0
 var holding := false
 ## 冷却进度 0–1（1 表示可以出手）
 var ready_ratio := 1.0
+## 采集预览（B1）：当前光标处一次出手的去向摘要，空串不显示
+var preview_text := ""
 var _canvas: Control
 var _label: Label
 var _last_state := []
@@ -43,15 +45,17 @@ func _ready() -> void:
 ## 每帧调用；只有状态变了才重排文字与重画（Label 改字要重新排版，每帧改很贵）。
 func refresh() -> void:
 	var vp := _canvas.get_viewport_rect().size
-	var state := [tier, spent, holding, snappedf(ready_ratio, 0.05), vp]
+	var state := [tier, spent, holding, snappedf(ready_ratio, 0.05), vp, preview_text]
 	if state == _last_state:
 		if _has_art():
 			_canvas.queue_redraw()  # 选框有动画
 		return
 	_last_state = state
-	_label.position = Vector2(MARGIN, vp.y - MARGIN - 18)
+	_label.position = Vector2(MARGIN, vp.y - MARGIN - (36 if preview_text != "" else 18))
 	var name := "收敛" if tier == PowerTier.Tier.RESTRAINED else "全力"
 	_label.text = "%s   灵机消耗 %d%s" % [name, spent, "   力场托举中（E 放下，右键放回）" if holding else ""]
+	if preview_text != "":
+		_label.text += "\n" + preview_text
 	_canvas.queue_redraw()
 
 

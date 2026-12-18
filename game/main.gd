@@ -76,6 +76,11 @@ var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
 var _creature_view: CreatureView
+var _drops_view: DropsView
+## 采集预览刷新计时（不必每帧算）
+var _preview_left := 0.0
+var _preview_cell := Vector2i(1 << 30, 0)
+var _boost_msg_left := 0.0
 var _backdrop: Backdrop
 var _player_view: PlayerView
 var _camera: Camera2D
@@ -147,6 +152,7 @@ func _ready() -> void:
 		return
 	player = Actor.new("actor.local", rank, cult)
 	player.refine_item = data.entry(STONE_ID)
+	player.condense_item = data.entry(STONE_ID)
 	if _cli.has("conversion"):
 		cultivation.set_conversion(float(_cli["conversion"]))
 	if _cli.has("lingji"):
@@ -168,6 +174,9 @@ func _ready() -> void:
 	session.pending_claimed.connect(func(_a: Actor, got: Dictionary) -> void:
 		for item: String in got:
 			_say("从待领取收回%s ×%d" % [data.text(item), got[item]]))
+	session.drops_picked.connect(func(_a: Actor, got: Dictionary) -> void:
+		for item: String in got:
+			_say("拾取%s ×%d" % [data.text(item), got[item]]))
 
 	var back_layer := CanvasLayer.new()
 	back_layer.layer = -10
@@ -187,6 +196,8 @@ func _ready() -> void:
 	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
+	_drops_view = DropsView.new()
+	add_child(_drops_view)
 	_creature_view = CreatureView.new()
 	_creature_view.art = art
 	add_child(_creature_view)
@@ -197,6 +208,9 @@ func _ready() -> void:
 	power = PowerController.new(scheduler, player_rank, feel)
 	power.cultivation = cultivation
 	power.drops = session.drops
+	power.catalog = session.catalog
+	for preset: Dictionary in data.table("gather_presets"):
+		power.gather_presets[str(preset.get("tier", ""))] = preset
 	power.creatures_hit.connect(_on_creatures_hit)
 	power.fx = _fx
 	power.lift_view = _lift_view
@@ -307,7 +321,10 @@ func _bind_grid() -> void:
 	else:
 		_renderer.bind_grid(grid)
 	power.creatures = creatures
+	power.world_drops = session.world_drops
 	power.set_world(grid)
+	_drops_view.drops = session.world_drops
+	_drops_view.shape = grid.shape
 	_creature_view.field = creatures
 	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
@@ -331,13 +348,15 @@ func _save_game() -> void:
 	var meta := {"id": world_id, "name": world_name, "spawn_x": session.spawn_x, "world_time": session.world_time}
 	# 读不回来的世界容器状态不得成为最新提交（审查 0010 F1）
 	var bad := session.containers.validate()
+	if bad == "":
+		bad = session.world_drops.validate()
 	if bad != "":
 		_say("存档失败：" + bad)
 		return
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior),
 			"name": character_name}},
-		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers), "name": world_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
 	})
@@ -383,7 +402,7 @@ func _enter(cid: String, wid: String) -> bool:
 	character_name = cr.name
 	world_id = wid
 	world_name = r.name
-	session.install_grid(r.grid, r.containers)
+	session.install_grid(r.grid, r.containers, r.drops)
 	session.world_time = r.world_time
 	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
 	_bind_grid()
@@ -497,6 +516,7 @@ func _process(delta: float) -> void:
 	_hurt_flash = maxf(0.0, _hurt_flash - delta)
 	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 else Color.WHITE
 	_creature_view.camera_x = _camera.position.x
+	_drops_view.camera_x = _camera.position.x
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
@@ -514,6 +534,11 @@ func _process(delta: float) -> void:
 	_power_hud.spent = power.spent()
 	_power_hud.holding = power.lift.holding()
 	_power_hud.ready_ratio = 1.0 - power.cooldown_left / maxf(0.001, PowerTier.of(PowerTier.Tier.FULL).cooldown)
+	_update_gather_preview(delta)
+	_boost_msg_left -= delta
+	if player.boost_denied and _boost_msg_left <= 0.0:
+		_boost_msg_left = 3.0
+		_say("灵机不足以高速飞行，已降回常速（常速在最低浓度下收支平衡）")
 	_power_hud.refresh()
 	_refresh_cult_hud(delta)
 
@@ -714,10 +739,31 @@ func _update_cultivation(delta: float) -> void:
 				_say("没有灵机可以投入转化")
 			"refined":
 				_say("炼化一块%s，得灵机 %d（有限炼化，只取其中一半）" % [data.text(STONE_ID), roundi(float(e["amount"]))])
+			"rank":
+				_say("这块灵石的位格高于你，炼化不了")
+			"condensed":
+				_say("凝聚一枚%s，花灵机 %d（按住 Z）" % [data.text(str(e["item"])), roundi(cultivation.condense_cost(player.condense_item))])
+			"condense_no_lingji":
+				_say("灵机不够凝聚%s（要 %d）" % [data.text(STONE_ID), roundi(cultivation.condense_cost(player.condense_item))])
+			"condense_bag_full":
+				_say("随身包满了，凝聚的灵石放不下")
+			"condense_rank", "not_condensable":
+				_say("现在的位格凝聚不了%s" % data.text(STONE_ID))
+
+
+## 光标处的采集预览，每 0.15 秒或光标换格时刷新一次。
+func _update_gather_preview(delta: float) -> void:
+	_preview_left -= delta
+	if _preview_left > 0.0 and _hover_cell == _preview_cell:
+		return
+	_preview_left = 0.15
+	_preview_cell = _hover_cell
+	var show := not autopilot.active and _in_reach(_hover_cell, power.tier.reach)
+	_power_hud.preview_text = power.preview_text(_hover_cell) if show else ""
 
 
 func _action_of(a: String) -> String:
-	return {"absorb": "absorb", "refine": "refine", "convert": "cultivate"}[a]
+	return {"absorb": "absorb", "refine": "refine", "condense": "condense", "convert": "cultivate"}[a]
 
 
 func _refresh_cult_hud(delta: float) -> void:
@@ -813,6 +859,8 @@ func _on_creatures_hit(hits: Array) -> void:
 				_say("%s化尘，收取%s ×%d" % [data.text(c.id), data.text(item), h.drops[item]])
 			for item: String in h.stashed:
 				_say("随身包满了：%s ×%d 记入待领取，腾出空位后自动收回" % [data.text(item), h.stashed[item]])
+			for item: String in h.dropped:
+				_say("随身包满了：%s ×%d 落在原地，腾出空位后走过去拾取" % [data.text(item), h.dropped[item]])
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:

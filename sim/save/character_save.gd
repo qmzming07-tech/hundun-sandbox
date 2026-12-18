@@ -2,14 +2,15 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 5）：
-## {"kind": "character", "version": 5, "id": "c_…", "name": str, "difficulty": "default",
+## 文档结构（version 6）：
+## {"kind": "character", "version": 6, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
 ##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
 ##  "cultivation": {"realm", "conversion_bp", "lingji",           # 转化率为整数基点（v5，规格书 K3）
 ##                  "guard", "vitality",                          # 护体、体魄当前值
 ##                  "guard_slow_left", "body_slow_left",          # 受损降速还剩几秒，0 = 常态
-##                  "rebuild_left"},                              # 护体重构剩余秒数，-1 = 不在重构
+##                  "rebuild_left",                               # 护体重构剩余秒数，-1 = 不在重构
+##                  "gather_quota"},                              # 瞬时额度当前值（v6，B1）：读档原样恢复，不刷新
 ##  (计时都是有界的有限数；类型错或非有限数拒绝读档，越界截到合法范围。缺 guard 按满护体。)
 ##  "behavior": {...}}                             # BehaviorLog，一点真的原料
 ## 位置、速度、重生点属于“角色 × 世界”，在关联档（LinkSave）里。
@@ -21,9 +22,12 @@ extends RefCounted
 ## v4 → v5（A2）：cultivation.conversion（小数）改为 conversion_bp = 截断(conversion × 10000)；
 ## cultivation.items（id → 数量）移到 inventory.legacy_counts，读档时按堆叠放进随身包，放不下或物品不存在时
 ## 读档失败、原档不动（存档库只追加新版本，不覆盖旧文件）。
+## v5 → v6（B1）：cultivation 加 gather_quota。迁移不补值，读档时（迁移来的文档允许缺字段）按满额；
+## 当前版本（v6）缺 gather_quota 拒绝。pending 格式不变：B1 起新产出不再进 pending（改为世界掉落），
+## 旧档里已有的 pending 照旧自动收回。
 
 const KIND := "character"
-const FORMAT_VERSION := 5
+const FORMAT_VERSION := 6
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -45,6 +49,7 @@ static func migrator() -> SaveMigrator:
 	m.register(2, _v2_to_v3)
 	m.register(3, _v3_to_v4)
 	m.register(4, _v4_to_v5)
+	m.register(5, _v5_to_v6)
 	return m
 
 
@@ -102,6 +107,13 @@ static func _v4_to_v5(doc: Dictionary) -> Dictionary:
 	return doc
 
 
+## v5（A2）没有瞬时额度：只升版本号，读档时按满额（规格书：不能靠切换存档刷新额度——
+## 这只发生一次，之后额度随档保存）。
+static func _v5_to_v6(doc: Dictionary) -> Dictionary:
+	doc["version"] = 6
+	return doc
+
+
 static func serialize(id: String, name: String, cultivation: Cultivation, behavior: BehaviorLog,
 		difficulty: String = DEFAULT_DIFFICULTY) -> Dictionary:
 	return {
@@ -120,7 +132,7 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 ## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。只有从 v1 迁移来的空 cultivation
 ## 字典表示开局修行状态；v2–v5 的空或缺失 cultivation 一律拒绝，当前版本缺字段也拒绝（审查 0011 F2、0012 F1）。储物与行为日志先读进临时对象，
 ## 修行状态先校验后提交，所以出错时传入的对象保持原样，也不发信号（审查 0010 F3、0011 F3）。
-## 当前版本（v5）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
+## 当前版本（v6）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
 static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
 	var r := Result.new()
 	var mig := migrator().migrate(doc)

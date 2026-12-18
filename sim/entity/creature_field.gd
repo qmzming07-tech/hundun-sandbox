@@ -26,7 +26,9 @@ class Hit extends RefCounted:
 	var killed := false
 	## 击杀后实际收进随身包的物品：物品 id -> 数量（表现层只按它提示“已收取”，审查 0010 F2）
 	var drops: Dictionary = {}
-	## 击杀掉落里随身包放不下、进了待领取的部分：物品 id -> 数量
+	## 击杀掉落里随身包放不下、落在世界里（world_drops，B1）的部分：物品 id -> 数量
+	var dropped: Dictionary = {}
+	## 随身包放不下、又没有世界掉落可落（world_drops 为 null，测试用）而进了待领取的部分
 	var stashed: Dictionary = {}
 
 const SPAWN_INTERVAL := 1.5
@@ -48,6 +50,8 @@ var enabled := true
 var player_invulnerable := false
 ## 能算作“灵石脉”的方块序号（纳灵与 vein_cave 生成用）
 var vein_tiles: Dictionary = {}
+## 世界掉落（B1）：击杀余物放不下时落在敌人所在格。为 null 时退回待领取（旧行为，测试用）
+var world_drops: WorldDrops = null
 ## 统计
 var spawned := 0
 var killed := 0
@@ -190,10 +194,19 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			else:
 				for item: String in rolled:
 					var n := int(rolled[item])
-					var got := cultivation.receive_item(item, n)
+					var cell := Vector2i(c.body.center().floor())
+					var spilled := [0]
+					var spill := func(id: String, k: int) -> bool:
+						if world_drops == null or world_drops.add(cell, id, k) == null:
+							return false
+						spilled[0] = k
+						return true
+					var got := cultivation.receive_item(item, n, spill)
 					if got > 0:
 						h.drops[item] = got
-					if got < n:
+					if int(spilled[0]) > 0:
+						h.dropped[item] = int(spilled[0])
+					elif got < n:
 						h.stashed[item] = n - got
 	if auto_seal and cultivation != null:
 		cultivation.action_seal(action)

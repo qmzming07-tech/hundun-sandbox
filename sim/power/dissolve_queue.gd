@@ -10,9 +10,15 @@ extends RefCounted
 ## 接上 cultivation（灵机池）后：超凡方块按格从池里扣，不够时这一格不化尘（cell_starved）；
 ## 被更高位格挡下：每格的结果按出手序号报给 cultivation 的出手汇总账（ActionLedger），
 ## 这次出手的所有目标都被挡下才扣一次 blocked_cost，部分成功不扣（审查 0004 F4）。
-## drops 登记“化尘哪种方块自动收取哪种物品”（如灵石脉 → 下品灵石），收取进 cultivation。
-## 物品守恒（审查 0010 F2）：会出物品的格子在真正执行时先查随身包放不放得下，放不下就保留原块、不扣费，
-## 这一格按“落空”结账（cell_bag_full），所以满包化尘不会吞掉物品。
+## drops 登记“化尘哪种方块出哪种产物”（如灵石脉 → 下品灵石、风化砂岩 → 风化砂岩）。
+## 产物去向（B1，GatherRule）：按档位套用采集预设（draft-data/gather.json），每格在真正执行时决定：
+## - 主动采集（收敛档 gather.mine）：保留的入包，炼化的成灵机；包放不下或灵机接不住时保留原块、不扣费，
+##   这一格按“落空”结账（cell_bag_full / cell_refine_full），所以满包化尘不会吞掉物品（审查 0010 F2）；
+## - 破坏动作（全力档 gather.blast）：产物不入包，按类别合并为世界掉落（item_dropped），靠近拾取；
+## - 明确消散只来自预设的 discard；没有产物的普通岩土化尘即消散。
+## 瞬时额度（BurstQuota，B1）：主动采集中有产物的格子登记时各用掉 1 格额度立刻处理；额度用尽后
+## 按每秒 sustain_per_s 格的持续速度排队，不拒绝。没有产物的格子与破坏动作不占额度。
+## preview() 给出一次出手的分类总量、包内余位、预计灵机与去向，不改任何状态。
 ## 信号里的 x 保持出手时的可视坐标（不取模），表现层可以直接在原处放特效。
 
 ## 一格化尘完成。tile 为原前景方块序号。
@@ -25,6 +31,14 @@ signal cell_starved(x: int, y: int, tile: int, tier: int)
 signal cell_bag_full(x: int, y: int, tile: int, tier: int)
 ## 化尘时收取了一件物品（只在实际入包后发出）。
 signal item_collected(x: int, y: int, item_id: String)
+## 一格的产物炼化成了灵机（gain 为实际存入的量）。
+signal item_refined(x: int, y: int, item_id: String, gain: float)
+## 一格的产物落成了世界掉落（破坏动作，或入包失败的兜底）。
+signal item_dropped(x: int, y: int, item_id: String)
+## 一格的产物按预设明确消散。
+signal item_discarded(x: int, y: int, item_id: String)
+## 一格要炼化的产物因灵机接不住没有化尘（原块保留，不扣灵机）。
+signal cell_refine_full(x: int, y: int, tile: int, tier: int)
 
 const TASK_KEY := "dissolve"
 ## 比 chunk 绘制更先做：玩家眼前的反馈优先
@@ -37,8 +51,14 @@ var actor_rank: RankValue
 
 ## 灵机池；为 null 时只累计消耗，不限制出手（阶段 2 的行为，测试用）
 var cultivation: Cultivation = null
-## 方块序号 -> 化尘时收取的物品 id
+## 方块序号 -> 化尘时的产物物品 id
 var drops: Dictionary = {}
+## 物品表（产物的类别、炼化所得）；为 null 时产物一律按“保留”处理（测试用）
+var catalog: ItemCatalog = null
+## 档位 id（PowerTier.IDS）-> 采集预设条目；缺的档位按主动采集、全部保留
+var presets: Dictionary = {}
+## 世界掉落；为 null 时破坏动作的产物退回入包（放不下进待领取，测试用）
+var world_drops: WorldDrops = null
 
 ## 累计统计
 var spent := 0          ## 按格消耗的灵机（被挡下的出手消耗记在 cultivation.blocked_spent_total）
@@ -46,14 +66,22 @@ var dissolved := 0      ## 化尘的格数
 var resisted := 0       ## 位格不足的格数
 var starved := 0        ## 灵机不足没化尘的格数
 var bag_full := 0       ## 随身包放不下产物、没化尘的格数
+var refine_full := 0    ## 灵机接不住炼化所得、没化尘的格数
+var collected := 0      ## 产物入包的个数
+var refined := 0        ## 产物炼化的个数
+var dropped := 0        ## 产物落成世界掉落的个数
+var discarded := 0      ## 产物明确消散的个数
+var deferred := 0       ## 瞬时额度用尽、按持续速度排队的格数
 
 var _time := 0.0
-## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号]，按到时时刻升序
+## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号, 是否用了瞬时额度]，按到时时刻升序
 var _scheduled: Array = []
 ## 已到时、等待调度器处理的格子
 var _ready: Array = []
 var _tiers: Dictionary = {}   # 档位 -> PowerTier
 var _local_action := 0
+## 额度用尽后下一格按持续速度可以处理的时刻
+var _sustain_next := 0.0
 
 
 func _init(p_grid: WorldGrid, p_scheduler: FrameBudgetScheduler, p_actor_rank: RankValue) -> void:
@@ -72,12 +100,26 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 		action = cultivation.next_action() if cultivation != null else _next_local_action()
 	_tiers[tier.tier] = tier
 	var pat := BlastPattern.disc(tier.dissolve_radius, tier.wave_speed, tier.edge_jitter, seed)
+	var gather := not GatherRule.is_destroy(preset_for(tier))
 	var n := 0
 	for i in pat.size():
 		var c: Vector2i = center + pat.offsets[i]
-		if not grid.shape.in_bounds_y(c.y) or grid.get_fg(c.x, c.y) == TileRegistry.AIR:
+		if not grid.shape.in_bounds_y(c.y):
 			continue
-		_schedule(_time + pat.delays[i], c, tier.tier, action)
+		var fg := grid.get_fg(c.x, c.y)
+		if fg == TileRegistry.AIR:
+			continue
+		var at := _time + pat.delays[i]
+		var took := false
+		if gather and cultivation != null and str(drops.get(fg, "")) != "" \
+				and PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve").takes_effect():
+			took = cultivation.quota.take()
+			if not took:
+				# 瞬时额度用尽：按持续速度排队（不拒绝）
+				_sustain_next = maxf(_sustain_next, _time) + cultivation.quota.sustain_interval()
+				at = maxf(at, _sustain_next)
+				deferred += 1
+		_schedule(at, c, tier.tier, action, took)
 		n += 1
 	if cultivation != null:
 		cultivation.action_expect(action, n)
@@ -113,9 +155,73 @@ func clear() -> void:
 	if cultivation != null:
 		for job: Array in _scheduled + _ready:
 			cultivation.action_cancel(int(job[4]), 1)
+			_refund(job)
 	_scheduled.clear()
 	_ready.clear()
 	scheduler.cancel(TASK_KEY)
+
+
+## 该档位套用的采集预设。
+func preset_for(tier: PowerTier) -> Dictionary:
+	return presets.get(PowerTier.IDS[tier.tier], {"id": "", "mode": "gather"})
+
+
+## 一个产物炼化一个所得的灵机（没有物品表或修行时为 0）。
+func _refine_gain(item_id: String) -> float:
+	if catalog == null or cultivation == null or item_id == "" or not catalog.has(item_id):
+		return 0.0
+	var d := catalog.def(item_id)
+	return cultivation.refine_gain(d) if cultivation.can_refine_rank(d) else 0.0
+
+
+func _category(item_id: String) -> String:
+	return catalog.category(item_id) if catalog != null else ""
+
+
+## 预览一次出手（不改任何状态）：范围内可作用对象的分类总量、包内余位、预计灵机与去向。
+## 返回 GatherRule.preview 的字典，另加 "preset"（预设 id）、"cells"（范围内非空格数）、"cost"（预计灵机花费）、
+## "lingji"（当前灵机）、"instant"（瞬时额度能立刻处理的格数）、"queued"（要按持续速度排队的格数）。
+func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
+	var preset := preset_for(tier)
+	var pat := BlastPattern.disc(tier.dissolve_radius, tier.wave_speed, tier.edge_jitter, seed)
+	var products := {}
+	var no_product := 0
+	var blocked := 0
+	var cells := 0
+	var cost := 0.0
+	var with_product := 0
+	for i in pat.size():
+		var c: Vector2i = center + pat.offsets[i]
+		if not grid.shape.in_bounds_y(c.y):
+			continue
+		var fg := grid.get_fg(c.x, c.y)
+		if fg == TileRegistry.AIR:
+			continue
+		cells += 1
+		var r := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve")
+		if not r.takes_effect():
+			blocked += 1
+			continue
+		cost += r.cost
+		var item := str(drops.get(fg, ""))
+		if item == "":
+			no_product += 1
+		else:
+			products[item] = int(products.get(item, 0)) + 1
+			with_product += 1
+	var bag: ItemContainer = cultivation.inventory.carry.clone() if cultivation != null and cultivation.inventory != null else null
+	var room := cultivation.lingji_room() if cultivation != null else 0.0
+	var out := GatherRule.preview(preset, products, no_product, blocked, bag, room, _refine_gain, _category)
+	out["preset"] = str(preset.get("id", ""))
+	out["cells"] = cells
+	out["cost"] = cost
+	out["lingji"] = cultivation.lingji if cultivation != null else 0.0
+	var instant := with_product
+	if not GatherRule.is_destroy(preset) and cultivation != null:
+		instant = mini(with_product, floori(cultivation.quota.value + 1e-9))
+	out["instant"] = instant
+	out["queued"] = with_product - instant
+	return out
 
 
 func _next_local_action() -> int:
@@ -123,8 +229,8 @@ func _next_local_action() -> int:
 	return _local_action
 
 
-func _schedule(at: float, c: Vector2i, tier: int, action: int) -> void:
-	var job := [at, c.x, c.y, tier, action]
+func _schedule(at: float, c: Vector2i, tier: int, action: int, took_quota: bool = false) -> void:
+	var job := [at, c.x, c.y, tier, action, took_quota]
 	# 大多数情况是按时间顺序追加；偶尔两次出手交错，才需要插入
 	if _scheduled.is_empty() or float(_scheduled[-1][0]) <= at:
 		_scheduled.append(job)
@@ -153,12 +259,20 @@ func _step() -> bool:
 	return _ready.is_empty()
 
 
+## 这一格用了瞬时额度却没有处理成（落空、挡下、保留原块、取消）：退还那 1 格额度。
+func _refund(job: Array) -> void:
+	if cultivation != null and job.size() > 5 and bool(job[5]):
+		cultivation.quota.value = minf(cultivation.quota.max_value, cultivation.quota.value + 1.0)
+		job[5] = false
+
+
 func _process_one(job: Array) -> void:
 	var x := int(job[1])
 	var y := int(job[2])
 	var action := int(job[4])
 	var fg := grid.get_fg(x, y)
 	if fg == TileRegistry.AIR:
+		_refund(job)
 		_report(action, ActionLedger.Kind.VOID)
 		return
 	var tier: PowerTier = _tiers.get(int(job[3]))
@@ -167,38 +281,85 @@ func _process_one(job: Array) -> void:
 		_tiers[tier.tier] = tier
 	var r := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve")
 	if not r.takes_effect():
+		_refund(job)
 		resisted += 1
 		_report(action, ActionLedger.Kind.BLOCKED if r.blocked_cost > 0 else ActionLedger.Kind.VOID, r.blocked_cost)
 		cell_resisted.emit(x, y, fg, int(job[3]))
 		return
 	if cultivation != null and not cultivation.can_pay(r.cost):
+		_refund(job)
 		starved += 1
 		_report(action, ActionLedger.Kind.STARVED)
 		cell_starved.emit(x, y, fg, int(job[3]))
 		return
 	var drop := str(drops.get(fg, ""))
-	if drop != "" and cultivation != null and cultivation.item_space(drop) < 1:
-		bag_full += 1
+	var gain := _refine_gain(drop)
+	var bag_room := cultivation == null or drop == "" or cultivation.item_space(drop) >= 1
+	var refine_room := cultivation == null or gain <= cultivation.lingji_room() + 1e-6
+	var route := GatherRule.route(preset_for(tier), drop, _category(drop), bag_room, refine_room)
+	if route == GatherRule.Route.KEEP_BLOCK:
+		_refund(job)
 		_report(action, ActionLedger.Kind.STARVED)
-		cell_bag_full.emit(x, y, fg, int(job[3]))
+		if GatherRule.intent(preset_for(tier), drop, _category(drop)) == GatherRule.Route.REFINE:
+			refine_full += 1
+			cell_refine_full.emit(x, y, fg, int(job[3]))
+		else:
+			bag_full += 1
+			cell_bag_full.emit(x, y, fg, int(job[3]))
 		return
-	if grid.break_cell(x, y, actor_rank) == WorldGrid.BreakOutcome.BROKEN:
-		if cultivation != null:
-			cultivation.pay(r.cost)
-		spent += r.cost
-		dissolved += 1
-		_report(action, ActionLedger.Kind.EFFECTIVE)
-		cell_dissolved.emit(x, y, fg, int(job[3]))
-		if drop != "":
-			if cultivation != null:
-				# 上面已确认放得下；万一放不下（不应发生）也进待领取，不丢
-				var left := cultivation.add_item(drop)
-				if left > 0:
-					cultivation.stash_item(drop, left)
-					return
-			item_collected.emit(x, y, drop)
-	else:
+	if grid.break_cell(x, y, actor_rank) != WorldGrid.BreakOutcome.BROKEN:
+		_refund(job)
 		_report(action, ActionLedger.Kind.VOID)
+		return
+	if cultivation != null:
+		cultivation.pay(r.cost)
+	spent += r.cost
+	dissolved += 1
+	_report(action, ActionLedger.Kind.EFFECTIVE)
+	cell_dissolved.emit(x, y, fg, int(job[3]))
+	match route:
+		GatherRule.Route.KEEP:
+			_keep(x, y, drop)
+		GatherRule.Route.REFINE:
+			# 上面已确认接得住整份所得
+			var got := cultivation.store_lingji(gain) if cultivation != null else 0.0
+			if cultivation != null:
+				cultivation.refined_total += got
+			refined += 1
+			item_refined.emit(x, y, drop, got)
+		GatherRule.Route.WORLD_DROP:
+			_drop(x, y, drop)
+		GatherRule.Route.DISCARD:
+			discarded += 1
+			item_discarded.emit(x, y, drop)
+
+
+## 产物入包。上面已确认放得下；万一放不下（不应发生）落成世界掉落，再不行进待领取，不丢。
+func _keep(x: int, y: int, item: String) -> void:
+	if cultivation == null:
+		collected += 1
+		item_collected.emit(x, y, item)
+		return
+	var cell := Vector2i(x, y)
+	var spilled := [false]
+	var spill := func(id: String, n: int) -> bool:
+		spilled[0] = world_drops != null and world_drops.add(cell, id, n) != null
+		return bool(spilled[0])
+	if cultivation.receive_item(item, 1, spill) > 0:
+		collected += 1
+		item_collected.emit(x, y, item)
+	elif bool(spilled[0]):
+		dropped += 1
+		item_dropped.emit(x, y, item)
+
+
+## 产物落成世界掉落（破坏动作）。没有世界掉落时退回入包。
+func _drop(x: int, y: int, item: String) -> void:
+	if world_drops != null and world_drops.add(Vector2i(x, y), item, 1) != null:
+		dropped += 1
+		item_dropped.emit(x, y, item)
+		return
+	_keep(x, y, item)
 
 
 func _report(action: int, kind: ActionLedger.Kind, blocked_cost: float = 0.0) -> void:
