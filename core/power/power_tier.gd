@@ -21,14 +21,18 @@ const IDS := {Tier.RESTRAINED: "restrained", Tier.FULL: "full"}
 ## supra_cost：对超凡材质每格消耗的灵机；凡俗材质永远为 0。
 ## windup / cooldown：出手前蓄力、出手后冷却。
 ## reach：光标离主角多远以内可以出手（格）。全力档的范围半径大，出手距离也相应放宽。
+## blocked_cost：这一次出手被更高位格挡下时消耗的灵机（每次出手一次，不按格；用户 2026-12-18 决定，ADR 0008）。
+## hit_damage：同阶相争（CONTEST）时对一个敌人造成的基础伤害，按小境界差修正（见 CombatRule）。
 const PARAMS := {
 	"restrained": {
 		"dissolve_radius": 0.0, "lift_radius": 3.6, "wave_speed": 0.0, "edge_jitter": 0.0,
 		"supra_cost": 1, "windup": 0.0, "cooldown": 0.0, "reach": 14.0,
+		"blocked_cost": 1, "hit_damage": 8,
 	},
 	"full": {
 		"dissolve_radius": 11.5, "lift_radius": 8.6, "wave_speed": 42.0, "edge_jitter": 0.14,
 		"supra_cost": 3, "windup": 0.22, "cooldown": 0.65, "reach": 20.0,
+		"blocked_cost": 6, "hit_damage": 30,
 	},
 }
 
@@ -42,6 +46,8 @@ var supra_cost: int
 var windup: float
 var cooldown: float
 var reach: float
+var blocked_cost: int
+var hit_damage: int
 
 
 static func of(p_tier: Tier) -> PowerTier:
@@ -57,6 +63,8 @@ static func of(p_tier: Tier) -> PowerTier:
 	t.windup = float(p["windup"])
 	t.cooldown = float(p["cooldown"])
 	t.reach = float(p["reach"])
+	t.blocked_cost = int(p["blocked_cost"])
+	t.hit_damage = int(p["hit_damage"])
 	return t
 
 

@@ -26,6 +26,8 @@ const LIFT_REACH := 22.0
 const LIFT_FOLLOW := 14.0
 
 signal message(text: String)
+## 出手打到了敌人（含被位格挡下的），表现层据此放特效
+signal creatures_hit(hits: Array)
 
 ## 方块 id → 显示名（main 设为 WorldData.text）；未设置时显示 id
 var describe: Callable
@@ -40,6 +42,12 @@ var tile_art: TileArt
 var actor_rank: RankValue
 var scheduler: FrameBudgetScheduler
 var grid: WorldGrid
+## 灵机池（阶段 3）：出手的消耗从这里扣；为 null 时只累计（阶段 2 的行为）
+var cultivation: Cultivation
+## 主角周围的敌人；为 null 时出手不打敌人
+var creatures: CreatureField
+## 化尘时自动收取的物品：方块序号 -> 物品 id
+var drops: Dictionary = {}
 
 ## 蓄力中剩余秒数；< 0 表示没有在蓄力
 var windup_left := -1.0
@@ -56,6 +64,7 @@ var _lift_px := Vector2.ZERO
 var _lift_offset := Vector2i.ZERO
 var _last_resist_msg_ms := -10000
 var _last_deny_msg_ms := -10000
+var _last_starve_msg_ms := -10000
 
 
 func _init(p_scheduler: FrameBudgetScheduler, p_rank: RankValue, p_feel: CameraFeel) -> void:
@@ -72,10 +81,15 @@ func set_world(p_grid: WorldGrid) -> void:
 		lift.discard()
 	grid = p_grid
 	queue = DissolveQueue.new(grid, scheduler, actor_rank)
+	queue.cultivation = cultivation
+	queue.drops = drops
 	queue.cell_dissolved.connect(_on_dissolved)
 	queue.cell_resisted.connect(_on_resisted)
+	queue.cell_starved.connect(_on_starved)
 	lift = TerrainLift.new(grid, actor_rank)
+	lift.cultivation = cultivation
 	lift.cell_resisted.connect(_on_resisted.bind(PowerTier.Tier.RESTRAINED))
+	lift.cell_starved.connect(_on_starved.bind(PowerTier.Tier.RESTRAINED))
 	lift.cell_crushed.connect(_on_crushed)
 	windup_left = -1.0
 	if lift_view != null:
@@ -84,8 +98,15 @@ func set_world(p_grid: WorldGrid) -> void:
 		fx.clear()
 
 
+## 出手累计消耗的灵机（按格 + 被挡下的出手），打敌人的消耗记在 cultivation.spent_total 里。
 func spent() -> int:
-	return (queue.spent if queue != null else 0) + (lift.spent if lift != null else 0)
+	if queue == null:
+		return 0
+	return queue.spent + lift.spent + roundi(queue.blocked_spent + lift.blocked_spent)
+
+
+func _next_action() -> int:
+	return cultivation.next_action() if cultivation != null else 0
 
 
 func set_tier(t: PowerTier.Tier) -> void:
@@ -111,7 +132,12 @@ func deny_out_of_reach(cell: Vector2i) -> void:
 
 ## 收敛：化尘一格（拖动时每格调用一次）。
 func restrained_break(cell: Vector2i) -> void:
-	queue.strike(cell, PowerTier.of(PowerTier.Tier.RESTRAINED))
+	var low := PowerTier.of(PowerTier.Tier.RESTRAINED)
+	var action := _next_action()
+	queue.strike(cell, low, 0, action)
+	if creatures != null:
+		var hits := creatures.strike(Vector2(cell) + Vector2.ONE * 0.5, 0.0, low, actor_rank, cultivation, action, true)
+		_report_hits(hits)
 
 
 ## 全力：开始蓄力。蓄力期间目标跟随光标（update 里传入），蓄满后自动出手。返回是否开始。
@@ -132,7 +158,12 @@ func fire_full(cell: Vector2i) -> int:
 	cooldown_left = full.cooldown
 	_strike_seed += 1
 	_strike_center_px = (Vector2(cell) + Vector2.ONE * 0.5) * TileSetFactory.TILE_PX
-	var n := queue.strike(cell, full, _strike_seed)
+	var action := _next_action()
+	var n := queue.strike(cell, full, _strike_seed, action)
+	if creatures != null:
+		var hits := creatures.strike(Vector2(cell) + Vector2.ONE * 0.5, full.dissolve_radius, full, actor_rank, cultivation, action)
+		n += hits.size()
+		_report_hits(hits)
 	strikes += 1
 	last_strike_cells = n
 	if fx != null:
@@ -272,7 +303,40 @@ func _on_resisted(x: int, y: int, tile: int, _t: int = 0) -> void:
 	if now - _last_resist_msg_ms > 800:
 		_last_resist_msg_ms = now
 		var id := grid.registry.id_of(tile)
-		message.emit("%s：位格不足，作用无效" % (describe.call(id) if describe.is_valid() else id))
+		var cost_note := "（这一下照样耗灵机）" if cultivation != null else ""
+		message.emit("%s：位格不足，作用无效%s" % [describe.call(id) if describe.is_valid() else id, cost_note])
+
+
+func _report_hits(hits: Array) -> void:
+	if hits.is_empty():
+		return
+	creatures_hit.emit(hits)
+	for h: CreatureField.Hit in hits:
+		var name: String = describe.call(h.creature.id) if describe.is_valid() else h.creature.id
+		if h.result.guarded():
+			_say_throttled("resist", "%s：位格高于你，作用无效（这一下照样耗灵机）" % name)
+		elif h.starved:
+			_say_throttled("starve", "灵机不足：打%s要 %d 灵机" % [name, h.result.cost])
+
+
+func _say_throttled(kind: String, text: String) -> void:
+	var now := Time.get_ticks_msec()
+	if kind == "resist":
+		if now - _last_resist_msg_ms <= 800:
+			return
+		_last_resist_msg_ms = now
+	else:
+		if now - _last_starve_msg_ms <= 800:
+			return
+		_last_starve_msg_ms = now
+	message.emit(text)
+
+
+func _on_starved(x: int, y: int, tile: int, _t: int = 0) -> void:
+	if fx != null:
+		fx.deny(Vector2i(x, y))
+	var id := grid.registry.id_of(tile)
+	_say_throttled("starve", "灵机不足：化尘%s要灵机（按 C 纳灵、V 炼化灵石）" % (describe.call(id) if describe.is_valid() else id))
 
 
 func _on_crushed(x: int, y: int, tile: int) -> void:

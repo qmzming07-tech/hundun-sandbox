@@ -1,0 +1,12 @@
+{
+  "draft_version": 1,
+  "note": "游戏仓库内的设定草稿数据：形状与设定仓库 data/ 一致，参数经试玩定下后整表迁入 hundun-lore（见 docs/adr/0008-stage3-cultivation-creatures.md）。条目一律标 game_only。",
+  "tables": {
+    "creatures": "creatures.json",
+    "items": "items.json",
+    "cultivation": "cultivation.json"
+  },
+  "locales": {
+    "zh_CN": "locale/zh_CN.json"
+  }
+}

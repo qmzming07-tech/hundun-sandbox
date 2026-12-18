@@ -1,0 +1,299 @@
+class_name CreatureField
+extends RefCounted
+## 主角周围的敌人：生成、行为、互相攻击的结算。不含渲染。
+##
+## - 生成：按数据里的 habitat 找地方。surface 在地表成群出现，vein_cave 在灵石脉附近的洞穴里单只出现；
+##   只在已加载的 chunk 里找，离主角 MIN_SPAWN_DIST 格以外（屏幕外），每种有数量上限。
+## - 离主角太远、或脚下 chunk 被卸载的敌人直接移除；敌人不进存档（阶段 3 第一段，ADR 0008）。
+## - 敌人打主角、主角打敌人都先过 CombatRule：低位格的攻击被位格挡下，防守方不消耗灵机；
+##   主角打在更高位格上被挡下，这一次出手照样扣 blocked_cost。
+
+## 一次攻击的结算报告（表现层据此放特效、震屏、提示）
+class Hit extends RefCounted:
+	var creature: Creature
+	var result: CombatRule.Result
+	## 主角出手生效但灵机不够付超凡目标的消耗：这一下没有打出去
+	var starved := false
+	## 主角被这一下打成重伤
+	var knocked_out := false
+	var killed := false
+	## 击杀后收取的物品：物品 id -> 数量
+	var drops: Dictionary = {}
+
+const SPAWN_INTERVAL := 1.5
+const MIN_SPAWN_DIST := 44.0
+const MAX_SPAWN_DIST := 72.0
+const DESPAWN_DIST := 110.0
+## 每种敌人同时存在的上限（按 habitat）
+const CAPS := {"surface": 10, "vein_cave": 3}
+## vein_cave：附近（半径 VEIN_RADIUS）至少要有这么多格灵石脉
+const VEIN_MIN := 3
+const VEIN_RADIUS := 6
+const SPAWN_TRIES := 10
+
+var grid: WorldGrid
+var defs: Array[Dictionary] = []
+var creatures: Array[Creature] = []
+var enabled := true
+## 主角无敌（自动绕星、演示用）：敌人的攻击照常结算位格，但同阶伤害不扣体魄
+var player_invulnerable := false
+## 能算作“灵石脉”的方块序号（纳灵与 vein_cave 生成用）
+var vein_tiles: Dictionary = {}
+## 统计
+var spawned := 0
+var killed := 0
+var guarded := 0
+
+var _rng := RandomNumberGenerator.new()
+var _spawn_left := 0.5
+var _serial := 0
+
+
+func _init(p_grid: WorldGrid, p_defs: Array, seed: int = 1) -> void:
+	grid = p_grid
+	for d: Variant in p_defs:
+		if typeof(d) == TYPE_DICTIONARY:
+			defs.append(d)
+	_rng.seed = seed
+
+
+func clear() -> void:
+	creatures.clear()
+	_spawn_left = 0.5
+
+
+func alive_count(id: String = "") -> int:
+	var n := 0
+	for c in creatures:
+		if c.alive() and (id == "" or c.id == id):
+			n += 1
+	return n
+
+
+func def_of(id: String) -> Dictionary:
+	for d in defs:
+		if str(d.get("id", "")) == id:
+			return d
+	return {}
+
+
+## 在 feet（脚底中点，格）处放一只敌人（测试、演示用）。返回放下的敌人；没有这种敌人时返回 null。
+func spawn_at(id: String, feet: Vector2) -> Creature:
+	var d := def_of(id)
+	if d.is_empty():
+		return null
+	_serial += 1
+	var c := Creature.from_def(d, _serial)
+	c.body.position = Vector2(grid.shape.wrap_xf(feet.x - c.body.size.x * 0.5), feet.y - c.body.size.y - 0.01)
+	creatures.append(c)
+	spawned += 1
+	return c
+
+
+## 每帧调用。player 为主角，player_rank 为主角位格，cultivation 为主角的灵机池与体魄。
+## 返回本帧敌人对主角的攻击报告（含被位格挡下的）。
+func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivation) -> Array[Hit]:
+	var out: Array[Hit] = []
+	var target := Rect2(player.position, player.size)
+	var i := 0
+	while i < creatures.size():
+		var c := creatures[i]
+		if c.finished() or _too_far(c, player) or not _chunk_loaded(c.body.center()):
+			creatures.remove_at(i)
+			continue
+		if c.step(dt, target, grid, _rng):
+			out.append(_attack_player(c, player, player_rank, cultivation))
+		i += 1
+	if enabled:
+		_spawn_left -= dt
+		if _spawn_left <= 0.0:
+			_spawn_left = SPAWN_INTERVAL
+			_try_spawn(player)
+	return out
+
+
+func _attack_player(c: Creature, player: Body, player_rank: RankValue, cultivation: Cultivation) -> Hit:
+	var h := Hit.new()
+	h.creature = c
+	h.result = CombatRule.resolve(c.rank, player_rank, int(c.def.get("attack_damage", 1)))
+	if h.result.guarded():
+		guarded += 1
+	elif h.result.takes_effect() and cultivation != null and not player_invulnerable:
+		h.knocked_out = cultivation.take_hit(h.result.damage if not h.result.kill else 1000000)
+	return h
+
+
+## 主角出手打敌人：以 center（格，可视坐标）为圆心、radius 格以内的敌人（身体与圆相交）都算命中。
+## radius <= 0 时只打身体覆盖 center 这一格的敌人。tier 为出手档位，action 为出手序号。
+## 返回每只被命中的敌人的报告。
+func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: RankValue,
+		cultivation: Cultivation, action: int = 0, respect_immune: bool = false) -> Array[Hit]:
+	var out: Array[Hit] = []
+	for c in creatures:
+		if not c.alive() or (respect_immune and c.immune_left > 0.0):
+			continue
+		if not _hit_test(c, center, radius):
+			continue
+		var h := Hit.new()
+		h.creature = c
+		h.result = CombatRule.resolve(attacker_rank, c.rank, tier.hit_damage, tier)
+		out.append(h)
+		if h.result.guarded():
+			if cultivation != null:
+				cultivation.charge_blocked(action if action != 0 else cultivation.next_action(), h.result.blocked_cost)
+			c.immune_left = Creature.HIT_IMMUNE
+			continue
+		if not h.result.takes_effect():
+			continue
+		if cultivation != null and not cultivation.pay(h.result.cost):
+			h.starved = true
+			continue
+		var dead := true
+		if h.result.kill:
+			c.kill()
+		else:
+			dead = c.hurt(h.result.damage, center.x, grid.shape)
+		if dead:
+			h.killed = true
+			killed += 1
+			h.drops = _roll_drops(c)
+			if cultivation != null:
+				for item: String in h.drops:
+					cultivation.add_item(item, h.drops[item])
+	return out
+
+
+func _hit_test(c: Creature, center: Vector2, radius: float) -> bool:
+	var dx := grid.shape.delta_x(c.body.center().x, center.x)
+	var p := Vector2(c.body.center().x + dx, center.y)  # center 搬到敌人这一侧
+	var rect := Rect2(c.body.position.x, c.body.position.y, c.body.size.x, c.body.size.y)
+	if radius <= 0.0:
+		return rect.grow(0.25).has_point(Vector2(p.x, center.y))
+	var nearest := Vector2(clampf(p.x, rect.position.x, rect.end.x), clampf(center.y, rect.position.y, rect.end.y))
+	return nearest.distance_to(Vector2(p.x, center.y)) <= radius
+
+
+func _roll_drops(c: Creature) -> Dictionary:
+	var out := {}
+	for d: Variant in c.def.get("drops", []):
+		if typeof(d) != TYPE_DICTIONARY:
+			continue
+		var r: Array = d.get("count", [1, 1])
+		var n := _rng.randi_range(int(r[0]), int(r[-1]))
+		if n > 0:
+			out[str(d.get("item", ""))] = int(out.get(str(d.get("item", "")), 0)) + n
+	return out
+
+
+func _too_far(c: Creature, player: Body) -> bool:
+	var d := Vector2(grid.shape.delta_x(player.center().x, c.body.center().x), c.body.center().y - player.center().y)
+	return d.length() > DESPAWN_DIST
+
+
+func _chunk_loaded(p: Vector2) -> bool:
+	var y := floori(p.y)
+	if not grid.shape.in_bounds_y(y):
+		return false
+	var ch := grid.shape.chunk_of(floori(p.x), y)
+	return grid.is_loaded(ch.x, ch.y)
+
+
+func _cell_loaded(x: int, y: int) -> bool:
+	if not grid.shape.in_bounds_y(y):
+		return false
+	var ch := grid.shape.chunk_of(x, y)
+	return grid.is_loaded(ch.x, ch.y)
+
+
+## 只在已加载的格子里查实心；未加载的当实心（不往那里放敌人）。
+func _solid(x: int, y: int) -> bool:
+	if not _cell_loaded(x, y):
+		return true
+	return grid.is_solid(x, y)
+
+
+func _try_spawn(player: Body) -> void:
+	for d in defs:
+		var habitat := str(d.get("habitat", ""))
+		var id := str(d.get("id", ""))
+		if alive_count(id) >= int(CAPS.get(habitat, 0)):
+			continue
+		match habitat:
+			"surface":
+				_spawn_surface(d, player)
+			"vein_cave":
+				_spawn_vein_cave(d, player)
+
+
+func _spawn_surface(d: Dictionary, player: Body) -> void:
+	var side := 1 if _rng.randf() < 0.5 else -1
+	var x := floori(player.center().x + side * _rng.randf_range(MIN_SPAWN_DIST, MAX_SPAWN_DIST))
+	var y0 := floori(player.center().y) - 60
+	var y1 := floori(player.center().y) + 60
+	# 从上往下找：先要是空气（天空），再遇到第一格实心就是地表
+	var y := y0
+	if _solid(x, y):
+		return
+	while y < y1 and not _solid(x, y + 1):
+		y += 1
+	if y >= y1 or not _cell_loaded(x, y + 1):
+		return
+	var g: Array = d.get("group", [1, 1])
+	var n := _rng.randi_range(int(g[0]), int(g[-1]))
+	n = mini(n, int(CAPS["surface"]) - alive_count(str(d["id"])))
+	for k in n:
+		var fx := float(x) + 0.5 + k * 2.6 * side
+		var fy := _ground_below(floori(fx), y - 3, y + 6)
+		if fy >= 0:
+			spawn_at(str(d["id"]), Vector2(fx, float(fy)))
+
+
+## 在 [y0, y1] 里找 x 列的第一格地面，返回地面格的 y（敌人脚底贴在它上沿）；找不到返回 -1。
+func _ground_below(x: int, y0: int, y1: int) -> int:
+	for y in range(y0, y1):
+		if not _solid(x, y) and not _solid(x, y - 1) and _solid(x, y + 1) and _cell_loaded(x, y + 1):
+			return y + 1
+	return -1
+
+
+func _spawn_vein_cave(d: Dictionary, player: Body) -> void:
+	var sz: Array = d.get("size", [1.0, 1.0])
+	var w := ceili(float(sz[0]))
+	var h := ceili(float(sz[1]))
+	for t in SPAWN_TRIES:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(MIN_SPAWN_DIST * 0.8, MAX_SPAWN_DIST)
+		var x := floori(player.center().x + cos(a) * r)
+		var y := floori(player.center().y + sin(a) * r)
+		var gy := _ground_below(x, y - 4, y + 8)
+		if gy < 0:
+			continue
+		var fits := true
+		for yy in range(gy - h, gy):
+			for xx in range(x - w / 2, x - w / 2 + w):
+				if _solid(xx, yy):
+					fits = false
+		if not fits or count_veins(Vector2i(x, gy), VEIN_RADIUS, VEIN_MIN) < VEIN_MIN:
+			continue
+		spawn_at(str(d["id"]), Vector2(float(x) + 0.5, float(gy)))
+		return
+
+
+## 以 c 为中心、半径 radius 格内的灵石脉格数（只数已加载的格；数到 limit 就停，limit <= 0 表示不限）。
+func count_veins(c: Vector2i, radius: int, limit: int = 0) -> int:
+	if vein_tiles.is_empty():
+		return 0
+	var n := 0
+	var r2 := radius * radius
+	for dy in range(-radius, radius + 1):
+		var y := c.y + dy
+		if not grid.shape.in_bounds_y(y):
+			continue
+		for dx in range(-radius, radius + 1):
+			if dx * dx + dy * dy > r2 or not _cell_loaded(c.x + dx, y):
+				continue
+			if vein_tiles.has(grid.get_fg(c.x + dx, y)):
+				n += 1
+				if limit > 0 and n >= limit:
+					return n
+	return n

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import check_assets  # noqa: E402
+import check_draft_data  # noqa: E402
 import check_layers  # noqa: E402
 import check_review_result  # noqa: E402
 import make_review_packet  # noqa: E402
@@ -32,6 +33,33 @@ class TmpDir(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
         return p
+
+
+class CheckDraftDataTest(TmpDir):
+    def test_real_project_is_clean(self):
+        self.assertEqual(check_draft_data.check(ROOT), [])
+
+    def _copy_project(self) -> Path:
+        root = self.tmp / "proj"
+        shutil.copytree(ROOT / "draft-data", root / "draft-data")
+        shutil.copytree(ROOT / "world-data" / "data", root / "world-data" / "data")
+        return root
+
+    def test_detects_canon_dup_and_bad_refs(self):
+        root = self._copy_project()
+        p = root / "draft-data" / "creatures.json"
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        bad = dict(doc["entries"][0])
+        bad["canon"] = "established"
+        bad["rank"] = {"rank": 1, "sub_rank": 0}
+        bad["drops"] = [{"item": "item.nope", "count": [1, 1]}]
+        doc["entries"].append(bad)
+        p.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        errs = "\n".join(check_draft_data.check(root))
+        self.assertIn("id 重复", errs)
+        self.assertIn("game_only", errs)
+        self.assertIn("sub_rank", errs)
+        self.assertIn("item.nope", errs)
 
 
 class CheckLayersTest(TmpDir):

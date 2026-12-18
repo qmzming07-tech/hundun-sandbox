@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "locale": "zh_CN",
+  "strings": {
+    "creature.sand_crawler": "荒星砂甲虫",
+    "creature.spirit_beast": "灵化兽",
+    "item.lingshi.low": "下品灵石",
+    "stat.lingji": "灵机",
+    "stat.vitality": "体魄"
+  }
+}

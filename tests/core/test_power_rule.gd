@@ -43,10 +43,16 @@ func test_tier_never_changes_rank_outcome() -> void:
 		assert_eq(a.takes_effect(), b.takes_effect(), str(target))
 
 
-func test_nullified_costs_nothing() -> void:
-	var r := PowerRule.resolve(RankValue.new(1, 1), RankValue.new(2, 1), PowerTier.of(PowerTier.Tier.FULL))
+func test_nullified_costs_per_action_not_per_cell() -> void:
+	# 被挡下：不按格消耗（cost 为 0），但这一次出手有固定消耗 blocked_cost（用户 2026-12-18 决定）
+	var full := PowerTier.of(PowerTier.Tier.FULL)
+	var r := PowerRule.resolve(RankValue.new(1, 1), RankValue.new(2, 1), full)
 	assert_false(r.takes_effect())
 	assert_eq(r.cost, 0)
+	assert_eq(r.blocked_cost, full.blocked_cost)
+	assert_true(full.blocked_cost > PowerTier.of(PowerTier.Tier.RESTRAINED).blocked_cost)
+	var ok := PowerRule.resolve(RankValue.new(1, 1), RankValue.new(1, 1), full)
+	assert_eq(ok.blocked_cost, 0, "生效时没有被挡下的消耗")
 
 
 func test_bad_action_is_invalid() -> void:

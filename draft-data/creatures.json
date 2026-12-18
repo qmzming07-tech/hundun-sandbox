@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "table": "creatures",
+  "entries": [
+    {
+      "id": "creature.sand_crawler",
+      "name_key": "creature.sand_crawler",
+      "canon": "game_only",
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "size": [2.0, 1.0],
+      "max_hp": 10,
+      "walk_speed": 5.0,
+      "jump_speed": 14.0,
+      "aggro_range": 26.0,
+      "attack_range": 1.2,
+      "attack_damage": 6,
+      "attack_cooldown": 1.3,
+      "habitat": "surface",
+      "group": [3, 5],
+      "drops": [],
+      "note": "荒星砂甲虫，成群出没。凡俗：攻击打在蜕凡身上被位格挡下，蜕凡出手一触即散。"
+    },
+    {
+      "id": "creature.spirit_beast",
+      "name_key": "creature.spirit_beast",
+      "canon": "game_only",
+      "rank": {"rank": 1, "sub_rank": 1},
+      "is_mundane": false,
+      "size": [3.0, 2.0],
+      "max_hp": 60,
+      "walk_speed": 9.0,
+      "jump_speed": 22.0,
+      "aggro_range": 30.0,
+      "attack_range": 1.6,
+      "attack_damage": 12,
+      "attack_cooldown": 1.6,
+      "habitat": "vein_cave",
+      "group": [1, 1],
+      "drops": [{"item": "item.lingshi.low", "count": [2, 3]}],
+      "note": "长期汲取灵石脉而灵化的荒星走兽。一阶初期，与蜕凡初期同阶相争，按小境界差结算。"
+    }
+  ]
+}

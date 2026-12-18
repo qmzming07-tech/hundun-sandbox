@@ -1,0 +1,145 @@
+extends TestCase
+## 修行与灵机经济：黄金用例（按 draft-data 暂定参数）+ 灵机池、纳灵、炼化、转化、体魄、存档往返。
+
+const GOLDEN := "res://tests/core/golden/cultivation.json"
+const STONE := "item.lingshi.low"
+
+var data: WorldData
+var c: Cultivation
+
+
+func before_each() -> void:
+	data = WorldData.new()
+	data.load_from()
+	data.load_overlay()
+	c = Cultivation.from_data(data, "cultivation.tuifan", RankValue.new(1, 1))
+
+
+func _golden() -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string(GOLDEN))
+
+
+func test_overlay_loads_without_errors() -> void:
+	assert_eq(data.errors.size(), 0, "\n".join(data.errors))
+	assert_true(data.has_entry("creature.sand_crawler"))
+	assert_true(data.has_entry(STONE))
+	assert_eq(data.text("creature.spirit_beast"), "灵化兽")
+	assert_eq(c.problems().size(), 0, "\n".join(c.problems()))
+
+
+func test_rule_version_matches_golden() -> void:
+	assert_eq(_golden().get("rule_version"), Cultivation.RULE_VERSION)
+
+
+func test_all_golden_cases() -> void:
+	var cases: Array = _golden().get("cases", [])
+	assert_true(cases.size() >= 10, "黄金用例太少")
+	for g: Dictionary in cases:
+		var got := c.resolve_dict(g["input"])
+		for key: String in g["expect"]:
+			assert_eq(got.get(key), g["expect"][key], "%s %s — %s" % [g["id"], key, g["desc"]])
+
+
+func test_start_state() -> void:
+	assert_eq(c.conversion, 0.5)
+	assert_eq(c.rank.sub_rank, 1)
+	assert_true(c.lingji > 0.0 and c.lingji <= c.capacity())
+
+
+func test_pool_never_overflows_or_goes_negative() -> void:
+	c.gain(100000.0)
+	assert_eq(c.lingji, c.capacity())
+	assert_false(c.pay(c.capacity() + 1.0), "不够时全额支付失败")
+	assert_eq(c.lingji, c.capacity(), "全额支付失败时一点不扣")
+	assert_eq(c.pay_up_to(100000.0), c.capacity(), "尽量支付扣到 0 为止")
+	assert_eq(c.lingji, 0.0)
+	assert_true(c.pay(0.0), "零消耗永远成功")
+
+
+func test_absorb_is_slow() -> void:
+	c.lingji = 0.0
+	for i in 60:
+		c.absorb(1.0 / 60.0, 0)
+	assert_true(absf(c.lingji - 0.5) < 0.01, "荒地纳灵一秒约 0.5，实际 %f" % c.lingji)
+
+
+func test_refine_consumes_stone_after_delay() -> void:
+	c.lingji = 0.0
+	c.add_item(STONE, 2)
+	var stone := data.entry(STONE)
+	var got := 0.0
+	var t := 0.0
+	while t < c.refine_seconds() - 0.05:
+		got += c.refine_step(1.0 / 60.0, stone)
+		t += 1.0 / 60.0
+	assert_eq(got, 0.0, "炼化需要时间")
+	assert_eq(c.item_count(STONE), 2)
+	for i in 10:
+		got += c.refine_step(1.0 / 60.0, stone)
+	assert_eq(got, 10.0)
+	assert_eq(c.item_count(STONE), 1)
+
+
+func test_refine_refuses_when_full_or_empty() -> void:
+	var stone := data.entry(STONE)
+	assert_eq(c.refine_step(5.0, stone), 0.0, "没有灵石")
+	c.add_item(STONE, 1)
+	c.gain(100000.0)
+	assert_eq(c.refine_step(5.0, stone), 0.0, "灵机已满不炼化")
+	assert_eq(c.item_count(STONE), 1)
+
+
+func test_convert_reaches_middle_and_stops_at_cap() -> void:
+	var changes: Array = []
+	c.sub_rank_changed.connect(func(a: int, b: int) -> void: changes.append([a, b]))
+	var need := c.lingji_between(0.5, 0.9)
+	var fed := 0.0
+	var guard := 0
+	while not c.at_cap() and guard < 200000:
+		c.lingji = c.capacity()
+		var before := c.lingji
+		c.convert_step(1.0 / 60.0)
+		fed += before - c.lingji
+		guard += 1
+	assert_true(c.at_cap())
+	assert_eq(c.conversion, 0.9)
+	assert_eq(c.rank.sub_rank, 2, "90% 入中期")
+	assert_eq(changes, [[1, 2]])
+	assert_true(absf(fed - need) / need < 0.01, "投入 %f，应约为 %f" % [fed, need])
+	var l := c.lingji
+	assert_eq(c.convert_step(1.0), 0.0, "到上限后不再转化")
+	assert_eq(c.lingji, l, "到上限后不再扣灵机")
+
+
+func test_vitality_hit_knockout_regen() -> void:
+	c.gain(100.0)
+	var l := c.lingji
+	assert_false(c.take_hit(30))
+	assert_eq(c.vitality, 70.0)
+	c.regen(1.0)
+	assert_eq(c.vitality, 70.0, "刚受击不恢复")
+	c.regen(5.0)
+	assert_true(c.vitality > 70.0)
+	assert_true(c.take_hit(1000))
+	var lost := c.knockout()
+	assert_true(absf(lost - l * 0.5) < 0.001)
+	assert_eq(c.vitality, c.max_vitality())
+
+
+func test_save_round_trip() -> void:
+	c.lingji = 0.0
+	c.conversion = 0.7
+	c.gain(123.0)
+	c.add_item(STONE, 4)
+	c.vitality = 55.0
+	var d: Variant = JSON.parse_string(JSON.stringify(c.to_dict()))
+	var c2 := Cultivation.from_data(data, "cultivation.tuifan", RankValue.new(1, 1))
+	assert_eq(c2.apply_dict(d), "")
+	assert_eq(c2.conversion, 0.7)
+	assert_eq(c2.lingji, 123.0)
+	assert_eq(c2.item_count(STONE), 4)
+	assert_eq(c2.vitality, 55.0)
+	assert_ne(c2.apply_dict("坏数据"), "")
+	assert_eq(c2.apply_dict({"conversion": 5.0, "lingji": -3}), "")
+	assert_eq(c2.conversion, 0.9, "越界转化率夹到上限")
+	assert_eq(c2.lingji, 0.0)
