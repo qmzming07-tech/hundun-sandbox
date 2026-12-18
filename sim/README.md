@@ -1,6 +1,17 @@
 # sim/：模拟层
 
-阶段 1 开始填充：世界网格（每 chunk 一份 PackedInt32Array，chunk 固定 32×32 格）、X 轴环形取模、
-统一的每帧毫秒预算任务队列、差分存档（带版本号与迁移）。
+世界数据与物理，不含渲染，全部可在 headless 下测试。可以依赖 core/，不得依赖 game/。设计决定见 [ADR 0005](../docs/adr/0005-world-model.md)。
 
-规定：可以依赖 core/，不得依赖 game/；与渲染分离，可在 headless 下测试。
+| 模块 | 文件 | 说明 |
+|------|------|------|
+| 几何 | `world/world_shape.gd` | 尺寸、X 轴环绕取模、chunk 换算、最短距离、幽灵副本位置 |
+| 单格 | `world/cell.gd` | int32 位压缩：前景、背景墙、标记位 |
+| chunk | `world/chunk.gd` | 32×32 格的 PackedInt32Array，记录是否改动 |
+| 生成 | `world/chunk_generator.gd`、`world/terrain_generator.gd` | 生成器接口；荒星分层地形（圆柱面噪声，接缝天然连续） |
+| 网格 | `world/world_grid.gd` | 按需生成、卸载、环形读写、位格判定后的破坏与放置 |
+| 流式加载 | `world/chunk_streamer.gd` | 按主角位置维持活跃窗口，近处同步、远处分帧 |
+| 调度 | `sched/frame_budget_scheduler.gd` | 每帧毫秒预算的统一任务队列 |
+| 实体 | `entity/body.gd`、`entity/body_physics.gd`、`entity/player_motor.gd` | 矩形碰撞（子步防穿墙、自动迈台阶）、行走与飞行 |
+| 存档 | `save/world_save.gd`、`save/character_save.gd`、`save/save_migrator.gd`、`save/save_slot.gd` | 世界种子 + chunk 差分；角色档分离；版本号与迁移；原子写入 |
+
+测试在 `tests/sim/`，接缝、存读档往返、绕星一圈都有用例。
