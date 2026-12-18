@@ -118,7 +118,7 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 
 
 ## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。只有从 v1 迁移来的空 cultivation
-## 字典表示开局修行状态；当前版本的空字典或缺字段一律拒绝（审查 0011 F2）。储物与行为日志先读进临时对象，
+## 字典表示开局修行状态；v2–v5 的空或缺失 cultivation 一律拒绝，当前版本缺字段也拒绝（审查 0011 F2、0012 F1）。储物与行为日志先读进临时对象，
 ## 修行状态先校验后提交，所以出错时传入的对象保持原样，也不发信号（审查 0010 F3、0011 F3）。
 ## 当前版本（v5）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
 static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
@@ -134,6 +134,21 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 			if not d.has(k):
 				r.error = "当前版本的角色档缺少 %s" % k
 				return r
+	# 空或缺失的 cultivation 只有从 v1（还没有修行）迁移来时才表示开局状态。v2–v4 的文档当初写盘时
+	# 必定带着修行数据，空或缺失说明旧档残缺，不能按默认值补成有效角色（审查 0012 F1）。
+	# 合法的非空旧档仍走宽松解析，缺的字段由迁移与 apply_dict 补默认值。
+	var fresh_start := false
+	if cultivation != null:
+		var cd0: Variant = d.get("cultivation")
+		var empty := cd0 == null or (typeof(cd0) == TYPE_DICTIONARY and (cd0 as Dictionary).is_empty())
+		if empty:
+			if not mig.applied.has(1):
+				if mig.applied.is_empty():
+					r.error = "当前版本的角色档修行数据为空"
+				else:
+					r.error = "角色档 v%d 缺少修行数据（残缺旧档）" % mig.applied[0]
+				return r
+			fresh_start = true
 	r.id = str(d.get("id", ""))
 	r.name = str(d.get("name", DEFAULT_NAME))
 	r.difficulty = str(d.get("difficulty", DEFAULT_DIFFICULTY))
@@ -158,8 +173,8 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 			return r
 	if cultivation != null:
 		var cd: Variant = d.get("cultivation", {})
-		if typeof(cd) == TYPE_DICTIONARY and (cd as Dictionary).is_empty() and mig.applied.has(1):
-			# 只有 v1（阶段 1–2，还没有修行）迁移来的空字典表示开局修行状态（审查 0011 F2）
+		if fresh_start:
+			# 只有 v1（阶段 1–2，还没有修行）迁移来的空字典表示开局修行状态（审查 0011 F2、0012 F1）
 			cultivation.reset()
 		else:
 			# 当前版本必须带齐字段；失败时 cultivation 不变（apply_dict 先校验后提交，审查 0011 F3）
