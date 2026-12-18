@@ -10,4 +10,4 @@ GODOT=/path/to/godot tools/run_tests.sh
 
 协作约定见 [AGENTS.md](AGENTS.md)，审查接口见 [review/README.md](review/README.md)，美术规范见 [art/STYLE.md](art/STYLE.md)，技术决定见 [docs/adr/](docs/adr/)。
 
-当前进度：阶段 1（世界技术原型）。试玩方法见 [docs/playtest/README.md](docs/playtest/README.md)。
+当前进度：阶段 3 第一段（灵机池、修炼循环、第一批敌人，见 [ADR 0008](docs/adr/0008-stage3-cultivation-creatures.md)）。试玩方法见 [docs/playtest/README.md](docs/playtest/README.md)。

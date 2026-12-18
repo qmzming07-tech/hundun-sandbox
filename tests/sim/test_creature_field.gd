@@ -1,0 +1,162 @@
+extends TestCase
+## 敌人：生成、追击与攻击结算（低位格被挡下不扣体魄）、主角出手（凡俗一触即散、同阶按小境界差、被挡下照样耗灵机）。
+
+const GROUND := 64
+
+var grid: WorldGrid
+var field: CreatureField
+var cult: Cultivation
+var rank := RankValue.new(1, 1)
+var player := Body.new()
+var full := PowerTier.of(PowerTier.Tier.FULL)
+var low := PowerTier.of(PowerTier.Tier.RESTRAINED)
+
+
+func before_each() -> void:
+	grid = SimFixture.flat_grid(GROUND)
+	rank = RankValue.new(1, 1)
+	cult = SimFixture.cultivation(rank)
+	field = CreatureField.new(grid, SimFixture.data().table("creatures"), 99)
+	player = Body.new()
+	player.position = Vector2(100, GROUND - player.size.y - 0.01)
+	_load_around(Vector2i(100, GROUND))
+
+
+func _load_around(c: Vector2i) -> void:
+	for cy in range(0, grid.shape.height_chunks):
+		for cx in range(0, grid.shape.width_chunks):
+			grid.ensure_chunk(cx, cy)
+
+
+func _run(seconds: float) -> Array:
+	var hits: Array = []
+	var t := 0.0
+	while t < seconds:
+		hits.append_array(field.step(1.0 / 60.0, player, rank, cult))
+		t += 1.0 / 60.0
+	return hits
+
+
+func test_defs_loaded() -> void:
+	assert_eq(field.defs.size(), 2)
+	assert_true(field.spawn_at("creature.sand_crawler", Vector2(110, GROUND)) != null)
+	assert_true(field.spawn_at("creature.nope", Vector2(110, GROUND)) == null)
+
+
+func test_mundane_crawler_attack_is_guarded_and_free() -> void:
+	field.enabled = false
+	field.spawn_at("creature.sand_crawler", Vector2(104, GROUND))
+	var l := cult.lingji
+	var hits := _run(4.0)
+	assert_true(hits.size() >= 1, "砂甲虫会爬过来攻击")
+	for h: CreatureField.Hit in hits:
+		assert_true(h.result.guarded(), "凡俗的攻击被位格挡下")
+	assert_eq(cult.vitality, cult.max_vitality(), "体魄不减")
+	assert_eq(cult.lingji, l, "以位格挡下别人的攻击不消耗灵机")
+	assert_true(field.guarded >= 1)
+
+
+func test_spirit_beast_contest_hurts() -> void:
+	field.enabled = false
+	field.spawn_at("creature.spirit_beast", Vector2(105, GROUND))
+	var hits := _run(4.0)
+	assert_true(hits.size() >= 1)
+	assert_true(cult.vitality < cult.max_vitality(), "同阶的灵化兽能伤到蜕凡初期")
+
+
+func test_invulnerable_player_takes_no_damage() -> void:
+	field.enabled = false
+	field.player_invulnerable = true
+	field.spawn_at("creature.spirit_beast", Vector2(105, GROUND))
+	_run(4.0)
+	assert_eq(cult.vitality, cult.max_vitality())
+
+
+func test_player_dissolves_crawler_for_free() -> void:
+	var c := field.spawn_at("creature.sand_crawler", Vector2(110, GROUND))
+	var l := cult.lingji
+	var hits := field.strike(c.body.center(), 0.0, low, rank, cult)
+	assert_eq(hits.size(), 1)
+	assert_true(hits[0].killed)
+	assert_eq(cult.lingji, l)
+
+
+func test_full_strike_hits_area_and_beast_drops_stones() -> void:
+	cult.lingji = 100.0
+	var b := field.spawn_at("creature.spirit_beast", Vector2(120, GROUND))
+	field.spawn_at("creature.sand_crawler", Vector2(126, GROUND))
+	field.spawn_at("creature.sand_crawler", Vector2(160, GROUND))
+	var hits := field.strike(Vector2(122, GROUND - 1), full.dissolve_radius, full, rank, cult)
+	assert_eq(hits.size(), 2, "范围外的不算")
+	assert_eq(b.hp, b.max_hp - full.hit_damage)
+	assert_eq(cult.lingji, 100.0 - full.supra_cost, "超凡目标按档位扣，凡俗目标零消耗")
+	hits = field.strike(Vector2(122, GROUND - 1), full.dissolve_radius, full, rank, cult)
+	var drops := 0
+	for h: CreatureField.Hit in hits:
+		if h.creature == b:
+			assert_true(h.killed, "60 点生命挨两下全力")
+			drops = int(h.drops.get("item.lingshi.low", 0))
+	assert_true(drops >= 2 and drops <= 3)
+	assert_eq(cult.item_count("item.lingshi.low"), drops)
+
+
+func test_middle_rank_hits_harder() -> void:
+	var b := field.spawn_at("creature.spirit_beast", Vector2(120, GROUND))
+	rank.sub_rank = 2
+	cult.lingji = 10.0
+	field.strike(b.body.center(), 0.0, low, rank, cult)
+	assert_eq(b.hp, b.max_hp - roundi(low.hit_damage * 1.5))
+
+
+func test_starved_strike_does_nothing() -> void:
+	var b := field.spawn_at("creature.spirit_beast", Vector2(120, GROUND))
+	cult.lingji = 0.0
+	var hits := field.strike(b.body.center(), 0.0, full, rank, cult)
+	assert_true(hits[0].starved)
+	assert_eq(b.hp, b.max_hp)
+
+
+func test_higher_rank_creature_blocks_and_costs_once() -> void:
+	var d := field.def_of("creature.spirit_beast").duplicate(true)
+	d["id"] = "creature.test_rank2"
+	d["rank"] = {"rank": 2, "sub_rank": 1}
+	field.defs.append(d)
+	var g1 := field.spawn_at("creature.test_rank2", Vector2(120, GROUND))
+	field.spawn_at("creature.test_rank2", Vector2(124, GROUND))
+	cult.lingji = 50.0
+	var hits := field.strike(Vector2(122, GROUND - 1), full.dissolve_radius, full, rank, cult, cult.next_action())
+	assert_eq(hits.size(), 2)
+	assert_eq(g1.hp, g1.max_hp, "越阶无效")
+	assert_eq(cult.lingji, 50.0 - full.blocked_cost, "两只都挡下，这一次出手只扣一次")
+
+
+func test_spawner_puts_crawlers_on_surface_offscreen() -> void:
+	_run(6.0)
+	assert_true(field.alive_count("creature.sand_crawler") > 0, "平地上会刷出砂甲虫")
+	for c in field.creatures:
+		var d := absf(grid.shape.delta_x(player.center().x, c.body.center().x))
+		assert_true(d >= CreatureField.MIN_SPAWN_DIST - 20.0, "在屏幕外刷出（%f）" % d)
+	assert_eq(field.alive_count("creature.spirit_beast"), 0, "没有灵石脉的地方不刷灵化兽")
+
+
+func test_far_creatures_despawn() -> void:
+	field.enabled = false
+	field.spawn_at("creature.sand_crawler", Vector2(100 + 128, GROUND))
+	player.position.x = 100
+	_run(0.1)
+	assert_eq(field.creatures.size(), 0)
+
+
+func test_beast_spawns_near_veins() -> void:
+	var vein := SimFixture.registry().index_of("tile.lingshi_vein.low")
+	field.vein_tiles = {vein: true}
+	# 在主角周围一圈铺灵石脉地面
+	for x in range(0, grid.shape.width_cells):
+		for y in range(GROUND, GROUND + 3):
+			grid.set_cell(x, y, Cell.pack(vein, 0))
+	var t := 0.0
+	while t < 20.0 and field.alive_count("creature.spirit_beast") == 0:
+		field.step(1.0 / 30.0, player, rank, cult)
+		t += 1.0 / 30.0
+	assert_true(field.alive_count("creature.spirit_beast") > 0)
+	assert_true(field.count_veins(Vector2i(100, GROUND), 6) > 10)

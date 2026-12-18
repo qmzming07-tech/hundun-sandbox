@@ -1,0 +1,367 @@
+class_name Cultivation
+extends RefCounted
+## 蜕凡的修行状态与灵机经济：灵机池、纳灵、有限炼化、以灵机推进转化率、体魄。纯规则，不碰场景树。
+##
+## 规则（草案，见 docs/rules-draft/cultivation.md，黄金用例 tests/core/golden/cultivation.json）：
+## - 灵机池容量随转化率线性增长（参数 capacity）。灵机不能超过容量，也不能为负。
+## - 纳灵：每秒 base_per_s，附近每格灵石脉再加 per_vein_per_s（最多计 max_veins 格）。荒星灵机匮乏，纳灵极慢。
+## - 有限炼化：一块灵石耗时 refine.seconds，得到 refine_yield × refine.efficiency 灵机。蜕凡只能有限炼化外物。
+## - 转化：以每秒 convert.lingji_per_s 的速度把灵机投入转化率；每 1% 的价钱随转化率线性上涨（cost_per_percent）。
+##   转化率到 stage_cap 为止（阶段 3 为 90%，此后到 99% 与一点真在阶段 4 开放）。
+## - 小境界由 realms.json 中各 sub_rank 的 progress_min 决定；rank 是共享的 RankValue，变化会直接反映到所有判定。
+## - 体魄：同阶敌人的攻击扣体魄，归零即重伤；脱战 regen_delay 秒后按 regen_per_s 恢复。
+## 参数来自 draft-data/cultivation.json，代码里不写数值。
+
+signal sub_rank_changed(old_sub_rank: int, new_sub_rank: int)
+
+const RULE_VERSION := 1
+
+var params: Dictionary = {}
+var realm: Dictionary = {}
+var rank: RankValue
+
+var conversion := 0.5
+var lingji := 0.0
+var vitality := 100.0
+## 物品 id -> 数量
+var items: Dictionary = {}
+## 当前这块灵石还要炼化多少秒；< 0 表示没有在炼化
+var refine_left := -1.0
+## 累计统计（界面与测试用）
+var absorbed_total := 0.0
+var refined_total := 0.0
+var invested_total := 0.0
+var spent_total := 0.0
+
+var _since_hit := 1.0e9
+## 已经扣过“被挡下”消耗的出手序号（同一次出手打在多格、多个敌人上只扣一次）
+var _charged_actions: Dictionary = {}
+var _next_action := 1
+
+
+## 从数据构建。params_id 为 cultivation 表的条目，其 realm 字段指向 realms 表。
+## rank 传入时就地更新这个对象（主角的位格只有一份），否则新建。
+static func from_data(data: WorldData, params_id: String = "cultivation.tuifan", p_rank: RankValue = null) -> Cultivation:
+	var c := Cultivation.new()
+	c.params = data.entry(params_id)
+	c.realm = data.entry(str(c.params.get("realm", "")))
+	c.rank = p_rank if p_rank != null else RankValue.new()
+	c.reset()
+	return c
+
+
+## 构建时检查参数是否齐全，返回问题列表（空表示可用）。
+func problems() -> PackedStringArray:
+	var out: PackedStringArray = []
+	if params.is_empty():
+		out.append("缺少修行参数（draft-data/cultivation.json）")
+	if realm.is_empty():
+		out.append("修行参数指向的境界不存在")
+	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "vitality", "knockout"]:
+		if not params.has(k):
+			out.append("修行参数缺少 %s" % k)
+	return out
+
+
+## 回到开局状态（新角色）。
+func reset() -> void:
+	conversion = float(params.get("start_conversion", 0.5))
+	vitality = max_vitality()
+	items = {}
+	refine_left = -1.0
+	_since_hit = 1.0e9
+	_update_rank()
+	lingji = minf(float(params.get("start_lingji", 0.0)), capacity())
+
+
+## 直接设定转化率（调试、测试用），夹在开局值与阶段上限之间，同步更新小境界。
+func set_conversion(c: float) -> void:
+	conversion = clampf(c, float(params.get("start_conversion", 0.5)), stage_cap())
+	_update_rank()
+	lingji = minf(lingji, capacity())
+
+
+# ---- 参数 ----
+
+## 分段线性取值：curve = {"at": [x0, x1, ...], "value": [y0, y1, ...]}，两端外取端点值。
+static func curve_value(curve: Dictionary, x: float) -> float:
+	var xs: Array = curve.get("at", [])
+	var ys: Array = curve.get("value", [])
+	if xs.is_empty() or xs.size() != ys.size():
+		return 0.0
+	if x <= float(xs[0]):
+		return float(ys[0])
+	for i in range(1, xs.size()):
+		if x <= float(xs[i]):
+			var t := (x - float(xs[i - 1])) / maxf(1e-9, float(xs[i]) - float(xs[i - 1]))
+			return lerpf(float(ys[i - 1]), float(ys[i]), t)
+	return float(ys[-1])
+
+
+func capacity() -> float:
+	return curve_value(params.get("capacity", {}), conversion)
+
+
+func max_vitality() -> float:
+	return float(params.get("vitality", {}).get("max", 100))
+
+
+func stage_cap() -> float:
+	return float(params.get("stage_cap", 0.9))
+
+
+func at_cap() -> bool:
+	return conversion >= stage_cap() - 1e-9
+
+
+## 转化率在 c 时，再提升 1 个百分点要多少灵机。
+func cost_per_percent(c: float) -> float:
+	return curve_value(params.get("convert", {}).get("cost_per_percent", {}), c)
+
+
+## 从转化率 a 推进到 b 需要的灵机总量（对每百分点价钱积分）。
+func lingji_between(a: float, b: float) -> float:
+	if b <= a:
+		return 0.0
+	var steps := maxi(1, ceili((b - a) * 1000.0))
+	var total := 0.0
+	var h := (b - a) / steps
+	for i in steps:
+		total += cost_per_percent(a + h * (i + 0.5)) * h * 100.0
+	return total
+
+
+func absorb_rate(veins: int) -> float:
+	var a: Dictionary = params.get("absorb", {})
+	var n := clampi(veins, 0, int(a.get("max_veins", 0)))
+	return float(a.get("base_per_s", 0.0)) + float(a.get("per_vein_per_s", 0.0)) * n
+
+
+func absorb_radius() -> int:
+	return int(params.get("absorb", {}).get("radius", 8))
+
+
+## 一块物品炼化后得到的灵机（有限炼化：只取其中一部分）。
+func refine_gain(item: Dictionary) -> float:
+	return float(item.get("refine_yield", 0)) * float(params.get("refine", {}).get("efficiency", 0.5))
+
+
+func refine_seconds() -> float:
+	return float(params.get("refine", {}).get("seconds", 1.0))
+
+
+func sub_rank_for(c: float) -> int:
+	var best := 0
+	for s: Dictionary in realm.get("sub_ranks", []):
+		if s.has("progress_min") and c >= float(s["progress_min"]) - 1e-9:
+			best = maxi(best, int(s["sub_rank"]))
+	return best
+
+
+# ---- 灵机 ----
+
+## 增加灵机（不超过容量），返回实际增加的量。
+func gain(amount: float) -> float:
+	var before := lingji
+	lingji = clampf(lingji + maxf(0.0, amount), 0.0, maxf(lingji, capacity()))
+	return lingji - before
+
+
+func can_pay(cost: float) -> bool:
+	return cost <= 0.0 or lingji + 1e-6 >= cost
+
+
+## 全额支付：够就扣并返回 true，不够就一点不扣并返回 false。cost <= 0 永远成功。
+func pay(cost: float) -> bool:
+	if cost <= 0.0:
+		return true
+	if lingji + 1e-6 < cost:
+		return false
+	lingji = maxf(0.0, lingji - cost)
+	spent_total += cost
+	return true
+
+
+## 尽量支付：灵机不够时扣到 0 为止。返回实际扣掉的量（被位格挡下的出手用：力量已经出手，收不回来）。
+func pay_up_to(cost: float) -> float:
+	var paid := clampf(cost, 0.0, lingji)
+	lingji -= paid
+	spent_total += paid
+	return paid
+
+
+## 新的一次出手的序号（化尘、托举、打敌人共用，用来保证“被挡下”只扣一次）。
+func next_action() -> int:
+	_next_action += 1
+	return _next_action
+
+
+## 出手 action 被更高位格挡下：这一次出手扣 cost（只扣一次；灵机不够时扣到 0）。返回实际扣掉的量。
+func charge_blocked(action: int, cost: float) -> float:
+	if cost <= 0.0 or _charged_actions.has(action):
+		return 0.0
+	_charged_actions[action] = true
+	if _charged_actions.size() > 256:
+		var keys := _charged_actions.keys()
+		keys.sort()
+		for k: Variant in keys.slice(0, 128):
+			_charged_actions.erase(k)
+	return pay_up_to(cost)
+
+
+## 纳灵 dt 秒，veins 为附近灵石脉格数。返回实际纳入的灵机。
+func absorb(dt: float, veins: int) -> float:
+	var g := gain(absorb_rate(veins) * dt)
+	absorbed_total += g
+	return g
+
+
+## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、灵机已满时不开始。
+## 返回本次完成的一块所得灵机（没有完成时为 0）。
+func refine_step(dt: float, item: Dictionary) -> float:
+	var id := str(item.get("id", ""))
+	if item_count(id) <= 0 or lingji >= capacity() - 1e-6:
+		refine_left = -1.0
+		return 0.0
+	if refine_left < 0.0:
+		refine_left = refine_seconds()
+	refine_left -= dt
+	if refine_left > 0.0:
+		return 0.0
+	refine_left = -1.0
+	items[id] = item_count(id) - 1
+	if items[id] <= 0:
+		items.erase(id)
+	var g := gain(refine_gain(item))
+	refined_total += g
+	return g
+
+
+func cancel_refine() -> void:
+	refine_left = -1.0
+
+
+## 把灵机投入转化率 dt 秒（按住修炼键时每帧调用）。返回转化率的增量。
+func convert_step(dt: float) -> float:
+	if at_cap() or lingji <= 0.0:
+		return 0.0
+	var budget := minf(float(params.get("convert", {}).get("lingji_per_s", 0.0)) * dt, lingji)
+	# 价钱在一帧内几乎不变：按当前价钱折算，到上限时只扣到上限所需
+	var per_unit := cost_per_percent(conversion) * 100.0
+	if per_unit <= 0.0:
+		return 0.0
+	var dc := budget / per_unit
+	var room := stage_cap() - conversion
+	if dc >= room:
+		dc = room
+		budget = room * per_unit
+	lingji = maxf(0.0, lingji - budget)
+	invested_total += budget
+	var before := conversion
+	conversion = minf(stage_cap(), conversion + dc)
+	if at_cap():
+		conversion = stage_cap()
+	_update_rank()
+	return conversion - before
+
+
+func _update_rank() -> void:
+	if rank == null:
+		return
+	var new_sub := sub_rank_for(conversion)
+	rank.rank = int(realm.get("rank", 1))
+	if new_sub != rank.sub_rank:
+		var old := rank.sub_rank
+		rank.sub_rank = new_sub
+		sub_rank_changed.emit(old, new_sub)
+
+
+# ---- 物品 ----
+
+func item_count(id: String) -> int:
+	return int(items.get(id, 0))
+
+
+func add_item(id: String, n: int = 1) -> void:
+	if n > 0:
+		items[id] = item_count(id) + n
+
+
+# ---- 体魄 ----
+
+## 受到伤害，返回是否重伤（体魄归零）。
+func take_hit(damage: int) -> bool:
+	_since_hit = 0.0
+	vitality = maxf(0.0, vitality - damage)
+	return vitality <= 0.0
+
+
+## 每帧调用：脱战一段时间后恢复体魄。
+func regen(dt: float) -> void:
+	_since_hit += dt
+	var v: Dictionary = params.get("vitality", {})
+	if _since_hit >= float(v.get("regen_delay", 4.0)):
+		vitality = minf(max_vitality(), vitality + float(v.get("regen_per_s", 0.0)) * dt)
+
+
+## 重伤：保留一部分灵机，体魄回满（日常死亡的完整处理随难度模式在阶段 4 做）。返回损失的灵机。
+func knockout() -> float:
+	var keep := float(params.get("knockout", {}).get("lingji_keep", 0.5))
+	var lost := lingji * (1.0 - keep)
+	lingji -= lost
+	vitality = max_vitality()
+	_since_hit = 1.0e9
+	refine_left = -1.0
+	return lost
+
+
+# ---- 存档 ----
+
+func to_dict() -> Dictionary:
+	return {"conversion": conversion, "lingji": lingji, "vitality": vitality, "items": items.duplicate()}
+
+
+## 从存档恢复。返回错误信息，空字符串表示成功。
+func apply_dict(d: Variant) -> String:
+	if typeof(d) != TYPE_DICTIONARY:
+		return "修行状态格式错误"
+	var c := float(d.get("conversion", params.get("start_conversion", 0.5)))
+	var l := float(d.get("lingji", 0.0))
+	var v := float(d.get("vitality", max_vitality()))
+	if not (is_finite(c) and is_finite(l) and is_finite(v)):
+		return "修行状态不是有限数"
+	conversion = clampf(c, float(params.get("start_conversion", 0.5)), stage_cap())
+	_update_rank()
+	lingji = clampf(l, 0.0, capacity())
+	vitality = clampf(v, 1.0, max_vitality())
+	items = {}
+	var it: Variant = d.get("items", {})
+	if typeof(it) == TYPE_DICTIONARY:
+		for k: Variant in it:
+			var n := int(it[k])
+			if n > 0:
+				items[str(k)] = n
+	refine_left = -1.0
+	return ""
+
+
+## 黄金用例入口：{"op": ..., ...}
+##   capacity / cost_per_percent / sub_rank：{"conversion": c}
+##   lingji_between：{"from": a, "to": b}
+##   absorb_rate：{"veins": n}
+##   refine_gain：{"refine_yield": y}
+func resolve_dict(input: Dictionary) -> Dictionary:
+	match str(input.get("op", "")):
+		"capacity":
+			return {"value": snappedf(curve_value(params["capacity"], float(input["conversion"])), 0.01)}
+		"cost_per_percent":
+			return {"value": snappedf(cost_per_percent(float(input["conversion"])), 0.01)}
+		"sub_rank":
+			return {"value": sub_rank_for(float(input["conversion"]))}
+		"lingji_between":
+			return {"value": snappedf(lingji_between(float(input["from"]), float(input["to"])), 1.0)}
+		"absorb_rate":
+			return {"value": snappedf(absorb_rate(int(input["veins"])), 0.001)}
+		"refine_gain":
+			return {"value": snappedf(refine_gain({"refine_yield": input["refine_yield"]}), 0.01)}
+	return {"error": "bad_op"}

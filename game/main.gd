@@ -1,5 +1,5 @@
 extends Node2D
-## 主场景：把模拟层（网格、流式加载、物理、存档、调度器、化尘队列、力场托举）接到表现层。
+## 主场景：把模拟层（网格、流式加载、物理、存档、调度器、化尘队列、力场托举、敌人）接到表现层。
 ## 本文件只做组装与输入，规则在 core/，世界数据与物理在 sim/，出手与打击感在 game/power、game/fx。
 
 ## 进入高速飞行（音爆）时的震屏 trauma
@@ -12,6 +12,21 @@ const FRAME_BUDGET_USEC := 3000
 const REACH_CELLS := 14.0
 const SKY_COLOR := Color("#24303f")   # 调色板“夜空蓝”
 const ZOOM_LEVELS: Array[float] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+const CULTIVATION_ID := "cultivation.tuifan"
+const STONE_ID := "item.lingshi.low"
+## 纳灵、修炼时身体要基本静止（格/秒）
+const STILL_SPEED := 2.0
+## 纳灵时每隔多久重新数一次附近的灵石脉（秒）
+const VEIN_SCAN_INTERVAL := 0.5
+## 被同阶敌人打中：震屏、击退（格/秒）、受击变红多久
+const PLAYER_HIT_SHAKE := 0.3
+const PLAYER_KNOCKBACK := Vector2(14.0, -10.0)
+const PLAYER_HURT_FLASH := 0.25
+## 突破到新的小境界时的演出
+const BREAKTHROUGH_SHAKE := 0.6
+## 调试键 F6 一次给多少灵机、多少块灵石
+const DEBUG_LINGJI := 200.0
+const DEBUG_STONES := 5
 
 var data := WorldData.new()
 var registry: TileRegistry
@@ -26,6 +41,10 @@ var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
 var settings := GameSettings.new()
 var power: PowerController
+var cultivation: Cultivation
+var creatures: CreatureField
+## 纳灵 / 炼化 / 修炼中的哪一个（"" 表示都没有）
+var activity := ""
 
 var art := ArtManifest.load_default()
 var _renderer: ChunkRenderer
@@ -33,6 +52,8 @@ var _tile_art: TileArt
 var _fx: FxLayer
 var _lift_view: LiftView
 var _power_hud: PowerHud
+var _cult_hud: CultivationHud
+var _creature_view: CreatureView
 var _backdrop: Backdrop
 var _player_view: PlayerView
 var _camera: Camera2D
@@ -58,6 +79,18 @@ var _cli := {}
 var _barrage := {}
 ## 本帧脚本工作耗时（物理步 + 每帧逻辑 + 调度器），不含引擎渲染
 var _work_usec := 0
+## 方块序号 -> 化尘时收取的物品 id；能算作灵石脉的方块序号
+var _drops := {}
+var _vein_tiles := {}
+var _veins_near := 0
+var _vein_scan_left := 0.0
+var _hurt_flash := 0.0
+var _spawn_x := 0.0
+var _last_guard_msg_ms := -10000
+## 敌人打中主角的累计统计（HUD 与测试用）
+var player_guarded := 0
+var player_hurt := 0
+var knockouts := 0
 
 
 class ErrorCounter extends Logger:
@@ -82,6 +115,18 @@ func _ready() -> void:
 	if not data.load_from():
 		_fatal("world-data 加载失败：\n" + "\n".join(data.errors) + "\n\n请先执行 git submodule update --init")
 		return
+	if not data.load_overlay():
+		_fatal("draft-data 加载失败：\n" + "\n".join(data.errors))
+		return
+	cultivation = Cultivation.from_data(data, CULTIVATION_ID, player_rank)
+	if not cultivation.problems().is_empty():
+		_fatal("修行参数有误：\n" + "\n".join(cultivation.problems()))
+		return
+	if _cli.has("conversion"):
+		cultivation.set_conversion(float(_cli["conversion"]))
+	if _cli.has("lingji"):
+		cultivation.lingji = clampf(float(_cli["lingji"]), 0.0, cultivation.capacity())
+	cultivation.sub_rank_changed.connect(_on_sub_rank_changed)
 	registry = TileRegistry.from_world_data(data)
 	if not registry.errors.is_empty():
 		_fatal("方块表有误：\n" + "\n".join(registry.errors))
@@ -89,6 +134,12 @@ func _ready() -> void:
 	for i in range(1, registry.size()):
 		if registry.rank_of(i).is_mundane():
 			_place_choices.append(i)
+	for item: Dictionary in data.table("items"):
+		var t := registry.index_of(str(item.get("from_tile", "")))
+		if t > 0:
+			_drops[t] = str(item["id"])
+			if int(item.get("refine_yield", 0)) > 0:
+				_vein_tiles[t] = true
 
 	var back_layer := CanvasLayer.new()
 	back_layer.layer = -10
@@ -108,11 +159,17 @@ func _ready() -> void:
 	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
+	_creature_view = CreatureView.new()
+	_creature_view.art = art
+	add_child(_creature_view)
 	_fx = FxLayer.new()
 	_fx.art = art
 	_fx.registry = registry
 	add_child(_fx)
 	power = PowerController.new(scheduler, player_rank, feel)
+	power.cultivation = cultivation
+	power.drops = _drops
+	power.creatures_hit.connect(_on_creatures_hit)
 	power.fx = _fx
 	power.lift_view = _lift_view
 	power.tile_art = _tile_art
@@ -132,6 +189,9 @@ func _ready() -> void:
 	_power_hud.art = art
 	add_child(_power_hud)
 	_power_hud.visible = not _cli.has("hide_hud")
+	_cult_hud = CultivationHud.new()
+	add_child(_cult_hud)
+	_cult_hud.visible = not _cli.has("hide_hud")
 
 	var seed := int(_cli.get("seed", DEFAULT_SEED))
 	if not _cli.has("autopilot") and not _cli.has("seed") and slot.exists():
@@ -139,7 +199,7 @@ func _ready() -> void:
 			return
 	_new_world(seed)
 	if _cli.has("autopilot"):
-		autopilot.start(body, scheduler)
+		_start_autopilot()
 		_say("自动绕星一圈开始")
 
 
@@ -169,6 +229,12 @@ func _parse_cli() -> void:
 			_cli["screenshot_frame"] = int(a.trim_prefix("--screenshot-frame="))
 		elif a.begins_with("--screenshot="):
 			_cli["screenshot"] = a.trim_prefix("--screenshot=")
+		elif a.begins_with("--lingji="):
+			_cli["lingji"] = float(a.trim_prefix("--lingji="))
+		elif a.begins_with("--conversion="):
+			_cli["conversion"] = float(a.trim_prefix("--conversion="))
+		elif a == "--no-creatures":
+			_cli["no_creatures"] = true
 
 
 func _fatal(text: String) -> void:
@@ -194,6 +260,7 @@ func _new_world(seed: int) -> void:
 	_install_grid(WorldGrid.new(gen, registry))
 	# 出生点放在接缝左侧不远处，向右走几步就能验证接缝
 	var x := grid.shape.wrap_xf(float(_cli.get("x", grid.shape.width_cells - 40)))
+	_spawn_x = x
 	body.position = Vector2(x, _spawn_y(floori(x)))
 	body.velocity = Vector2.ZERO
 	body.flying = false
@@ -225,7 +292,14 @@ func _install_grid(g: WorldGrid) -> void:
 		_renderer.setup(grid, scheduler, _tile_art)
 	else:
 		_renderer.bind_grid(grid)
+	creatures = CreatureField.new(grid, data.table("creatures"), grid.world_seed)
+	creatures.vein_tiles = _vein_tiles
+	creatures.enabled = not _cli.has("no_creatures")
+	creatures.player_invulnerable = autopilot.active
+	power.creatures = creatures
 	power.set_world(grid)
+	_creature_view.field = creatures
+	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
 	_set_backdrop_levels()
 
@@ -243,7 +317,7 @@ func _after_teleport() -> void:
 
 func _save_game() -> void:
 	power.before_save()
-	var err := slot.write(WorldSave.serialize(grid, data.data_version), CharacterSave.serialize(body))
+	var err := slot.write(WorldSave.serialize(grid, data.data_version), CharacterSave.serialize(body, cultivation))
 	_say("已存档（%d 个改动过的 chunk）" % grid.modified_chunks().size() if err == "" else "存档失败：" + err)
 
 
@@ -257,10 +331,13 @@ func _load_game() -> bool:
 		_say("读档失败：" + r.error)
 		return false
 	var probe := Body.new()
-	var err := CharacterSave.apply(docs["character"], probe, r.grid.shape)
+	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
+	var err := CharacterSave.apply(docs["character"], probe, r.grid.shape, probe_cult)
 	if err != "":
 		_say("读档失败：" + err)
 		return false
+	cultivation.apply_dict(probe_cult.to_dict())
+	activity = ""
 	_install_grid(r.grid)
 	body.position = probe.position
 	body.velocity = probe.velocity
@@ -288,6 +365,8 @@ func _physics_process(dt: float) -> void:
 	# 顿帧：主角与物理停住一瞬（特效同样暂停，震屏照常）
 	if not feel.frozen():
 		motor.step(body, intent, grid, dt)
+		for h: CreatureField.Hit in creatures.step(dt, body, player_rank, cultivation):
+			_on_player_attacked(h)
 	_curr_pos = body.position
 	if autopilot.active and autopilot.after_step(body, grid):
 		_finish_autopilot()
@@ -315,6 +394,9 @@ func _process(delta: float) -> void:
 	_player_view.on_floor = body.on_floor
 	_player_view.velocity = body.velocity
 	_player_view.holding = power.lift.holding()
+	_hurt_flash = maxf(0.0, _hurt_flash - delta)
+	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 else Color.WHITE
+	_creature_view.camera_x = _camera.position.x
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
@@ -326,12 +408,14 @@ func _process(delta: float) -> void:
 	_handle_edit_input()
 	_run_demo()
 	power.update(delta, _hover_cell, body)
+	_update_cultivation(delta)
 	var st := scheduler.run_frame()
 	_power_hud.tier = power.tier.tier
 	_power_hud.spent = power.spent()
 	_power_hud.holding = power.lift.holding()
 	_power_hud.ready_ratio = 1.0 - power.cooldown_left / maxf(0.001, PowerTier.of(PowerTier.Tier.FULL).cooldown)
 	_power_hud.refresh()
+	_refresh_cult_hud(delta)
 
 	_work_usec += Time.get_ticks_usec() - t0
 	if frame_ms > 0.0:
@@ -400,8 +484,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		feel.shake(0.5)
 	elif event.is_action_pressed("toggle_hud"):
 		_hud.visible = not _hud.visible
+	elif event.is_action_pressed("debug_lingji"):
+		cultivation.gain(DEBUG_LINGJI)
+		cultivation.add_item(STONE_ID, DEBUG_STONES)
+		_say("调试：灵机 +%d、下品灵石 +%d（F6）" % [DEBUG_LINGJI, DEBUG_STONES])
 	elif event.is_action_pressed("autopilot"):
-		autopilot.start(body, scheduler)
+		_start_autopilot()
 		_say("自动绕星一圈开始（再按 F10 无效，等它飞完）")
 	elif event.is_action_pressed("cycle_tile") and not _place_choices.is_empty():
 		_place_index = (_place_index + 1) % _place_choices.size()
@@ -475,6 +563,13 @@ func _run_demo() -> void:
 		"full":
 			if f == 10:
 				power.fire_full(c + Vector2i(6, 6))
+		"creatures":
+			# 主角两侧各放敌人：右边一群砂甲虫（看位格抵挡），左边一只灵化兽（看同阶相争）
+			if f == 5:
+				var feet := body.feet()
+				for k in 3:
+					creatures.spawn_at("creature.sand_crawler", Vector2(feet.x + 4.0 + k * 2.6, feet.y))
+				creatures.spawn_at("creature.spirit_beast", Vector2(feet.x - 7.0, feet.y))
 		"lift":
 			if f == 5:
 				power.toggle_lift(c + Vector2i(8, 6), _body_rect())
@@ -489,6 +584,159 @@ func _run_demo() -> void:
 		_hover_cell = c + Vector2i(8, 5)
 	elif str(_cli["demo"]) == "preview_far":
 		_hover_cell = c + Vector2i(26, 4)
+
+
+# ---- 修行与敌人 ----
+
+func _start_autopilot() -> void:
+	autopilot.start(body, scheduler)
+	if creatures != null:
+		creatures.player_invulnerable = true
+
+
+func _is_still() -> bool:
+	return body.velocity.length() < STILL_SPEED and (body.on_floor or body.flying)
+
+
+## 每帧：按住 C 纳灵、V 炼化、X 修炼（三者互斥，按优先顺序取一个）；体魄恢复。
+func _update_cultivation(delta: float) -> void:
+	cultivation.regen(delta)
+	var want := ""
+	if not autopilot.active and not power.lift.holding():
+		if Input.is_action_pressed("cultivate"):
+			want = "convert"
+		elif Input.is_action_pressed("refine"):
+			want = "refine"
+		elif Input.is_action_pressed("absorb"):
+			want = "absorb"
+	if want != "" and not _is_still():
+		if activity == "" or Input.is_action_just_pressed(_action_of(want)):
+			_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
+		want = ""
+	if want != activity and activity == "refine":
+		cultivation.cancel_refine()
+	if want != activity and want != "":
+		_explain_start(want)
+	activity = want
+	match activity:
+		"absorb":
+			_vein_scan_left -= delta
+			if _vein_scan_left <= 0.0:
+				_vein_scan_left = VEIN_SCAN_INTERVAL
+				var limit := int(cultivation.params.get("absorb", {}).get("max_veins", 40))
+				_veins_near = creatures.count_veins(Vector2i(body.center().floor()), cultivation.absorb_radius(), limit)
+			cultivation.absorb(delta, _veins_near)
+		"refine":
+			var got := cultivation.refine_step(delta, data.entry(STONE_ID))
+			if got > 0.0:
+				_say("炼化一块%s，得灵机 %d（有限炼化，只取其中一半）" % [data.text(STONE_ID), roundi(got)])
+			elif cultivation.refine_left < 0.0:
+				activity = ""
+		"convert":
+			if cultivation.convert_step(delta) <= 0.0:
+				activity = ""
+
+
+func _action_of(a: String) -> String:
+	return {"absorb": "absorb", "refine": "refine", "convert": "cultivate"}[a]
+
+
+## 刚开始某项修行时，说明为什么做不了（只在开头说一次）。
+func _explain_start(want: String) -> void:
+	match want:
+		"refine":
+			if cultivation.item_count(STONE_ID) <= 0:
+				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(STONE_ID))
+			elif cultivation.lingji >= cultivation.capacity() - 1e-6:
+				_say("灵机已满，炼化不进去了")
+		"convert":
+			if cultivation.at_cap():
+				_say("转化率已到本阶段上限 %d%%（往后到九成九与一点真在阶段 4 开放）" % roundi(cultivation.stage_cap() * 100.0))
+			elif cultivation.lingji <= 0.0:
+				_say("没有灵机可以投入转化")
+
+
+func _refresh_cult_hud(delta: float) -> void:
+	_cult_hud.rank_text = _rank_text()
+	_cult_hud.conversion = cultivation.conversion
+	_cult_hud.stage_cap = cultivation.stage_cap()
+	_cult_hud.lingji = cultivation.lingji
+	_cult_hud.capacity = cultivation.capacity()
+	_cult_hud.vitality = cultivation.vitality
+	_cult_hud.max_vitality = cultivation.max_vitality()
+	_cult_hud.stones = cultivation.item_count(STONE_ID)
+	_cult_hud.activity = activity
+	_cult_hud.refine_progress = 0.0 if cultivation.refine_left < 0.0 else 1.0 - cultivation.refine_left / maxf(0.001, cultivation.refine_seconds())
+	_cult_hud.refresh(delta)
+
+
+func _rank_text() -> String:
+	for s: Dictionary in cultivation.realm.get("sub_ranks", []):
+		if int(s["sub_rank"]) == player_rank.sub_rank:
+			return data.text(str(cultivation.realm.get("name_key", ""))) + data.text(str(s.get("name_key", "")))
+	return data.text(str(cultivation.realm.get("name_key", "")))
+
+
+func _on_sub_rank_changed(_old: int, _new: int) -> void:
+	_say("突破：%s！转化率 %d%%" % [_rank_text(), roundi(cultivation.conversion * 100.0)])
+	feel.shake(BREAKTHROUGH_SHAKE)
+	if _fx != null:
+		_fx.shockwave(body.center() * TileSetFactory.TILE_PX, true)
+
+
+## 敌人打主角：被位格挡下（不耗灵机）或同阶伤到体魄。
+func _on_player_attacked(h: CreatureField.Hit) -> void:
+	var from_px := h.creature.body.center().x * TileSetFactory.TILE_PX
+	var me_px := body.center() * TileSetFactory.TILE_PX
+	# 敌人的 x 按最短路搬到主角这一侧
+	from_px = me_px.x + grid.shape.delta_x(body.center().x, h.creature.body.center().x) * TileSetFactory.TILE_PX
+	if h.result.guarded():
+		player_guarded += 1
+		_fx.guarded(me_px, from_px)
+		var now := Time.get_ticks_msec()
+		if now - _last_guard_msg_ms > 1500:
+			_last_guard_msg_ms = now
+			_say("%s的攻击被你的位格挡下（不耗灵机）" % data.text(h.creature.id))
+		return
+	if not h.result.takes_effect() or creatures.player_invulnerable:
+		return
+	player_hurt += 1
+	_hurt_flash = PLAYER_HURT_FLASH
+	feel.shake(PLAYER_HIT_SHAKE)
+	var away := signf(me_px.x - from_px)
+	body.velocity = Vector2(PLAYER_KNOCKBACK.x * (away if away != 0.0 else 1.0), PLAYER_KNOCKBACK.y)
+	if h.knocked_out:
+		_knockout(h.creature.id)
+
+
+## 重伤：损失一部分灵机，回到出生点（日常死亡的完整处理随难度模式在阶段 4 做）。
+func _knockout(by_id: String) -> void:
+	knockouts += 1
+	power.cancel_lift()
+	var lost := cultivation.knockout()
+	activity = ""
+	body.position = Vector2(_spawn_x, _spawn_y(floori(_spawn_x)))
+	body.velocity = Vector2.ZERO
+	body.flying = false
+	creatures.clear()
+	_after_teleport()
+	_say("被%s打成重伤，失去 %d 灵机，回到出生点" % [data.text(by_id), roundi(lost)])
+
+
+## 出手打到敌人：被挡下放位格无效特效，击杀放化尘。
+func _on_creatures_hit(hits: Array) -> void:
+	for h: CreatureField.Hit in hits:
+		var c := h.creature
+		var cell := Vector2i(c.body.center().floor())
+		if h.result.guarded():
+			_fx.resisted(cell, 0)
+		elif h.killed:
+			var dust := registry.index_of(str(CreatureView.DUST_TILE.get(c.id, "tile.weathered_sand")))
+			for y in range(floori(c.body.position.y), ceili(c.body.position.y + c.body.size.y)):
+				for x in range(floori(c.body.position.x), ceili(c.body.position.x + c.body.size.x)):
+					_fx.dissolve(Vector2i(x, y), dust, c.body.center() * TileSetFactory.TILE_PX, false)
+			for item: String in h.drops:
+				_say("%s化尘，收取%s ×%d" % [data.text(c.id), data.text(item), h.drops[item]])
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:
@@ -530,6 +778,8 @@ func _view_rect() -> Rect2:
 
 
 func _draw_cursor() -> void:
+	if activity != "":
+		_draw_activity_aura()
 	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
 	# 全力档：预览化尘范围。合法取 ui.range_preview 0–1 帧，超距取 2–3 帧；只贴在范围边缘的格子上。
 	if power != null and power.tier.is_area() and not power.lift.holding():
@@ -564,6 +814,20 @@ func _draw_cursor() -> void:
 	var i := int(Time.get_ticks_msec() / 1000.0 * art.fps("ui.tile_select")) % n
 	var src := art.frame_rect("ui.tile_select", i)
 	_cursor.draw_texture_rect_region(tex, Rect2(pos, src.size), src)
+
+
+## 纳灵、炼化、修炼时主角周围的灵光（灰盒：absorb 动作与灵光特效还没画）。
+## 纳灵与炼化：光点由外向内汇聚；修炼：光点贴着身体缓缓旋转。
+func _draw_activity_aura() -> void:
+	var c := _player_view.position + body.size * TileSetFactory.TILE_PX * 0.5
+	var t := Time.get_ticks_msec() / 1000.0
+	var glow := Color("#8ce0c8")
+	for i in 10:
+		var ph := fposmod(t * 0.7 + i / 10.0, 1.0)
+		var a := TAU * i / 10.0 + t * 0.6
+		var r := 18.0 + 40.0 * (1.0 - ph) if activity != "convert" else 22.0 + 3.0 * sin(t * 3.0 + i)
+		var alpha := ph if activity != "convert" else 0.6
+		_cursor.draw_circle(c + Vector2.from_angle(a) * r, 1.5 if activity != "refine" else 2.0, Color(glow, alpha))
 
 
 ## ui.range_preview 的帧：合法 0–1、超距 2–3，两帧一组按 4 FPS 交替，组与组之间不连播。
@@ -643,13 +907,17 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 		"位置 (%d, %d)  chunk (%d, %d)  距接缝 %d 格  %s  缩放 %.2f" % [
 			cx, cy, chunk.x, chunk.y, seam, "飞行" if body.flying else ("着地" if body.on_floor else "空中"),
 			_camera.zoom.x],
-		"光标 (%d, %d) %s   放置：%s   自身位格：蜕凡初期" % [
+		"光标 (%d, %d) %s   放置：%s   自身位格：%s" % [
 			grid.shape.wrap_x(_hover_cell.x), _hover_cell.y, data.text(hover_id) if hover_id != "" else "空",
-			data.text(registry.id_of(_place_choices[_place_index])) if not _place_choices.is_empty() else "-"],
+			data.text(registry.id_of(_place_choices[_place_index])) if not _place_choices.is_empty() else "-", _rank_text()],
 		"出力 %s   化尘队列 %d 格   已化尘 %d  托举碾碎 %d  位格挡下 %d   灵机消耗 %d   全力一击 %d 次（上次 %d 格）   震屏 %d%%" % [
 			"全力" if power.tier.is_area() else "收敛", power.queue.pending(), power.queue.dissolved,
 			power.lift.crushed, power.queue.resisted, power.spent(), power.strikes, power.last_strike_cells,
 			roundi(settings.shake * 100.0)],
+		"敌人 %d（砂甲虫 %d、灵化兽 %d）  击杀 %d   挨打：挡下 %d、受伤 %d、重伤 %d   纳灵 %.0f  炼化 %.0f  投入转化 %.0f  附近灵石脉 %d" % [
+			creatures.alive_count(), creatures.alive_count("creature.sand_crawler"), creatures.alive_count("creature.spirit_beast"),
+			creatures.killed, player_guarded, player_hurt, knockouts, cultivation.absorbed_total, cultivation.refined_total,
+			cultivation.invested_total, _veins_near],
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])

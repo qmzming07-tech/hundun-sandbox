@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键跑完全部检查：数据校验 → 分层检查 → Python 工具测试 → Godot 测试 → 绕星一圈冒烟测试。
+# 一键跑完全部检查：数据校验（设定数据 + 草稿数据）→ 分层检查 → Python 工具测试 → Godot 测试 → 绕星一圈冒烟测试。
 # 用法：tools/run_tests.sh [--filter=关键字]（带 --filter 时跳过冒烟测试）
 # 环境变量 GODOT 指定 Godot 可执行文件（默认 godot，需 4.8 或兼容版本）。
 set -euo pipefail
@@ -13,6 +13,7 @@ fi
 
 echo "== 1/5 数据校验 =="
 python3 world-data/tools/validate.py --root world-data
+python3 tools/check_draft_data.py
 
 echo "== 2/5 分层依赖检查 =="
 python3 tools/check_layers.py

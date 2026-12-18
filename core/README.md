@@ -11,4 +11,7 @@
 | 力量作用 | `power/power_rule.gd` | 化尘、托举的结算：先位格，凡俗零消耗（草案 `docs/rules-draft/power_action.md`） |
 | 范围几何 | `power/blast_pattern.gd` | 圆盘覆盖、由近及远的生效时刻、边缘起伏 |
 
-计划中（阶段 3）：灵机经济、修行进度。
+| 斗法 | `combat/combat_rule.gd` | 一次攻击打在角色身上：先位格，同阶按小境界差（草案 `docs/rules-draft/combat.md`） |
+| 修行 | `cultivation/cultivation.gd` | 灵机池、纳灵、有限炼化、转化率与小境界、体魄（草案 `docs/rules-draft/cultivation.md`，参数 `draft-data/cultivation.json`） |
+
+草稿数据（敌人、物品、修行参数）在 `draft-data/`，由 `WorldData.load_overlay()` 叠加，见 ADR 0008。

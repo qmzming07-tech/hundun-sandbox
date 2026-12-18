@@ -24,6 +24,10 @@ const KEYS := {
 	"power_full": [KEY_2],
 	"lift_terrain": [KEY_E],
 	"cycle_shake": [KEY_F4],
+	"absorb": [KEY_C],
+	"refine": [KEY_V],
+	"cultivate": [KEY_X],
+	"debug_lingji": [KEY_F6],
 }
 const MOUSE := {
 	"break_block": [MOUSE_BUTTON_LEFT],

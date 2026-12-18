@@ -70,3 +70,17 @@ func test_rejects_newer_wrong_kind_and_garbage() -> void:
 func test_real_migrators_are_at_current_version() -> void:
 	assert_eq(WorldSave.migrator().current_version, WorldSave.FORMAT_VERSION)
 	assert_eq(CharacterSave.migrator().current_version, CharacterSave.FORMAT_VERSION)
+
+
+func test_character_v1_migrates_to_starting_cultivation() -> void:
+	# 阶段 1–2 的角色档没有修行状态：读出来是开局状态，位置照旧
+	var v1 := {"kind": "character", "version": 1, "position": [12.5, 30.0], "velocity": [0, 0], "flying": true}
+	var b := Body.new()
+	var cult := SimFixture.cultivation()
+	cult.set_conversion(0.8)
+	assert_eq(CharacterSave.apply(v1, b, SimFixture.small_shape(), cult), "")
+	assert_eq(b.position, Vector2(12.5, 30.0))
+	assert_eq(cult.conversion, 0.5, "旧档回到开局转化率")
+	var doc := CharacterSave.serialize(b, cult)
+	assert_eq(doc["version"], 2)
+	assert_true(doc.has("cultivation"))

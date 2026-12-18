@@ -1,0 +1,23 @@
+{
+  "rule": "cultivation",
+  "rule_version": 1,
+  "spec": "docs/rules-draft/cultivation.md",
+  "params": "draft-data/cultivation.json#cultivation.tuifan",
+  "note": "草案：用例按 cultivation.tuifan 的暂定参数写，改参数时同步改这里；定稿后连同说明迁入设定仓库 rules/",
+  "cases": [
+    {"id": "cult-001", "desc": "入蜕凡（转化率 50%）灵机池容量 120", "input": {"op": "capacity", "conversion": 0.5}, "expect": {"value": 120}},
+    {"id": "cult-002", "desc": "转化率 70%：容量 360（线性）", "input": {"op": "capacity", "conversion": 0.7}, "expect": {"value": 360}},
+    {"id": "cult-003", "desc": "转化率 90%：容量 600", "input": {"op": "capacity", "conversion": 0.9}, "expect": {"value": 600}},
+    {"id": "cult-004", "desc": "50% 时每提升 1 个百分点要 30 灵机", "input": {"op": "cost_per_percent", "conversion": 0.5}, "expect": {"value": 30}},
+    {"id": "cult-005", "desc": "70% 时每百分点 60 灵机（越往上越贵）", "input": {"op": "cost_per_percent", "conversion": 0.7}, "expect": {"value": 60}},
+    {"id": "cult-006", "desc": "50% 到 90% 共需 2400 灵机", "input": {"op": "lingji_between", "from": 0.5, "to": 0.9}, "expect": {"value": 2400}},
+    {"id": "cult-007", "desc": "50% 到 70% 需 900 灵机", "input": {"op": "lingji_between", "from": 0.5, "to": 0.7}, "expect": {"value": 900}},
+    {"id": "cult-008", "desc": "50% 为蜕凡初期", "input": {"op": "sub_rank", "conversion": 0.5}, "expect": {"value": 1}},
+    {"id": "cult-009", "desc": "89.9% 仍为初期", "input": {"op": "sub_rank", "conversion": 0.899}, "expect": {"value": 1}},
+    {"id": "cult-010", "desc": "90% 入中期", "input": {"op": "sub_rank", "conversion": 0.9}, "expect": {"value": 2}},
+    {"id": "cult-011", "desc": "荒地纳灵：每秒 0.5", "input": {"op": "absorb_rate", "veins": 0}, "expect": {"value": 0.5}},
+    {"id": "cult-012", "desc": "身边 10 格灵石脉：每秒 1.1", "input": {"op": "absorb_rate", "veins": 10}, "expect": {"value": 1.1}},
+    {"id": "cult-013", "desc": "灵石脉再多也最多计 40 格：每秒 2.9", "input": {"op": "absorb_rate", "veins": 100}, "expect": {"value": 2.9}},
+    {"id": "cult-014", "desc": "有限炼化一块下品灵石（refine_yield 20）：只得一半，10 灵机", "input": {"op": "refine_gain", "refine_yield": 20}, "expect": {"value": 10}}
+  ]
+}

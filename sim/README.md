@@ -14,6 +14,7 @@
 | 化尘 | `power/dissolve_queue.gd` | 所有破坏都走这里：按时刻登记、经帧预算调度器分帧执行、逐格过位格判定（ADR 0007） |
 | 托举 | `power/terrain_lift.gd` | 力场托举：整片取出前景方块、整体放下、撞上的格子碾碎 |
 | 实体 | `entity/body.gd`、`entity/body_physics.gd`、`entity/player_motor.gd` | 矩形碰撞（子步防穿墙、自动迈台阶）、行走与飞行 |
-| 存档 | `save/world_save.gd`、`save/character_save.gd`、`save/save_migrator.gd`、`save/save_slot.gd` | 世界种子 + chunk 差分；角色档分离；版本号与迁移；原子写入 |
+| 敌人 | `entity/creature.gd`、`entity/creature_field.gd` | 敌人的身体与简单行为；主角周围的生成、移除与攻击结算（先过 CombatRule，ADR 0008） |
+| 存档 | `save/world_save.gd`、`save/character_save.gd`、`save/save_migrator.gd`、`save/save_slot.gd` | 世界种子 + chunk 差分；角色档分离（角色档 v2 含修行状态）；版本号与迁移；原子写入 |
 
 测试在 `tests/sim/`，接缝、存读档往返、绕星一圈都有用例。
