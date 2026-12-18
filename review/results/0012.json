@@ -1,0 +1,13 @@
+{
+  "packet":"0012",
+  "reviewer":"Codex",
+  "verdict":"changes_requested",
+  "summary":"PR #21 复审，基准 2809ae8，修复 986b556，送审头 bbb7846228c2dfb4c55ec69f2b213051e3165d69e1e6c2f0224b52dc9a1384dd，world-data 7e597a7。隔离运行 tools/run_tests.sh 退出 0，Godot 4.8 共 340 例零失败，绕星 1504 帧完成，脚本错误 0。0011 五项原场景通过。独立实测缺袋内容、缺装备位和 v5 空修行数据分别被拒，非法计时未触发信号且 refine_left 保持 0.75。嵌套事务内层领取成功、外层取消后仍待领 7 枚，背包 0，字典引用保持。两叠 extra 引用及内容恢复。三次写盘重开领取 1、1、0，无重复。补测发现仅 v1 可接受空修行数据的约束未落实到 v2–v4，建议补修后再合并。异常旧档由接口构造，未发现正常 v5 存档丢失，未做断电实测。未发现设定红线违规。",
+  "findings":[
+    {
+      "id":"F1","severity":"major","category":"correctness","file":"sim/save/character_save.gd","line":166,
+      "issue":"0011 F2 的旧档边界仍有遗漏。空字典且迁移经过 v1 才调用 reset，但 v2–v4 的空字典仍进入 apply_dict(cd, false)，缺失的修行数值全部采用默认值。独立构造 version 分别为 2、3、4、cultivation 为 {} 且无新版 inventory 的角色文档，对已有 8200 基点、19 枚灵石的对象调用 CharacterSave.apply，三次均返回成功，结果为 5000 基点、库存为空。对照组 v1 正常开局，v5 报错且保留原状态。问题限于残缺旧档，可能把损坏的迁移结果当有效角色后续保存。",
+      "suggestion":"在调用宽松的旧版字段解析前，显式拒绝非 v1 迁移的空或缺失 cultivation。保留合法非空旧档的补字段逻辑。分别测试 v2、v3、v4 空字典和缺键时返回错误、原修为与库存及瞬态不变、无信号，并保留 v1 开局和有效旧档迁移测试。"
+    }
+  ]
+}
