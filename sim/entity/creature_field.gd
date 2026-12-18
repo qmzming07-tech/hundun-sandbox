@@ -24,8 +24,10 @@ class Hit extends RefCounted:
 	## 敌人打主角：沿“护体 → 体魄”路径的结算（DefensePath）；没打到主角时为 null
 	var path: DefensePath.Result
 	var killed := false
-	## 击杀后收取的物品：物品 id -> 数量
+	## 击杀后实际收进随身包的物品：物品 id -> 数量（表现层只按它提示“已收取”，审查 0010 F2）
 	var drops: Dictionary = {}
+	## 击杀掉落里随身包放不下、进了待领取的部分：物品 id -> 数量
+	var stashed: Dictionary = {}
 
 const SPAWN_INTERVAL := 1.5
 const MIN_SPAWN_DIST := 44.0
@@ -182,10 +184,17 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 		if dead:
 			h.killed = true
 			killed += 1
-			h.drops = _roll_drops(c)
-			if cultivation != null:
-				for item: String in h.drops:
-					cultivation.add_item(item, h.drops[item])
+			var rolled := _roll_drops(c)
+			if cultivation == null:
+				h.drops = rolled
+			else:
+				for item: String in rolled:
+					var n := int(rolled[item])
+					var got := cultivation.receive_item(item, n)
+					if got > 0:
+						h.drops[item] = got
+					if got < n:
+						h.stashed[item] = n - got
 	if auto_seal and cultivation != null:
 		cultivation.action_seal(action)
 	return out

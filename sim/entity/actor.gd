@@ -83,6 +83,8 @@ func update_activity(dt: float, intent: Intent, allowed: bool, count_veins: Call
 		want = ""
 	if want != activity and activity == "refine":
 		cultivation.cancel_refine()
+	if want != activity and activity == "convert":
+		cultivation.cancel_convert()
 	if want != activity and want != "":
 		ev.append_array(_explain_start(want))
 	activity = want
@@ -104,12 +106,12 @@ func update_activity(dt: float, intent: Intent, allowed: bool, count_veins: Call
 				_auto_stopped = activity
 				activity = ""
 		"convert":
-			var before := floori(cultivation.conversion * 100.0)
-			var spent := cultivation.convert_step(dt)
-			var gained := floori(cultivation.conversion * 100.0) - before
+			var before := floori(cultivation.conversion_bp / 100.0)
+			cultivation.convert_step(dt)
+			var gained := floori(cultivation.conversion_bp / 100.0) - before
 			if gained > 0:
 				behavior.record("convert.percent", gained)
-			if spent <= 0.0 or cultivation.at_cap():
+			if not cultivation.can_convert():
 				_auto_stopped = activity
 				activity = ""
 	return ev
@@ -119,6 +121,7 @@ func update_activity(dt: float, intent: Intent, allowed: bool, count_veins: Call
 func stop_activity() -> void:
 	if activity == "refine":
 		cultivation.cancel_refine()
+	cultivation.cancel_convert()
 	activity = ""
 
 
@@ -133,6 +136,6 @@ func _explain_start(want: String) -> Array[Dictionary]:
 		"convert":
 			if cultivation.at_cap():
 				ev.append({"code": "at_cap"})
-			elif cultivation.lingji <= 0.0:
+			elif not cultivation.can_convert():
 				ev.append({"code": "no_lingji"})
 	return ev

@@ -11,6 +11,8 @@ extends RefCounted
 ## 被更高位格挡下：每格的结果按出手序号报给 cultivation 的出手汇总账（ActionLedger），
 ## 这次出手的所有目标都被挡下才扣一次 blocked_cost，部分成功不扣（审查 0004 F4）。
 ## drops 登记“化尘哪种方块自动收取哪种物品”（如灵石脉 → 下品灵石），收取进 cultivation。
+## 物品守恒（审查 0010 F2）：会出物品的格子在真正执行时先查随身包放不放得下，放不下就保留原块、不扣费，
+## 这一格按“落空”结账（cell_bag_full），所以满包化尘不会吞掉物品。
 ## 信号里的 x 保持出手时的可视坐标（不取模），表现层可以直接在原处放特效。
 
 ## 一格化尘完成。tile 为原前景方块序号。
@@ -19,7 +21,9 @@ signal cell_dissolved(x: int, y: int, tile: int, tier: int)
 signal cell_resisted(x: int, y: int, tile: int, tier: int)
 ## 一格超凡方块因灵机不足没有被化尘。
 signal cell_starved(x: int, y: int, tile: int, tier: int)
-## 化尘时收取了一件物品。
+## 一格会出物品的方块因随身包放不下没有被化尘（原块保留，不扣灵机）。
+signal cell_bag_full(x: int, y: int, tile: int, tier: int)
+## 化尘时收取了一件物品（只在实际入包后发出）。
 signal item_collected(x: int, y: int, item_id: String)
 
 const TASK_KEY := "dissolve"
@@ -41,6 +45,7 @@ var spent := 0          ## 按格消耗的灵机（被挡下的出手消耗记�
 var dissolved := 0      ## 化尘的格数
 var resisted := 0       ## 位格不足的格数
 var starved := 0        ## 灵机不足没化尘的格数
+var bag_full := 0       ## 随身包放不下产物、没化尘的格数
 
 var _time := 0.0
 ## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号]，按到时时刻升序
@@ -171,6 +176,12 @@ func _process_one(job: Array) -> void:
 		_report(action, ActionLedger.Kind.STARVED)
 		cell_starved.emit(x, y, fg, int(job[3]))
 		return
+	var drop := str(drops.get(fg, ""))
+	if drop != "" and cultivation != null and cultivation.item_space(drop) < 1:
+		bag_full += 1
+		_report(action, ActionLedger.Kind.STARVED)
+		cell_bag_full.emit(x, y, fg, int(job[3]))
+		return
 	if grid.break_cell(x, y, actor_rank) == WorldGrid.BreakOutcome.BROKEN:
 		if cultivation != null:
 			cultivation.pay(r.cost)
@@ -178,10 +189,14 @@ func _process_one(job: Array) -> void:
 		dissolved += 1
 		_report(action, ActionLedger.Kind.EFFECTIVE)
 		cell_dissolved.emit(x, y, fg, int(job[3]))
-		if drops.has(fg):
+		if drop != "":
 			if cultivation != null:
-				cultivation.add_item(drops[fg])
-			item_collected.emit(x, y, drops[fg])
+				# 上面已确认放得下；万一放不下（不应发生）也进待领取，不丢
+				var left := cultivation.add_item(drop)
+				if left > 0:
+					cultivation.stash_item(drop, left)
+					return
+			item_collected.emit(x, y, drop)
 	else:
 		_report(action, ActionLedger.Kind.VOID)
 

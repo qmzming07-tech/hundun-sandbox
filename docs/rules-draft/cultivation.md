@@ -1,6 +1,6 @@
 # 规则草案：蜕凡的修行与灵机经济
 
-- 状态：草案 v1（2026-12-18），实现 `core/cultivation/cultivation.gd`，参数 `draft-data/cultivation.json`（`cultivation.tuifan`），黄金用例 `tests/core/golden/cultivation.json`
+- 状态：草案 v2（2026-12-18，A2 起转化率为整数基点；v1 为小数），实现 `core/cultivation/cultivation.gd`，参数 `draft-data/cultivation.json`（`cultivation.tuifan`），黄金用例 `tests/core/golden/cultivation.json`
 - 依据：总档三.1（入蜕凡约五成转化，九成为中期，九成九为后期；蜕凡能有限炼化外物）；评审文档“资源焦虑来自荒星纳灵速度极慢”；ADR 0008。
 - 迁移：参数经试玩定下后，连同本说明、黄金用例与 `cultivation.json` 迁到设定仓库。
 
@@ -8,7 +8,7 @@
 
 | 字段 | 含义 |
 |------|------|
-| conversion | 超凡微元转化率，开局 `start_conversion`（50%），上限 `stage_cap`（阶段 3 为 90%） |
+| conversion | 超凡微元转化率，开局 `start_conversion`（50%），上限 `stage_cap`（阶段 3 为 90%）。**内部为整数基点 `conversion_bp`（10000 = 100%）**：修炼只按整基点扣灵机（每基点价钱 = 该基点中点的每百分点价钱 ÷ 100），小境界门槛换成基点后整数比较，显示截断到 0.01%（9899 → 98.99%，不进位）。旧档小数 ×10000 截断（只容忍 1e-6 基点的浮点误差）|
 | lingji | 灵机，0 到容量之间 |
 | vitality | 体魄，0 到 `vitality.max` |
 | items | 随身物品 id 与数量（目前只有下品灵石） |

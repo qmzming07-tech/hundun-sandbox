@@ -132,7 +132,7 @@ func test_save_and_load_keeps_cultivation() -> void:
 	main._save_game()
 	c.set_conversion(0.5)
 	c.lingji = 1.0
-	c.items = {}
+	c.inventory.reset()
 	assert_true(main._load_game())
 	assert_true(absf(c.conversion - 0.72) < 1e-6)
 	assert_eq(c.lingji, 150.0)

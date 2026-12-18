@@ -107,7 +107,7 @@ func test_convert_reaches_middle_and_stops_at_cap() -> void:
 	assert_eq(changes, [[1, 2]])
 	assert_true(absf(fed - need) / need < 0.01, "投入 %f，应约为 %f" % [fed, need])
 	var l := c.lingji
-	assert_eq(c.convert_step(1.0), 0.0, "到上限后不再转化")
+	assert_eq(c.convert_step(1.0), 0, "到上限后不再转化")
 	assert_eq(c.lingji, l, "到上限后不再扣灵机")
 
 
@@ -156,16 +156,22 @@ func test_save_round_trip() -> void:
 	c.add_item(STONE, 4)
 	c.vitality = 55.0
 	var d: Variant = JSON.parse_string(JSON.stringify(c.to_dict()))
+	assert_false((d as Dictionary).has("items"), "物品不在修行状态里（角色档 v5 单独存 inventory）")
+	assert_eq(d["conversion_bp"], 7000.0)
 	var c2 := Cultivation.from_data(data, "cultivation.tuifan", RankValue.new(1, 1))
 	assert_eq(c2.apply_dict(d), "")
-	assert_eq(c2.conversion, 0.7)
+	assert_eq(c2.conversion_bp, 7000)
 	assert_eq(c2.lingji, 123.0)
-	assert_eq(c2.item_count(STONE), 4)
 	assert_eq(c2.vitality, 55.0)
+	assert_eq(c2.inventory.apply_dict(JSON.parse_string(JSON.stringify(c.inventory.to_dict()))), "")
+	assert_eq(c2.item_count(STONE), 4)
 	assert_ne(c2.apply_dict("坏数据"), "")
-	assert_eq(c2.apply_dict({"conversion": 5.0, "lingji": -3}), "")
-	assert_eq(c2.conversion, 0.9, "越界转化率夹到上限")
+	assert_eq(c2.apply_dict({"conversion_bp": 50000, "lingji": -3}), "")
+	assert_eq(c2.conversion_bp, 9000, "越界转化率夹到上限")
 	assert_eq(c2.lingji, 0.0)
+	assert_ne(c2.apply_dict({"conversion": 0.7}), "", "小数旧格式不能绕过迁移直接读")
+	assert_ne(c2.apply_dict({"conversion_bp": 7000.5}), "", "基点必须是整数")
+	assert_eq(c2.conversion_bp, 9000, "拒绝时不改")
 
 
 ## 审查 0008 F3：存读后推进与连续推进一致（正常受伤、破盾中、重构将结束三种状态）。
@@ -204,3 +210,34 @@ func test_v3_save_without_timers_keeps_old_behavior() -> void:
 	d.erase("guard")
 	assert_eq(c.apply_dict(d), "")
 	assert_eq(c.guard, c.max_guard(), "旧档没有护体：按满护体")
+
+
+## 规格书 K3：转化率是整数基点，只按整基点扣灵机，门槛整数比较，显示截断。
+func test_conversion_is_integer_basis_points() -> void:
+	c.set_conversion_bp(8990)
+	c.lingji = c.capacity()
+	var l0 := c.lingji
+	var bought := 0
+	for i in 600:
+		bought += c.convert_step(1.0 / 60.0)
+		if c.conversion_bp >= 8999:
+			break
+	assert_eq(c.conversion_bp, 8999)
+	assert_eq(c.rank.sub_rank, 1, "89.99% 仍为初期")
+	assert_eq(Cultivation.format_bp(c.conversion_bp), "89.99%", "显示截断，不进位成 90%")
+	var price_sum := 0.0
+	for bp in range(8990, 8999):
+		price_sum += c.bp_price(bp)
+	assert_true(absf((l0 - c.lingji) - price_sum) < 1e-6, "扣掉的灵机正好是买下的基点之价")
+	# 灵机不够下一个基点：不扣、不前进，can_convert 为假
+	c.lingji = c.bp_price(c.conversion_bp) * 0.5
+	var l := c.lingji
+	assert_false(c.can_convert())
+	assert_eq(c.convert_step(10.0), 0)
+	assert_eq(c.lingji, l)
+	c.lingji = c.capacity()
+	while c.convert_step(1.0 / 60.0) == 0 and not c.at_cap():
+		pass
+	assert_eq(c.conversion_bp, 9000)
+	assert_eq(c.rank.sub_rank, 2, "整 9000 基点入中期")
+	assert_true(c.at_cap())

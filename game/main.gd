@@ -165,6 +165,9 @@ func _ready() -> void:
 	session.attacked.connect(_on_player_attacked)
 	session.knocking_out.connect(func(_a: Actor) -> void: power.cancel_lift())
 	session.knocked_out.connect(_on_knocked_out)
+	session.pending_claimed.connect(func(_a: Actor, got: Dictionary) -> void:
+		for item: String in got:
+			_say("从待领取收回%s ×%d" % [data.text(item), got[item]]))
 
 	var back_layer := CanvasLayer.new()
 	back_layer.layer = -10
@@ -326,10 +329,15 @@ func _after_teleport() -> void:
 func _save_game() -> void:
 	power.before_save()
 	var meta := {"id": world_id, "name": world_name, "spawn_x": session.spawn_x, "world_time": session.world_time}
+	# 读不回来的世界容器状态不得成为最新提交（审查 0010 F1）
+	var bad := session.containers.validate()
+	if bad != "":
+		_say("存档失败：" + bad)
+		return
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior),
 			"name": character_name}},
-		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta), "name": world_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
 	})
@@ -350,7 +358,7 @@ func _enter(cid: String, wid: String) -> bool:
 	if cdoc == null or wdoc == null:
 		_say("读档失败：存档库里没有这个%s" % ("角色" if cdoc == null else "世界"))
 		return false
-	var r := WorldSave.deserialize(wdoc, registry, session.make_generator)
+	var r := WorldSave.deserialize(wdoc, registry, session.make_generator, session.catalog)
 	if not r.ok:
 		_say("读档失败：" + r.error)
 		return false
@@ -368,13 +376,14 @@ func _enter(cid: String, wid: String) -> bool:
 			_say("读档失败：" + err)
 			return false
 	cultivation.apply_dict(probe_cult.to_dict())
+	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
 	player.stop_activity()
 	character_id = cid
 	character_name = cr.name
 	world_id = wid
 	world_name = r.name
-	session.install_grid(r.grid)
+	session.install_grid(r.grid, r.containers)
 	session.world_time = r.world_time
 	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
 	_bind_grid()
@@ -434,6 +443,7 @@ func _load_character_only(cid: String) -> bool:
 		_say("读取角色失败：" + cr.error)
 		return false
 	cultivation.apply_dict(probe_cult.to_dict())
+	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
 	character_id = cid
 	character_name = cr.name
@@ -713,6 +723,7 @@ func _action_of(a: String) -> String:
 func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.rank_text = _rank_text()
 	_cult_hud.conversion = cultivation.conversion
+	_cult_hud.conversion_text = Cultivation.format_bp(cultivation.conversion_bp)
 	_cult_hud.stage_cap = cultivation.stage_cap()
 	_cult_hud.lingji = cultivation.lingji
 	_cult_hud.capacity = cultivation.capacity()
@@ -736,7 +747,7 @@ func _rank_text() -> String:
 
 func _on_sub_rank_changed(_old: int, _new: int) -> void:
 	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), _new])
-	_say("突破：%s！转化率 %d%%" % [_rank_text(), roundi(cultivation.conversion * 100.0)], IMPORTANT_MESSAGE_HOLD)
+	_say("突破：%s！转化率 %d%%" % [_rank_text(), floori(cultivation.conversion_bp / 100.0)], IMPORTANT_MESSAGE_HOLD)
 	feel.shake(BREAKTHROUGH_SHAKE)
 	feel.hitstop(BREAKTHROUGH_HITSTOP)
 	feel.punch_zoom(BREAKTHROUGH_ZOOM, BREAKTHROUGH_ZOOM_HOLD)
@@ -800,6 +811,8 @@ func _on_creatures_hit(hits: Array) -> void:
 					_fx.dissolve(Vector2i(x, y), dust, c.body.center() * TileSetFactory.TILE_PX, false)
 			for item: String in h.drops:
 				_say("%s化尘，收取%s ×%d" % [data.text(c.id), data.text(item), h.drops[item]])
+			for item: String in h.stashed:
+				_say("随身包满了：%s ×%d 记入待领取，腾出空位后自动收回" % [data.text(item), h.stashed[item]])
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:

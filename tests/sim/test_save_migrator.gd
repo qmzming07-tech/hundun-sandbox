@@ -135,5 +135,5 @@ func test_character_v3_with_guard_migrates_to_v4() -> void:
 	assert_eq(CharacterSave.apply(v3, cult2, BehaviorLog.new()).error, "")
 	assert_eq(cult2.guard, cult2.max_guard(), "v3 存档没有护体：按满护体")
 	var doc := CharacterSave.serialize("c_1", "甲", cult, BehaviorLog.new())
-	assert_eq(doc["version"], 4)
+	assert_eq(doc["version"], CharacterSave.FORMAT_VERSION)
 	assert_true((doc["cultivation"] as Dictionary).has("rebuild_left"))
