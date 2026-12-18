@@ -7,7 +7,7 @@ extends Node2D
 ## 化尘、碎石、尘雾按“材质色阶”换色：取方块图集里的颜色按亮度排序，替换特效原本的灰褐色阶（asset-plan P5 的运行时版本）。
 ## 坐标一律为像素（可视坐标，不取模）。
 
-const MAX_FX := 1200
+const MAX_FX := 1600
 const GRAVITY_PX := 900.0
 const TILE := 16.0
 ## 程序画法用的调色板颜色：灰白尘、封纹紫、灵光
@@ -15,6 +15,8 @@ const DUST_COLOR := Color("#a8978a")
 const NULL_COLOR := Color("#c49be0")
 const WAVE_COLOR := Color("#e8ddcc")
 const CHARGE_COLOR := Color("#8ce0c8")
+## 地火：超出距离等“出手失败”的提示
+const DENY_COLOR := Color("#b83a1e")
 
 class Fx extends RefCounted:
 	var art_id := ""
@@ -106,9 +108,16 @@ func shockwave(center: Vector2, large: bool) -> void:
 	_push(a)
 
 
-## 被碾碎（托举放下时撞上已有方块）。
+## 出手失败（超出距离）：光标处闪一个红圈。
+func deny(cell: Vector2i) -> void:
+	_push(_ring((Vector2(cell) + Vector2.ONE * 0.5) * TILE, DENY_COLOR, 18.0, 0.3))
+
+
+## 被碾碎（托举放下时撞上已有方块）：与化尘相同的崩解动画，再加尘与碎石，让玩家看见碾掉了哪些格。
 func crushed(cell: Vector2i, tile: int) -> void:
 	var c := (Vector2(cell) + Vector2.ONE * 0.5) * TILE
+	var f := _anim("fx.dust_dissolve", Vector2(cell) * TILE, tile)
+	_push(f if f != null else _block(c, _ramp_color(tile, 0.6), 0.28))
 	_dust(c, Vector2(_rng.randf_range(-20, 20), -20), tile)
 	_debris(c, Vector2(_rng.randf_range(-120, 120), _rng.randf_range(-200, -60)), tile)
 

@@ -20,14 +20,15 @@ const IDS := {Tier.RESTRAINED: "restrained", Tier.FULL: "full"}
 ## edge_jitter：范围边缘的起伏比例，让削出的坑不是完美的圆。
 ## supra_cost：对超凡材质每格消耗的灵机；凡俗材质永远为 0。
 ## windup / cooldown：出手前蓄力、出手后冷却。
+## reach：光标离主角多远以内可以出手（格）。全力档的范围半径大，出手距离也相应放宽。
 const PARAMS := {
 	"restrained": {
 		"dissolve_radius": 0.0, "lift_radius": 3.6, "wave_speed": 0.0, "edge_jitter": 0.0,
-		"supra_cost": 1, "windup": 0.0, "cooldown": 0.0,
+		"supra_cost": 1, "windup": 0.0, "cooldown": 0.0, "reach": 14.0,
 	},
 	"full": {
 		"dissolve_radius": 11.5, "lift_radius": 8.6, "wave_speed": 42.0, "edge_jitter": 0.14,
-		"supra_cost": 3, "windup": 0.22, "cooldown": 0.65,
+		"supra_cost": 3, "windup": 0.22, "cooldown": 0.65, "reach": 20.0,
 	},
 }
 
@@ -40,6 +41,7 @@ var edge_jitter: float
 var supra_cost: int
 var windup: float
 var cooldown: float
+var reach: float
 
 
 static func of(p_tier: Tier) -> PowerTier:
@@ -54,6 +56,7 @@ static func of(p_tier: Tier) -> PowerTier:
 	t.supra_cost = int(p["supra_cost"])
 	t.windup = float(p["windup"])
 	t.cooldown = float(p["cooldown"])
+	t.reach = float(p["reach"])
 	return t
 
 

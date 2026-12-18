@@ -112,3 +112,45 @@ func test_new_world_clears_pending_power() -> void:
 	assert_false(power.lift.holding())
 	assert_false(main._lift_view.visible)
 	_cleanup()
+
+
+func test_out_of_reach_full_strike_is_denied_with_feedback() -> void:
+	var power: PowerController = main.power
+	power.set_tier(PowerTier.Tier.FULL)
+	var msgs: Array = []
+	power.message.connect(func(t: String) -> void: msgs.append(t))
+	var n: int = main._fx.count()
+	power.deny_out_of_reach(_underground(40, 4))
+	assert_eq(power.strikes, 0)
+	assert_true(main._fx.count() > n, "超出距离时有红圈提示")
+	assert_eq(msgs.size(), 1)
+	assert_true(str(msgs[0]).contains("超出出手距离"))
+	assert_true(PowerTier.of(PowerTier.Tier.FULL).reach > PowerTier.of(PowerTier.Tier.FULL).dissolve_radius + 6.0,
+		"全力档出手距离要明显大于范围半径")
+	_cleanup()
+
+
+func test_drop_crush_counts_and_shows_fx() -> void:
+	var power: PowerController = main.power
+	var grid: WorldGrid = main.grid
+	var c := _underground(6, 6)
+	power.toggle_lift(c, main._body_rect())
+	var n := power.lift.piece.count
+	# 不移动直接按偏移放进地里：先把托举位置挪到下方 3 格（压进岩层）
+	power._lift_px += Vector2(0, 3 * TileSetFactory.TILE_PX)
+	var before: int = main._fx.count()
+	var r := power.drop_lift(main._body_rect())
+	assert_true(int(r["crushed"]) > 0)
+	assert_eq(power.lift.crushed, int(r["crushed"]), "碾碎的格数单独计数")
+	assert_true(main._fx.count() >= before + int(r["crushed"]), "每个碾碎的格子都有崩解特效")
+	assert_eq(int(r["placed"]) + int(r["crushed"]), n)
+	_cleanup()
+
+
+func test_sky_bodies_do_not_slide_when_zooming() -> void:
+	var bd: Backdrop = main._backdrop
+	bd.set_view(Vector2(30000, 4000), 1.0, Vector2(1280, 720))
+	var a := bd.body_shift(1.0)
+	bd.set_view(Vector2(30000, 4000), 0.7, Vector2(1280, 720))
+	assert_eq(bd.body_shift(1.0), a, "全力一击拉远镜头时日月不横移")
+	_cleanup()

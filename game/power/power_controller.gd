@@ -6,12 +6,14 @@ extends RefCounted
 
 ## 打击感参数（暂定，按试玩反馈调）
 const FULL_HITSTOP := 0.075
-const FULL_SHAKE := 0.8
+const FULL_SHAKE := 0.65
 const FULL_PUNCH_ZOOM := 0.7
 const FULL_PUNCH_HOLD := 0.35
 const EMPTY_SHAKE := 0.25
-const CELL_SHAKE := 0.05
-const RESIST_SHAKE := 0.12
+const CELL_SHAKE := 0.02
+## 连续逐格化尘时震动的上限（trauma），避免越挖越晃
+const CELL_SHAKE_CAP := 0.22
+const RESIST_SHAKE := 0.1
 const LIFT_SHAKE := 0.3
 const LIFT_HITSTOP := 0.04
 const DROP_SHAKE := 0.4
@@ -50,6 +52,7 @@ var _strike_seed := 1
 var _lift_px := Vector2.ZERO
 var _lift_offset := Vector2i.ZERO
 var _last_resist_msg_ms := -10000
+var _last_deny_msg_ms := -10000
 
 
 func _init(p_scheduler: FrameBudgetScheduler, p_rank: RankValue, p_feel: CameraFeel) -> void:
@@ -91,6 +94,16 @@ func set_tier(t: PowerTier.Tier) -> void:
 
 func toggle_tier() -> void:
 	set_tier(PowerTier.next(tier.tier))
+
+
+## 出手失败（超出距离）：红圈 + 提示。
+func deny_out_of_reach(cell: Vector2i) -> void:
+	if fx != null:
+		fx.deny(cell)
+	var now := Time.get_ticks_msec()
+	if now - _last_deny_msg_ms > 600:
+		_last_deny_msg_ms = now
+		message.emit("超出出手距离（%s档 %d 格以内）" % ["全力" if tier.is_area() else "收敛", int(tier.reach)])
 
 
 ## 收敛：化尘一格（拖动时每格调用一次）。
@@ -233,13 +246,13 @@ func _on_dissolved(x: int, y: int, tile: int, t: int) -> void:
 		var from := _strike_center_px if heavy else Vector2(x, y - 1) * TileSetFactory.TILE_PX
 		fx.dissolve(Vector2i(x, y), tile, from, heavy)
 	if not heavy:
-		feel.shake(CELL_SHAKE)
+		feel.nudge(CELL_SHAKE, CELL_SHAKE_CAP)
 
 
 func _on_resisted(x: int, y: int, tile: int, _t: int = 0) -> void:
 	if fx != null:
 		fx.resisted(Vector2i(x, y), tile)
-	feel.shake(RESIST_SHAKE * (0.3 if feel.trauma > 0.5 else 1.0))
+	feel.nudge(RESIST_SHAKE, 0.35)
 	var now := Time.get_ticks_msec()
 	if now - _last_resist_msg_ms > 800:
 		_last_resist_msg_ms = now
