@@ -1,4 +1,6 @@
 extends TestCase
+
+const STORE_ROOT := "user://test_store_game"
 ## 主场景里的出手链路：全力一击（化尘队列 + 顿帧 + 拉远）、收敛逐格、力场托举放下、存档前收尾。不跑帧，直接调用。
 
 const MainScene := preload("res://game/main.tscn")
@@ -11,7 +13,8 @@ func before_each() -> void:
 	slot = SaveSlot.new("test_power", "user://test_saves")
 	slot.remove()
 	main = MainScene.instantiate()
-	main.slot = slot
+	main.store = SaveStore.new(STORE_ROOT)
+	main.store.remove_all()
 	(Engine.get_main_loop() as SceneTree).root.add_child(main)
 
 
@@ -19,6 +22,7 @@ func _cleanup() -> void:
 	main.queue_free()
 	(Engine.get_main_loop() as SceneTree).root.remove_child(main)
 	slot.remove()
+	main.store.remove_all()
 
 
 ## 主角脚下若干格的地下位置

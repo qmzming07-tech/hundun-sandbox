@@ -337,13 +337,18 @@ func knockout() -> float:
 # ---- 存档 ----
 
 func to_dict() -> Dictionary:
-	return {"conversion": conversion, "lingji": lingji, "vitality": vitality, "items": items.duplicate()}
+	return {"realm": str(realm.get("id", "")), "conversion": conversion, "lingji": lingji, "vitality": vitality,
+		"items": items.duplicate()}
 
 
 ## 从存档恢复。返回错误信息，空字符串表示成功。
 func apply_dict(d: Variant) -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return "修行状态格式错误"
+	# 大境界随存档持久化：读到本版本不支持的境界时拒绝，不把它截回蜕凡（审查 0004 F13）
+	var saved_realm := str(d.get("realm", ""))
+	if saved_realm != "" and saved_realm != str(realm.get("id", "")):
+		return "角色境界 %s 本版本尚不支持" % saved_realm
 	var c := float(d.get("conversion", params.get("start_conversion", 0.5)))
 	var l := float(d.get("lingji", 0.0))
 	var v := float(d.get("vitality", max_vitality()))

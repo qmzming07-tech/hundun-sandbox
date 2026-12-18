@@ -53,7 +53,15 @@ var streamer: ChunkStreamer:
 	get: return session.streamer
 var creatures: CreatureField:
 	get: return session.creatures
+## 旧版 slot0 存档：只用来导入存档库（LegacyImport）
 var slot := SaveSlot.new()
+## 存档库（角色 / 世界 / 关联档，ADR 0011）；测试在 add_child 之前换成临时目录
+var store: SaveStore
+var character_id := ""
+var character_name := CharacterSave.DEFAULT_NAME
+var world_id := ""
+var world_name := WorldSave.DEFAULT_NAME
+var _start_screen: StartScreen
 var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
 var settings := GameSettings.new()
@@ -210,11 +218,15 @@ func _ready() -> void:
 	add_child(_cult_hud)
 	_cult_hud.visible = not _cli.has("hide_hud")
 
-	var seed := int(_cli.get("seed", DEFAULT_SEED))
-	if not _cli.has("autopilot") and not _cli.has("seed") and slot.exists():
-		if _load_game():
-			return
-	_new_world(seed)
+	if store == null:
+		store = SaveStore.new()
+	character_id = SaveStore.new_id("c")
+	# 正常启动（有窗口、没有调试参数）显示开始页面；无窗口测试、截图与自动绕星直接进新世界，不读档
+	var debug_start := DisplayServer.get_name() == "headless" or not _cli.is_empty()
+	if not debug_start:
+		_show_start_screen()
+		return
+	_new_world(int(_cli.get("seed", DEFAULT_SEED)))
 	if _cli.has("autopilot"):
 		_start_autopilot()
 		_say("自动绕星一圈开始")
@@ -272,6 +284,8 @@ func _new_world(seed: int) -> void:
 	# 出生点放在接缝左侧不远处，向右走几步就能验证接缝
 	var shape := WorldShape.new()
 	session.new_world(seed, float(_cli.get("x", shape.width_cells - 40)), shape)
+	world_id = SaveStore.new_id("w")
+	world_name = "%s（种子 %d）" % [WorldSave.DEFAULT_NAME, seed]
 	_bind_grid()
 	session.put_at_spawn(player)
 	if _cli.has("y"):
@@ -308,36 +322,121 @@ func _after_teleport() -> void:
 	scheduler.run_until_idle()
 
 
+## 一次原子提交：角色档、世界档、关联档一起发布（ADR 0011）。
 func _save_game() -> void:
 	power.before_save()
-	var err := slot.write(WorldSave.serialize(grid, data.data_version), CharacterSave.serialize(body, cultivation))
+	var meta := {"id": world_id, "name": world_name, "spawn_x": session.spawn_x, "world_time": session.world_time}
+	var err := store.commit({
+		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior),
+			"name": character_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta), "name": world_name}},
+		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
+		"last": {"character": character_id, "world": world_id},
+	})
 	_say("已存档（%d 个改动过的 chunk）" % grid.modified_chunks().size() if err == "" else "存档失败：" + err)
 
 
+## 读当前角色与当前世界的最近一次存档。
 func _load_game() -> bool:
-	var docs := slot.read()
-	if docs["error"] != "":
-		_say(docs["error"])
+	store.reload()
+	return _enter(character_id, world_id)
+
+
+## 让角色 cid 进入世界 wid（都必须已在存档库里）。角色第一次进这个世界时站在世界的出生点。
+## 先全部读进临时对象，校验通过才替换当前状态。
+func _enter(cid: String, wid: String) -> bool:
+	var cdoc: Variant = store.read("characters", cid)
+	var wdoc: Variant = store.read("worlds", wid)
+	if cdoc == null or wdoc == null:
+		_say("读档失败：存档库里没有这个%s" % ("角色" if cdoc == null else "世界"))
 		return false
-	var r := WorldSave.deserialize(docs["world"], registry, session.make_generator)
+	var r := WorldSave.deserialize(wdoc, registry, session.make_generator)
 	if not r.ok:
 		_say("读档失败：" + r.error)
 		return false
-	var probe := Body.new()
 	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
-	var err := CharacterSave.apply(docs["character"], probe, r.grid.shape, probe_cult)
-	if err != "":
-		_say("读档失败：" + err)
+	var probe_log := BehaviorLog.new()
+	var cr := CharacterSave.apply(cdoc, probe_cult, probe_log)
+	if cr.error != "":
+		_say("读档失败：" + cr.error)
+		return false
+	var probe := Body.new()
+	var ldoc: Variant = store.read_link(cid, wid)
+	if ldoc != null:
+		var err := LinkSave.apply(ldoc, probe, r.grid.shape)
+		if err != "":
+			_say("读档失败：" + err)
+			return false
+	cultivation.apply_dict(probe_cult.to_dict())
+	player.behavior.apply_dict(probe_log.to_dict())
+	player.stop_activity()
+	character_id = cid
+	character_name = cr.name
+	world_id = wid
+	world_name = r.name
+	session.install_grid(r.grid)
+	session.world_time = r.world_time
+	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
+	_bind_grid()
+	if ldoc != null:
+		body.position = probe.position
+		body.velocity = probe.velocity
+		body.flying = probe.flying
+	else:
+		session.put_at_spawn(player)
+	_after_teleport()
+	_say("已进入：%s · %s（种子 %d）%s" % [character_name, world_name, grid.world_seed,
+		"" if r.warnings.is_empty() else "\n" + "\n".join(r.warnings)])
+	return true
+
+
+func _show_start_screen() -> void:
+	if LegacyImport.pending(store, slot):
+		var res := LegacyImport.run(store, slot, registry, session.make_generator, Cultivation.from_data(data, CULTIVATION_ID))
+		if str(res["error"]) != "":
+			store.warnings.append("旧存档导入失败（旧文件未改动）：" + str(res["error"]))
+	_start_screen = StartScreen.new()
+	_start_screen.setup(store.list("characters"), store.list("worlds"), store.manifest.get("last", {}), store.warnings)
+	_start_screen.chosen.connect(_on_start_chosen)
+	add_child(_start_screen)
+
+
+func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int) -> void:
+	if cid == "":
+		# 新角色：开局状态与行为历史只在这里发一次（换世界不重发）
+		character_id = SaveStore.new_id("c")
+		character_name = new_name
+		cultivation.reset()
+		player.behavior.apply_dict({})
+	if wid == "":
+		if cid != "" and not _load_character_only(cid):
+			return
+		_new_world(new_seed)
+	elif cid == "":
+		# 新角色进已有世界：先把新角色存进库，再按普通进入处理
+		var err := store.commit({"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name,
+			cultivation, player.behavior), "name": character_name}}})
+		if err != "" or not _enter(character_id, wid):
+			_say("进入失败：" + err)
+			return
+	elif not _enter(cid, wid):
+		return
+	_start_screen.queue_free()
+	_start_screen = null
+
+
+## 只读角色（去新世界时）。
+func _load_character_only(cid: String) -> bool:
+	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
+	var probe_log := BehaviorLog.new()
+	var cr := CharacterSave.apply(store.read("characters", cid), probe_cult, probe_log)
+	if cr.error != "":
+		_say("读取角色失败：" + cr.error)
 		return false
 	cultivation.apply_dict(probe_cult.to_dict())
-	player.stop_activity()
-	session.install_grid(r.grid)
-	_bind_grid()
-	body.position = probe.position
-	body.velocity = probe.velocity
-	body.flying = probe.flying
-	_after_teleport()
-	_say("已读档：种子 %d%s" % [grid.world_seed, "" if r.warnings.is_empty() else "\n" + "\n".join(r.warnings)])
+	player.behavior.apply_dict(probe_log.to_dict())
+	character_id = cid
+	character_name = cr.name
 	return true
 
 
@@ -633,6 +732,7 @@ func _rank_text() -> String:
 
 
 func _on_sub_rank_changed(_old: int, _new: int) -> void:
+	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), _new])
 	_say("突破：%s！转化率 %d%%" % [_rank_text(), roundi(cultivation.conversion * 100.0)], IMPORTANT_MESSAGE_HOLD)
 	feel.shake(BREAKTHROUGH_SHAKE)
 	feel.hitstop(BREAKTHROUGH_HITSTOP)
@@ -689,6 +789,7 @@ func _on_creatures_hit(hits: Array) -> void:
 		if h.result.guarded():
 			_fx.resisted(cell, 0)
 		elif h.killed:
+			player.behavior.record("kill.%s" % c.id)
 			var dust := registry.index_of(str(CreatureView.DUST_TILE.get(c.id, "tile.weathered_sand")))
 			for y in range(floori(c.body.position.y), ceili(c.body.position.y + c.body.size.y)):
 				for x in range(floori(c.body.position.x), ceili(c.body.position.x + c.body.size.x)):

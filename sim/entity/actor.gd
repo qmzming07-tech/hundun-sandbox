@@ -28,6 +28,8 @@ var motor := PlayerMotor.new()
 ## 位格只有一份：cultivation 推进小境界时就地修改，所有判定立即按新位格算
 var rank: RankValue
 var cultivation: Cultivation
+## 行为历史（一点真的原料），跟着角色走
+var behavior := BehaviorLog.new()
 ## 当前修行动作："" / "absorb" / "refine" / "convert"
 var activity := ""
 ## 炼化时消耗的物品条目（WorldData 里的 items 表条目）
@@ -91,16 +93,23 @@ func update_activity(dt: float, intent: Intent, allowed: bool, count_veins: Call
 				_vein_scan_left = VEIN_SCAN_INTERVAL
 				var limit := int(cultivation.params.get("absorb", {}).get("max_veins", 40))
 				veins_near = int(count_veins.call(Vector2i(body.center().floor()), cultivation.absorb_radius(), limit))
+				behavior.record("absorb.%s" % ("vein" if veins_near > 0 else "barren"))
 			cultivation.absorb(dt, veins_near)
 		"refine":
 			var got := cultivation.refine_step(dt, refine_item)
 			if got > 0.0:
+				behavior.record("refine.%s" % str(refine_item.get("id", "")))
 				ev.append({"code": "refined", "amount": got})
 			elif cultivation.refine_left < 0.0:
 				_auto_stopped = activity
 				activity = ""
 		"convert":
-			if cultivation.convert_step(dt) <= 0.0 or cultivation.at_cap():
+			var before := floori(cultivation.conversion * 100.0)
+			var spent := cultivation.convert_step(dt)
+			var gained := floori(cultivation.conversion * 100.0) - before
+			if gained > 0:
+				behavior.record("convert.percent", gained)
+			if spent <= 0.0 or cultivation.at_cap():
 				_auto_stopped = activity
 				activity = ""
 	return ev

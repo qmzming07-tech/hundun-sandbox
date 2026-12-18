@@ -4,9 +4,12 @@ extends RefCounted
 ##
 ## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
 ##
-## 文档结构（version 1）：
+## 文档结构（version 2）：
 ## {
-##   "kind": "world", "version": 1,
+##   "kind": "world", "version": 2,
+##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
+##   "spawn_x": float | null,        # 世界的全局出生点 x（v2；null 表示按默认位置）
+##   "world_time": float,            # 世界时间（秒，v2）
 ##   "seed": int, "generator": {"id": str, "version": int},
 ##   "shape": {"width_chunks": int, "height_chunks": int, "chunk_size": 32},
 ##   "data_version": str,            # 保存时的 world-data 版本，仅供排查
@@ -18,7 +21,8 @@ extends RefCounted
 ## 改动超过 SPARSE_LIMIT 格时整块存储。
 
 const KIND := "world"
-const FORMAT_VERSION := 1
+const FORMAT_VERSION := 2
+const DEFAULT_NAME := "荒星"
 const SPARSE_LIMIT := 384
 
 
@@ -27,15 +31,32 @@ class LoadResult extends RefCounted:
 	var grid: WorldGrid
 	var error: String = ""
 	var warnings: PackedStringArray = []
+	var id := ""
+	var name := DEFAULT_NAME
+	## null 表示按默认位置
+	var spawn_x: Variant = null
+	var world_time := 0.0
 
 
 ## 当前版本的迁移器。以后改格式时在这里 register。
 static func migrator() -> SaveMigrator:
 	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
+	m.register(1, _v1_to_v2)
 	return m
 
 
-static func serialize(grid: WorldGrid, data_version: String = "") -> Dictionary:
+## v1（阶段 1–3a 的 slot0）没有 ID、出生点与世界时间：ID 由旧档导入时补上。
+static func _v1_to_v2(doc: Dictionary) -> Dictionary:
+	doc["version"] = 2
+	doc["id"] = ""
+	doc["name"] = DEFAULT_NAME
+	doc["spawn_x"] = null
+	doc["world_time"] = 0.0
+	return doc
+
+
+## meta：{"id", "name", "spawn_x", "world_time"}（都可省略）。
+static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictionary = {}) -> Dictionary:
 	var chunks: Array = []
 	var modified := grid.modified_chunks()
 	modified.sort_custom(func(a: Chunk, b: Chunk) -> bool:
@@ -62,6 +83,10 @@ static func serialize(grid: WorldGrid, data_version: String = "") -> Dictionary:
 	return {
 		"kind": KIND,
 		"version": FORMAT_VERSION,
+		"id": str(meta.get("id", "")),
+		"name": str(meta.get("name", DEFAULT_NAME)),
+		"spawn_x": meta.get("spawn_x"),
+		"world_time": float(meta.get("world_time", 0.0)),
 		"seed": grid.world_seed,
 		"generator": {"id": grid.generator.generator_id(), "version": grid.generator.generator_version()},
 		"shape": {"width_chunks": grid.shape.width_chunks, "height_chunks": grid.shape.height_chunks,
@@ -81,6 +106,12 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		r.error = mig.error
 		return r
 	var d := mig.doc
+	r.id = str(d.get("id", ""))
+	r.name = str(d.get("name", DEFAULT_NAME))
+	var sx: Variant = d.get("spawn_x")
+	if typeof(sx) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(sx)):
+		r.spawn_x = float(sx)
+	r.world_time = maxf(0.0, float(d.get("world_time", 0.0)))
 	var shape_d: Dictionary = d.get("shape", {})
 	if int(shape_d.get("chunk_size", 0)) != WorldShape.CHUNK_SIZE:
 		r.error = "chunk 尺寸不符：%s" % str(shape_d.get("chunk_size"))
