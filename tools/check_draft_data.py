@@ -94,6 +94,71 @@ def check(root: Path) -> list[str]:
         for d in e.get("drops", []):
             if d.get("item") not in known:
                 errors.append(f"{eid}：掉落物 {d.get('item')} 不存在")
+    errors += check_items(manifest, draft, ids)
+    return errors
+
+
+ITEM_CATEGORIES = {"lingshi", "material", "block", "equipment", "container", "placeable", "consumable"}
+
+
+def _slots_error(spec) -> str:
+    if not isinstance(spec, dict) or not isinstance(spec.get("slots"), int) or spec["slots"] < 1:
+        return "储物空间 slots 必须是正整数"
+    if not isinstance(spec.get("holds_containers", False), bool):
+        return "holds_containers 必须是布尔值"
+    return ""
+
+
+def check_items(manifest: dict, draft: Path, ids: dict) -> list[str]:
+    """物品与随身布局（A2，ADR 0012）：字段齐全、堆叠合法、装备位种类存在、容器里不许再装容器。"""
+    errors: list[str] = []
+    tables = manifest.get("tables", {})
+    slot_kinds: set[str] = set()
+    if "inventory_layouts" in tables:
+        for e in load(draft / tables["inventory_layouts"]).get("entries", []):
+            eid = e.get("id", "")
+            err = _slots_error(e.get("carry"))
+            if err:
+                errors.append(f"{eid}：carry {err}")
+            seen: set[str] = set()
+            for s in e.get("equip", []):
+                kind = s.get("slot")
+                if not isinstance(kind, str) or not kind or kind in seen:
+                    errors.append(f"{eid}：装备位种类缺失或重复：{kind}")
+                seen.add(kind)
+                if not isinstance(s.get("count"), int) or s["count"] < 1:
+                    errors.append(f"{eid}：装备位 {kind} 的 count 必须是正整数")
+            slot_kinds |= seen
+    if "items" not in tables:
+        return errors
+    for e in load(draft / tables["items"]).get("entries", []):
+        eid = e.get("id", "")
+        if e.get("category") not in ITEM_CATEGORIES:
+            errors.append(f"{eid}：category {e.get('category')} 不在 {sorted(ITEM_CATEGORIES)} 中")
+        stack = e.get("stack")
+        if not isinstance(stack, int) or stack < 1:
+            errors.append(f"{eid}：stack 必须是正整数")
+        special = [k for k in ("equip", "container", "places") if k in e]
+        if special and stack != 1:
+            errors.append(f"{eid}：带 {'/'.join(special)} 的物品 stack 必须为 1")
+        if "equip" in e and e["equip"].get("slot") not in slot_kinds:
+            errors.append(f"{eid}：装备位 {e['equip'].get('slot')} 不在任何随身布局中")
+        if "container" in e:
+            err = _slots_error(e["container"])
+            if err:
+                errors.append(f"{eid}：container {err}")
+            elif e["container"].get("holds_containers", False):
+                errors.append(f"{eid}：物品自带的空间不能再装容器（禁止递归储物）")
+        if "places" in e:
+            pl = e["places"]
+            if pl.get("kind") != "world_container":
+                errors.append(f"{eid}：places.kind 目前只支持 world_container")
+            else:
+                err = _slots_error(pl.get("container"))
+                if err:
+                    errors.append(f"{eid}：places.container {err}")
+        if "retired" in e and not isinstance(e["retired"], bool):
+            errors.append(f"{eid}：retired 必须是布尔值")
     return errors
 
 

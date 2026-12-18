@@ -20,6 +20,8 @@ const GOLD := Color("#ffe6a0")
 
 var rank_text := ""
 var conversion := 0.5
+## 转化率显示文本（截断，Cultivation.format_bp）；空时按 conversion 显示
+var conversion_text := ""
 var stage_cap := 0.9
 var lingji := 0.0
 var capacity := 1.0
@@ -94,8 +96,8 @@ func refresh(delta: float) -> void:
 		_banner.modulate.a = clampf(banner_left / BANNER_FADE, 0.0, 1.0) * clampf(age / 0.15, 0.0, 1.0)
 		_banner.position = Vector2(0, vp.y * 0.32)
 	var act: String = {"absorb": "纳灵中", "refine": "炼化中", "convert": "修炼中"}.get(activity, "")
-	var text := "%s   转化率 %.1f%%%s\n灵机 %d / %d\n护体 %s\n体魄 %d / %d\n下品灵石 %d   %s" % [
-		rank_text, conversion * 100.0, "（阶段上限）" if conversion >= stage_cap - 1e-6 else "",
+	var text := "%s   转化率 %s%s\n灵机 %d / %d\n护体 %s\n体魄 %d / %d\n下品灵石 %d   %s" % [
+		rank_text, conversion_text if conversion_text != "" else Cultivation.format_bp(Cultivation.bp_from_fraction(conversion)), "（阶段上限）" if conversion >= stage_cap - 1e-6 else "",
 		floori(lingji), roundi(capacity),
 		"重构中" if guard_rebuilding else "%d / %d" % [ceili(guard), roundi(max_guard)], ceili(vitality), roundi(max_vitality), stones, act]
 	if text != _last_text:

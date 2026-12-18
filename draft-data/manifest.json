@@ -4,7 +4,8 @@
   "tables": {
     "creatures": "creatures.json",
     "items": "items.json",
-    "cultivation": "cultivation.json"
+    "cultivation": "cultivation.json",
+    "inventory_layouts": "inventory.json"
   },
   "locales": {
     "zh_CN": "locale/zh_CN.json"

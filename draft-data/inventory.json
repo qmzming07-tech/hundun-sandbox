@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "table": "inventory_layouts",
+  "note": "角色随身储物布局（规格书第 3 章试用：40 随身格、4 衣装、3 法器、1 储物位）。新境界或新系统要加格子、加装备位时只改这里；存档按布局 id 读，格数变少时多出的物品不丢（见 Inventory.apply_dict）。",
+  "entries": [
+    {
+      "id": "inventory.player",
+      "name_key": "inventory.player",
+      "canon": "game_only",
+      "carry": {"slots": 40, "holds_containers": true},
+      "equip": [
+        {"slot": "apparel", "count": 4, "name_key": "equip.apparel"},
+        {"slot": "artifact", "count": 3, "name_key": "equip.artifact"},
+        {"slot": "storage", "count": 1, "name_key": "equip.storage", "holds_containers": true}
+      ]
+    }
+  ]
+}

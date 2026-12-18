@@ -19,6 +19,9 @@ var scheduler: FrameBudgetScheduler
 var grid: WorldGrid
 var streamer: ChunkStreamer
 var creatures: CreatureField
+## 物品定义（items 表）与留在这个世界的容器（岩匣等，随世界档保存，ADR 0012）
+var catalog: ItemCatalog
+var containers: WorldContainers
 var actors: Array[Actor] = []
 ## 世界时间（秒）：本次运行中模拟推进的总时长。1c 起进世界档，3c 的昼夜与闭关以它为准
 var world_time := 0.0
@@ -37,6 +40,7 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 	data = p_data
 	registry = p_registry
 	scheduler = p_scheduler
+	catalog = ItemCatalog.from_data(data)
 	for item: Dictionary in data.table("items"):
 		var t := registry.index_of(str(item.get("from_tile", "")))
 		if t > 0:
@@ -60,8 +64,9 @@ func find_actor(actor_id: String) -> Actor:
 	return null
 
 
-## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。
-func install_grid(g: WorldGrid) -> void:
+## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。世界容器换成 p_containers（读档时），
+## 没给时为空表（新世界）。
+func install_grid(g: WorldGrid, p_containers: WorldContainers = null) -> void:
 	scheduler.clear()
 	grid = g
 	if streamer == null:
@@ -73,6 +78,7 @@ func install_grid(g: WorldGrid) -> void:
 	creatures.vein_tiles = vein_tiles
 	creatures.enabled = creatures_enabled
 	creatures.player_invulnerable = invulnerable
+	containers = p_containers if p_containers != null else WorldContainers.new(catalog, grid.shape)
 	world_time = 0.0
 
 

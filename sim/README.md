@@ -17,6 +17,7 @@
 | 敌人 | `entity/creature.gd`、`entity/creature_field.gd` | 敌人的身体与简单行为；主角周围的生成、移除与攻击结算（先过 CombatRule，ADR 0008） |
 | 修士 | `entity/actor.gd` | 一位可操控的修士：身体、运动、位格、修行状态与修行动作；输入意图进、事件码出（ADR 0010） |
 | 世界会话 | `session/world_session.gd` | 模拟统一推进、重伤、地形放置入口、世界时钟；可容纳多个 Actor（ADR 0010） |
-| 存档 | `save/world_save.gd`、`save/character_save.gd`、`save/save_migrator.gd`、`save/save_slot.gd` | 世界种子 + chunk 差分；角色档分离（角色档 v2 含修行状态）；版本号与迁移；原子写入 |
+| 世界容器 | `world/world_containers.gd` | 留在世界的岩匣等：按格登记、稳定 ID、随世界档保存（ADR 0012） |
+| 存档 | `save/world_save.gd`、`save/character_save.gd`、`save/link_save.gd`、`save/save_store.gd`、`save/save_migrator.gd` | 世界档 v3（chunk 差分 + 世界容器）、角色档 v5（修为基点 + 随身储物）、关联档；版本号与迁移；存档库原子提交（ADR 0011、0012） |
 
 测试在 `tests/sim/`，接缝、存读档往返、绕星一圈都有用例。

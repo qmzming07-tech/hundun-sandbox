@@ -6,6 +6,17 @@
     "creature.spirit_beast": "灵化兽",
     "item.lingshi.low": "下品灵石",
     "stat.lingji": "灵机",
-    "stat.vitality": "体魄"
+    "stat.vitality": "体魄",
+    "item.lingshi.mid": "中品灵石",
+    "item.lingshi.high": "上品灵石",
+    "item.weathered_sand": "风化砂岩",
+    "item.rock_brick": "岩砖",
+    "item.xingyun_robe": "行云袍",
+    "item.storage_bag": "储物袋",
+    "item.rock_chest": "岩匣",
+    "inventory.player": "随身储物",
+    "equip.apparel": "衣装",
+    "equip.artifact": "法器",
+    "equip.storage": "储物位"
   }
 }

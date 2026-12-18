@@ -4,9 +4,9 @@ extends RefCounted
 ##
 ## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
 ##
-## 文档结构（version 2）：
+## 文档结构（version 3）：
 ## {
-##   "kind": "world", "version": 2,
+##   "kind": "world", "version": 3,
 ##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
 ##   "spawn_x": float | null,        # 世界的全局出生点 x（v2；null 表示按默认位置）
 ##   "world_time": float,            # 世界时间（秒，v2）
@@ -15,13 +15,15 @@ extends RefCounted
 ##   "data_version": str,            # 保存时的 world-data 版本，仅供排查
 ##   "palette": [str, ...],          # 保存时的方块序号 -> id，序号 0 为空气 ""
 ##   "chunks": [ {"x": int, "y": int, "enc": "sparse", "idx": b64(int32[]), "val": b64(int32[])}
-##             | {"x": int, "y": int, "enc": "full", "cells": b64(int32[1024])} ]
+##             | {"x": int, "y": int, "enc": "full", "cells": b64(int32[1024])} ],
+##   "containers": [ {"id": "wc_…", "cell": [x, y], "kind": 物品 id, "items": ItemContainer} ]   # 留在世界的容器（v3，A2）
 ## }
+## v2 → v3：补空的 containers。
 ## 差分以“当前生成器在同一种子下的输出”为基准：sparse 只存与基准不同的格子（存最终值，不存增量），
 ## 改动超过 SPARSE_LIMIT 格时整块存储。
 
 const KIND := "world"
-const FORMAT_VERSION := 2
+const FORMAT_VERSION := 3
 const DEFAULT_NAME := "荒星"
 const SPARSE_LIMIT := 384
 
@@ -36,12 +38,15 @@ class LoadResult extends RefCounted:
 	## null 表示按默认位置
 	var spawn_x: Variant = null
 	var world_time := 0.0
+	## 留在世界的容器；deserialize 传了 catalog 才构建，否则为 null
+	var containers: WorldContainers
 
 
 ## 当前版本的迁移器。以后改格式时在这里 register。
 static func migrator() -> SaveMigrator:
 	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
 	m.register(1, _v1_to_v2)
+	m.register(2, _v2_to_v3)
 	return m
 
 
@@ -55,8 +60,15 @@ static func _v1_to_v2(doc: Dictionary) -> Dictionary:
 	return doc
 
 
-## meta：{"id", "name", "spawn_x", "world_time"}（都可省略）。
-static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictionary = {}) -> Dictionary:
+## v2（1c–A1）没有世界容器。
+static func _v2_to_v3(doc: Dictionary) -> Dictionary:
+	doc["version"] = 3
+	doc["containers"] = []
+	return doc
+
+
+## meta：{"id", "name", "spawn_x", "world_time"}（都可省略）。containers 为 null 时写空表。
+static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictionary = {}, containers: WorldContainers = null) -> Dictionary:
 	var chunks: Array = []
 	var modified := grid.modified_chunks()
 	modified.sort_custom(func(a: Chunk, b: Chunk) -> bool:
@@ -94,12 +106,13 @@ static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictiona
 		"data_version": data_version,
 		"palette": Array(grid.registry.palette()),
 		"chunks": chunks,
+		"containers": containers.to_array() if containers != null else [],
 	}
 
 
 ## 由文档重建世界。make_generator: func(seed: int, shape: WorldShape) -> ChunkGenerator。
-## 文档会先经过迁移器升级到当前版本。
-static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable) -> LoadResult:
+## 文档会先经过迁移器升级到当前版本。传了 catalog 时同时重建世界容器（任一容器不合法即读档失败）。
+static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable, catalog: ItemCatalog = null) -> LoadResult:
 	var r := LoadResult.new()
 	var mig := migrator().migrate(doc)
 	if not mig.ok:
@@ -177,6 +190,12 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 				return r
 		c.modified = true
 		grid.add_chunk(c)
+	if catalog != null:
+		r.containers = WorldContainers.new(catalog, shape)
+		var cerr := r.containers.apply_array(d.get("containers", []))
+		if cerr != "":
+			r.error = cerr
+			return r
 	r.grid = grid
 	r.ok = true
 	return r

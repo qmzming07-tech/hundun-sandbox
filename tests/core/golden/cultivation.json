@@ -1,6 +1,6 @@
 {
   "rule": "cultivation",
-  "rule_version": 1,
+  "rule_version": 2,
   "spec": "docs/rules-draft/cultivation.md",
   "params": "draft-data/cultivation.json#cultivation.tuifan",
   "note": "草案：用例按 cultivation.tuifan 的暂定参数写，改参数时同步改这里；定稿后连同说明迁入设定仓库 rules/",
@@ -18,6 +18,12 @@
     {"id": "cult-011", "desc": "荒地纳灵：每秒 0.5", "input": {"op": "absorb_rate", "veins": 0}, "expect": {"value": 0.5}},
     {"id": "cult-012", "desc": "身边 10 格灵石脉：每秒 1.1", "input": {"op": "absorb_rate", "veins": 10}, "expect": {"value": 1.1}},
     {"id": "cult-013", "desc": "灵石脉再多也最多计 40 格：每秒 2.9", "input": {"op": "absorb_rate", "veins": 100}, "expect": {"value": 2.9}},
-    {"id": "cult-014", "desc": "有限炼化一块下品灵石（refine_yield 20）：只得一半，10 灵机", "input": {"op": "refine_gain", "refine_yield": 20}, "expect": {"value": 10}}
+    {"id": "cult-014", "desc": "有限炼化一块下品灵石（refine_yield 20）：只得一半，10 灵机", "input": {"op": "refine_gain", "refine_yield": 20}, "expect": {"value": 10}},
+    {"id": "cult-015", "desc": "旧档小数 0.7 迁移为 7000 基点（浮点误差不吃掉一个基点）", "input": {"op": "bp_from_fraction", "conversion": 0.7}, "expect": {"value": 7000}},
+    {"id": "cult-016", "desc": "0.98995 截断为 9899 基点，不进位成 9900", "input": {"op": "bp_from_fraction", "conversion": 0.98995}, "expect": {"value": 9899}},
+    {"id": "cult-017", "desc": "8999 基点仍为初期：门槛按整数基点比较", "input": {"op": "sub_rank_bp", "bp": 8999}, "expect": {"value": 1}},
+    {"id": "cult-018", "desc": "9000 基点入中期", "input": {"op": "sub_rank_bp", "bp": 9000}, "expect": {"value": 2}},
+    {"id": "cult-019", "desc": "显示截断：9899 基点显示 98.99%，不四舍五入成 99%", "input": {"op": "format_bp", "bp": 9899}, "expect": {"value": "98.99%"}},
+    {"id": "cult-020", "desc": "显示截断：8999 基点显示 89.99%", "input": {"op": "format_bp", "bp": 8999}, "expect": {"value": "89.99%"}}
   ]
 }

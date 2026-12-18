@@ -19,7 +19,8 @@ func after_each() -> void:
 func _char(id: String, lingji: float, items: Dictionary = {}) -> Dictionary:
 	var c := SimFixture.cultivation()
 	c.lingji = lingji
-	c.items = items
+	for item_id: String in items:
+		c.add_item(item_id, int(items[item_id]))
 	return {"doc": CharacterSave.serialize(id, id, c, BehaviorLog.new()), "name": id}
 
 

@@ -8,19 +8,31 @@ extends RefCounted
 ## - 有限炼化：一块灵石耗时 refine.seconds，得到 refine_yield × refine.efficiency 灵机。蜕凡只能有限炼化外物。
 ## - 转化：以每秒 convert.lingji_per_s 的速度把灵机投入转化率；每 1% 的价钱随转化率线性上涨（cost_per_percent）。
 ##   转化率到 stage_cap 为止（阶段 3 为 90%，此后到 99% 与一点真在阶段 4 开放）。
+## - 转化率内部是整数基点（conversion_bp，10000 = 100%，规格书 K3）：灵机只按整基点买入，
+##   境界门槛按基点比较，显示一律截断（format_bp），98.99% 不会显示或判定成 99%。
 ## - 小境界由 realms.json 中各 sub_rank 的 progress_min 决定；rank 是共享的 RankValue，变化会直接反映到所有判定。
 ## - 体魄：同阶敌人的攻击扣体魄，归零即重伤；脱战 regen_delay 秒后按 regen_per_s 恢复。
 ## 参数来自 draft-data/cultivation.json，代码里不写数值。
 
 signal sub_rank_changed(old_sub_rank: int, new_sub_rank: int)
 
-const RULE_VERSION := 1
+## 2：转化率改为整数基点（A2，规格书 K3）
+const RULE_VERSION := 2
+## 转化率的整数精度：10000 基点 = 100%
+const BP_SCALE := 10000
 
 var params: Dictionary = {}
 var realm: Dictionary = {}
 var rank: RankValue
 
-var conversion := 0.5
+## 转化率，整数基点（10000 = 100%）。规则判定一律用它
+var conversion_bp := 5000
+## 转化率的小数视图（只读用途：曲线取值、界面）。写入时按基点截断，不更新小境界（调试、测试用）
+var conversion: float:
+	get:
+		return float(conversion_bp) / BP_SCALE
+	set(v):
+		conversion_bp = bp_from_fraction(v)
 var lingji := 0.0
 ## 护体与体魄（Vitals，规格书 v0.9 第 2 章）。vitality / guard 是它的便捷入口。
 var vitals := Vitals.new()
@@ -34,10 +46,12 @@ var guard: float:
 		return vitals.guard
 	set(v):
 		vitals.guard = v
-## 物品 id -> 数量
-var items: Dictionary = {}
+## 随身储物（跟着角色走）。修行只用它取灵石炼化、收取掉落；存档时由 CharacterSave 单独写（ADR 0012）
+var inventory: Inventory
 ## 当前这块灵石还要炼化多少秒；< 0 表示没有在炼化
 var refine_left := -1.0
+## 修炼的进度时间：每秒累积 lingji_per_s，够买下一个基点才扣灵机（不存档，停下即清零）
+var _convert_credit := 0.0
 ## 累计统计（界面与测试用）
 var absorbed_total := 0.0
 var refined_total := 0.0
@@ -59,6 +73,7 @@ static func from_data(data: WorldData, params_id: String = "cultivation.tuifan",
 	c.realm = data.entry(str(c.params.get("realm", "")))
 	c.rank = p_rank if p_rank != null else RankValue.new()
 	c.vitals = Vitals.from_params(c.params.get("guard", {}), c.params.get("vitality", {}))
+	c.inventory = Inventory.from_data(data)
 	c.reset()
 	return c
 
@@ -70,6 +85,8 @@ func problems() -> PackedStringArray:
 		out.append("缺少修行参数（draft-data/cultivation.json）")
 	if realm.is_empty():
 		out.append("修行参数指向的境界不存在")
+	if inventory != null:
+		out.append_array(inventory.problems())
 	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "guard", "vitality", "knockout"]:
 		if not params.has(k):
 			out.append("修行参数缺少 %s" % k)
@@ -78,19 +95,56 @@ func problems() -> PackedStringArray:
 
 ## 回到开局状态（新角色）。
 func reset() -> void:
-	conversion = float(params.get("start_conversion", 0.5))
+	conversion_bp = start_bp()
 	vitals.reset()
-	items = {}
+	if inventory != null:
+		inventory.reset()
 	refine_left = -1.0
+	_convert_credit = 0.0
 	_update_rank()
 	lingji = minf(float(params.get("start_lingji", 0.0)), capacity())
 
 
 ## 直接设定转化率（调试、测试用），夹在开局值与阶段上限之间，同步更新小境界。
 func set_conversion(c: float) -> void:
-	conversion = clampf(c, float(params.get("start_conversion", 0.5)), stage_cap())
+	set_conversion_bp(bp_from_fraction(c))
+
+
+## 直接设定转化率基点，夹在开局值与阶段上限之间，同步更新小境界。
+func set_conversion_bp(bp: int) -> void:
+	conversion_bp = clampi(bp, start_bp(), stage_cap_bp())
 	_update_rank()
 	lingji = minf(lingji, capacity())
+
+
+# ---- 基点 ----
+
+## 小数 → 基点：截断（只容忍浮点表示误差 1e-6 基点），0.98995 得 9899，绝不向上进位。
+static func bp_from_fraction(f: float) -> int:
+	return floori(f * BP_SCALE + 1e-6)
+
+
+## 数据里的门槛（0.6、0.9 这类整齐小数）→ 基点：四舍五入到最近的基点，只用于门槛本身。
+static func bp_of_threshold(f: float) -> int:
+	return roundi(f * BP_SCALE)
+
+
+## 显示用：截断到 0.01%，如 9899 → "98.99%"。
+static func format_bp(bp: int) -> String:
+	return "%d.%02d%%" % [floori(bp / 100.0), bp % 100]
+
+
+func start_bp() -> int:
+	return bp_of_threshold(float(params.get("start_conversion", 0.5)))
+
+
+func stage_cap_bp() -> int:
+	return bp_of_threshold(stage_cap())
+
+
+## 从 bp 再买 1 个基点要多少灵机（按该基点中点的每百分点价钱，积分与 lingji_between 一致）。
+func bp_price(bp: int) -> float:
+	return cost_per_percent((float(bp) + 0.5) / BP_SCALE) / 100.0
 
 
 # ---- 参数 ----
@@ -127,7 +181,12 @@ func stage_cap() -> float:
 
 
 func at_cap() -> bool:
-	return conversion >= stage_cap() - 1e-9
+	return conversion_bp >= stage_cap_bp()
+
+
+## 现在能否继续修炼：没到上限，且灵机够买下一个基点。
+func can_convert() -> bool:
+	return not at_cap() and lingji + 1e-6 >= bp_price(conversion_bp)
 
 
 ## 转化率在 c 时，再提升 1 个百分点要多少灵机。
@@ -167,9 +226,14 @@ func refine_seconds() -> float:
 
 
 func sub_rank_for(c: float) -> int:
+	return sub_rank_for_bp(bp_from_fraction(c))
+
+
+## 小境界按基点判定：门槛 progress_min 换成基点后整数比较。
+func sub_rank_for_bp(bp: int) -> int:
 	var best := 0
 	for s: Dictionary in realm.get("sub_ranks", []):
-		if s.has("progress_min") and c >= float(s["progress_min"]) - 1e-9:
+		if s.has("progress_min") and bp >= bp_of_threshold(float(s["progress_min"])):
 			best = maxi(best, int(s["sub_rank"]))
 	return best
 
@@ -262,9 +326,8 @@ func refine_step(dt: float, item: Dictionary) -> float:
 	if refine_left > 0.0:
 		return 0.0
 	refine_left = -1.0
-	items[id] = item_count(id) - 1
-	if items[id] <= 0:
-		items.erase(id)
+	if not inventory.remove(id, 1):
+		return 0.0
 	var g := gain(refine_gain(item))
 	refined_total += g
 	return g
@@ -274,34 +337,40 @@ func cancel_refine() -> void:
 	refine_left = -1.0
 
 
-## 把灵机投入转化率 dt 秒（按住修炼键时每帧调用）。返回转化率的增量。
-func convert_step(dt: float) -> float:
-	if at_cap() or lingji <= 0.0:
-		return 0.0
-	var budget := minf(float(params.get("convert", {}).get("lingji_per_s", 0.0)) * dt, lingji)
-	# 价钱在一帧内几乎不变：按当前价钱折算，到上限时只扣到上限所需
-	var per_unit := cost_per_percent(conversion) * 100.0
-	if per_unit <= 0.0:
-		return 0.0
-	var dc := budget / per_unit
-	var room := stage_cap() - conversion
-	if dc >= room:
-		dc = room
-		budget = room * per_unit
-	lingji = maxf(0.0, lingji - budget)
-	invested_total += budget
-	var before := conversion
-	conversion = minf(stage_cap(), conversion + dc)
+## 把灵机投入转化率 dt 秒（按住修炼键时每帧调用）。返回本步买下的基点数。
+## 每秒积累 lingji_per_s 的进度时间，够买下一个基点且灵机足够时才扣灵机、加一基点（整基点，无残差）。
+func convert_step(dt: float) -> int:
 	if at_cap():
-		conversion = stage_cap()
-	_update_rank()
-	return conversion - before
+		_convert_credit = 0.0
+		return 0
+	var price := bp_price(conversion_bp)
+	_convert_credit += float(params.get("convert", {}).get("lingji_per_s", 0.0)) * maxf(0.0, dt)
+	var bought := 0
+	while conversion_bp < stage_cap_bp() and price > 0.0 and _convert_credit + 1e-9 >= price and lingji + 1e-6 >= price:
+		_convert_credit -= price
+		lingji = maxf(0.0, lingji - price)
+		invested_total += price
+		conversion_bp += 1
+		bought += 1
+		price = bp_price(conversion_bp)
+	# 灵机不够时不囤积进度时间，免得之后一帧连买很多
+	if lingji + 1e-6 < price or at_cap():
+		_convert_credit = 0.0
+	else:
+		_convert_credit = minf(_convert_credit, price)
+	if bought > 0:
+		_update_rank()
+	return bought
+
+
+func cancel_convert() -> void:
+	_convert_credit = 0.0
 
 
 func _update_rank() -> void:
 	if rank == null:
 		return
-	var new_sub := sub_rank_for(conversion)
+	var new_sub := sub_rank_for_bp(conversion_bp)
 	rank.rank = int(realm.get("rank", 1))
 	if new_sub != rank.sub_rank:
 		var old := rank.sub_rank
@@ -311,13 +380,14 @@ func _update_rank() -> void:
 
 # ---- 物品 ----
 
+## 随身包里 id 的数量（炼化只取随身包）。
 func item_count(id: String) -> int:
-	return int(items.get(id, 0))
+	return inventory.count(id) if inventory != null else 0
 
 
-func add_item(id: String, n: int = 1) -> void:
-	if n > 0:
-		items[id] = item_count(id) + n
+## 收进随身包，返回放不下的个数（放不下的去向在 B1 按规格书“保留/炼化/消散”处理）。
+func add_item(id: String, n: int = 1) -> int:
+	return inventory.add(id, n) if inventory != null and n > 0 else maxi(0, n)
 
 
 # ---- 护体与体魄 ----
@@ -356,7 +426,8 @@ func knockout() -> float:
 # ---- 存档 ----
 
 func to_dict() -> Dictionary:
-	var d := {"realm": str(realm.get("id", "")), "conversion": conversion, "lingji": lingji, "items": items.duplicate()}
+	# 物品不在这里：随身储物由 CharacterSave 单独写成 "inventory"（角色档 v5）
+	var d := {"realm": str(realm.get("id", "")), "conversion_bp": conversion_bp, "lingji": lingji}
 	# 护体、体魄与三项计时（guard_slow_left / body_slow_left / rebuild_left，审查 0008 F3）
 	d.merge(vitals.to_dict())
 	return d
@@ -370,13 +441,17 @@ func apply_dict(d: Variant) -> String:
 	var saved_realm := str(d.get("realm", ""))
 	if saved_realm != "" and saved_realm != str(realm.get("id", "")):
 		return "角色境界 %s 本版本尚不支持" % saved_realm
-	var c := float(d.get("conversion", params.get("start_conversion", 0.5)))
+	if d.has("conversion") and not d.has("conversion_bp"):
+		return "修为是旧格式（小数），应先经角色档迁移"
+	var bp_raw: Variant = d.get("conversion_bp", start_bp())
+	if not (typeof(bp_raw) in [TYPE_INT, TYPE_FLOAT]) or not is_finite(float(bp_raw)) or float(bp_raw) != floorf(float(bp_raw)):
+		return "修为基点不是整数"
 	var l := float(d.get("lingji", 0.0))
 	var v := float(d.get("vitality", max_vitality()))
 	var g := float(d.get("guard", max_guard()))
-	if not (is_finite(c) and is_finite(l) and is_finite(v) and is_finite(g)):
+	if not (is_finite(l) and is_finite(v) and is_finite(g)):
 		return "修行状态不是有限数"
-	conversion = clampf(c, float(params.get("start_conversion", 0.5)), stage_cap())
+	conversion_bp = clampi(int(bp_raw), start_bp(), stage_cap_bp())
 	_update_rank()
 	lingji = clampf(l, 0.0, capacity())
 	vitals.reset()
@@ -389,14 +464,8 @@ func apply_dict(d: Variant) -> String:
 	if guard <= 0.0 and max_guard() > 0.0 and not vitals.rebuilding():
 		# 旧档（角色档 v3 及更早）没有 rebuild_left：护体为 0 时重新开始重构
 		vitals.rebuild_left = float(vitals.guard_params.get("rebuild_s", 5.0))
-	items = {}
-	var it: Variant = d.get("items", {})
-	if typeof(it) == TYPE_DICTIONARY:
-		for k: Variant in it:
-			var n := int(it[k])
-			if n > 0:
-				items[str(k)] = n
 	refine_left = -1.0
+	_convert_credit = 0.0
 	return ""
 
 
@@ -405,6 +474,9 @@ func apply_dict(d: Variant) -> String:
 ##   lingji_between：{"from": a, "to": b}
 ##   absorb_rate：{"veins": n}
 ##   refine_gain：{"refine_yield": y}
+##   bp_from_fraction：{"conversion": c} → 基点（截断）
+##   sub_rank_bp：{"bp": n}
+##   format_bp：{"bp": n} → 显示文本（截断）
 func resolve_dict(input: Dictionary) -> Dictionary:
 	match str(input.get("op", "")):
 		"capacity":
@@ -419,4 +491,10 @@ func resolve_dict(input: Dictionary) -> Dictionary:
 			return {"value": snappedf(absorb_rate(int(input["veins"])), 0.001)}
 		"refine_gain":
 			return {"value": snappedf(refine_gain({"refine_yield": input["refine_yield"]}), 0.01)}
+		"bp_from_fraction":
+			return {"value": bp_from_fraction(float(input["conversion"]))}
+		"sub_rank_bp":
+			return {"value": sub_rank_for_bp(int(input["bp"]))}
+		"format_bp":
+			return {"value": format_bp(int(input["bp"]))}
 	return {"error": "bad_op"}
