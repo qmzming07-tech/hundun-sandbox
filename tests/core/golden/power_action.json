@@ -1,6 +1,6 @@
 {
   "rule": "power_action",
-  "rule_version": 2,
+  "rule_version": 3,
   "spec": "docs/rules-draft/power_action.md",
   "note": "草案：规则稳定后连同说明一起迁入设定仓库 rules/（需要新的 data 标签）",
   "cases": [
@@ -19,9 +19,9 @@
     {"id": "power-005", "desc": "同阶超凡材质，全力每格消耗 3",
      "input": {"actor": {"rank": 1, "sub_rank": 1}, "target": {"rank": 1, "sub_rank": 1}, "tier": "full"},
      "expect": {"outcome": "contest", "effective": true, "cost": 3}},
-    {"id": "power-006", "desc": "蜕凡对二阶地脉封岩：全力也无效，不按格消耗；被挡下的这一次出手照样消耗灵机（用户 2026-12-18 决定），全力档一次 6",
+    {"id": "power-006", "desc": "蜕凡对二阶地脉封岩：全力也无效，不按格消耗；被挡下的这一次出手照样消耗灵机，按该动作一次最低出手成本：全力档 3（规格书 v0.9 第 2 章）",
      "input": {"actor": {"rank": 1, "sub_rank": 3}, "target": {"rank": 2, "sub_rank": 1}, "tier": "full"},
-     "expect": {"outcome": "nullified", "effective": false, "cost": 0, "blocked_cost": 6}},
+     "expect": {"outcome": "nullified", "effective": false, "cost": 0, "blocked_cost": 3}},
     {"id": "power-007", "desc": "蜕凡托举二阶封岩：无效，这一次托举照样消耗（收敛档 1）",
      "input": {"actor": {"rank": 1, "sub_rank": 1}, "target": {"rank": 2, "sub_rank": 1}, "tier": "restrained", "action": "lift"},
      "expect": {"outcome": "nullified", "effective": false, "cost": 0, "blocked_cost": 1}},

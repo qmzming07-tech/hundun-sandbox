@@ -15,6 +15,7 @@ const TEXT := Color("#c9bba9")
 const LING := Color("#3fa596")
 const LING_GLOW := Color("#8ce0c8")
 const BLOOD := Color("#b83a1e")
+const GUARD := Color("#c9a24a")
 const GOLD := Color("#ffe6a0")
 
 var rank_text := ""
@@ -22,6 +23,10 @@ var conversion := 0.5
 var stage_cap := 0.9
 var lingji := 0.0
 var capacity := 1.0
+var guard := 80.0
+var max_guard := 80.0
+## 护体正在重构（破碎后）
+var guard_rebuilding := false
 var vitality := 100.0
 var max_vitality := 100.0
 var stones := 0
@@ -89,9 +94,10 @@ func refresh(delta: float) -> void:
 		_banner.modulate.a = clampf(banner_left / BANNER_FADE, 0.0, 1.0) * clampf(age / 0.15, 0.0, 1.0)
 		_banner.position = Vector2(0, vp.y * 0.32)
 	var act: String = {"absorb": "纳灵中", "refine": "炼化中", "convert": "修炼中"}.get(activity, "")
-	var text := "%s   转化率 %.1f%%%s\n灵机 %d / %d\n体魄 %d / %d\n下品灵石 %d   %s" % [
+	var text := "%s   转化率 %.1f%%%s\n灵机 %d / %d\n护体 %s\n体魄 %d / %d\n下品灵石 %d   %s" % [
 		rank_text, conversion * 100.0, "（阶段上限）" if conversion >= stage_cap - 1e-6 else "",
-		floori(lingji), roundi(capacity), ceili(vitality), roundi(max_vitality), stones, act]
+		floori(lingji), roundi(capacity),
+		"重构中" if guard_rebuilding else "%d / %d" % [ceili(guard), roundi(max_guard)], ceili(vitality), roundi(max_vitality), stones, act]
 	if text != _last_text:
 		_last_text = text
 		_label.text = text
@@ -114,9 +120,10 @@ func _draw_bars() -> void:
 	var bar_w := WIDTH - 120.0 - 34.0
 	_bar(Rect2(bar_x, MARGIN + line_h * 1 + 5, bar_w, BAR_H), lingji / maxf(1.0, capacity),
 		LING_GLOW if flash_left > 0.0 else LING)
-	_bar(Rect2(bar_x, MARGIN + line_h * 2 + 5, bar_w, BAR_H), vitality / maxf(1.0, max_vitality), BLOOD)
+	_bar(Rect2(bar_x, MARGIN + line_h * 2 + 5, bar_w, BAR_H), guard / maxf(1.0, max_guard), GUARD)
+	_bar(Rect2(bar_x, MARGIN + line_h * 3 + 5, bar_w, BAR_H), vitality / maxf(1.0, max_vitality), BLOOD)
 	if activity == "refine":
-		_bar(Rect2(bar_x, MARGIN + line_h * 3 + 7, bar_w, 4), refine_progress, GOLD)
+		_bar(Rect2(bar_x, MARGIN + line_h * 4 + 7, bar_w, 4), refine_progress, GOLD)
 	elif activity == "absorb" or activity == "convert":
 		# 纳灵：光点向内收；修炼：向外放
 		var t := Time.get_ticks_msec() / 1000.0

@@ -716,6 +716,9 @@ func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.stage_cap = cultivation.stage_cap()
 	_cult_hud.lingji = cultivation.lingji
 	_cult_hud.capacity = cultivation.capacity()
+	_cult_hud.guard = cultivation.guard
+	_cult_hud.max_guard = cultivation.max_guard()
+	_cult_hud.guard_rebuilding = cultivation.vitals.rebuilding()
 	_cult_hud.vitality = cultivation.vitality
 	_cult_hud.max_vitality = cultivation.max_vitality()
 	_cult_hud.stones = cultivation.item_count(STONE_ID)

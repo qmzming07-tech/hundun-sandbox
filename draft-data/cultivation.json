@@ -14,9 +14,10 @@
       "absorb": {"base_per_s": 0.5, "per_vein_per_s": 0.06, "radius": 8, "max_veins": 40},
       "refine": {"efficiency": 0.5, "seconds": 1.2},
       "convert": {"lingji_per_s": 8, "cost_per_percent": {"at": [0.5, 0.9], "value": [30, 90]}},
-      "vitality": {"max": 100, "regen_per_s": 3, "regen_delay": 4},
+      "guard": {"max": 80, "regen_per_s": 6, "hurt_drop": 3, "hurt_delay": 2, "rebuild_s": 5, "rebuild_ratio": 0.3},
+      "vitality": {"max": 100, "regen_per_s": 4, "hurt_drop": 3.5, "regen_delay": 4},
       "knockout": {"lingji_keep": 0.75},
-      "note": "全部为暂定参数。转化率 50%→90% 共需约 2400 灵机；荒星纳灵极慢（原作：灵机匮乏），主要靠炼化灵石。stage_cap 为阶段 3 上限，90% 以后（至 99% 与一点真）在阶段 4 开放。"
+      "note": "全部为暂定参数。转化率 50%→90% 共需约 2400 灵机；荒星纳灵极慢（原作：灵机匮乏），主要靠炼化灵石。stage_cap 为阶段 3 上限，90% 以后（至 99% 与一点真）在阶段 4 开放。guard（护体）与 vitality（体魄）按规格书 v0.9 第 2 章试用值：护体 2 秒、重构 5 秒回 30%、体魄 4 秒独立计时；恢复速度与受损后降幅为 Claude 提案，试玩再调。"
     }
   ]
 }

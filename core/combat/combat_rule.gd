@@ -5,7 +5,9 @@ extends RefCounted
 ## 规则（草案，见 docs/rules-draft/combat.md，黄金用例 tests/core/golden/combat.json）：
 ## 1. 位格判定（RankCheck）在任何数值之前。
 ## 2. 攻击被防守方的位格挡下（NULLIFIED）：没有伤害；防守方不消耗灵机。
-##    攻击方是主角出手（传入档位）时，这一次出手照样消耗该档位的 blocked_cost（用户 2026-12-18 决定）。
+##    攻击方是主角出手（传入档位）时，这一次出手照样消耗该档位的 blocked_cost：该动作一次最低出手成本
+##    （规格书 v0.9 第 2 章，即 supra_cost），同一次出手至多一次、与已付基础费取高（ActionLedger）。
+##    本类只算单层；穿过护盾、护体等多层时用 DefensePath（方案 A），主角受击见 Cultivation.take_attack。
 ## 3. 防守方是凡俗、攻击方超凡（MUNDANE）：一触即散，直接击杀（作者 2026-12-18 确认“超凡打凡俗秒杀”）。
 ## 4. 其余生效情况（OVERWHELM、CONTEST）：伤害 = 基础伤害 × 位格有效系数（RankCoefficient，100/90/50%），
 ##    高位格没有额外倍率；跨大阶压制也只是 100%，不再直接击杀（设计总纲第 2 节，审查 0004 F1、F3、F22）。
@@ -13,7 +15,7 @@ extends RefCounted
 ## 5. 主角出手生效时按目标计消耗：凡俗目标 0，超凡目标为档位的 supra_cost（与化尘超凡方块一致）。
 ##    敌人的攻击（不传档位）不涉及灵机。
 
-const RULE_VERSION := 2
+const RULE_VERSION := 3
 
 
 class Result extends RefCounted:

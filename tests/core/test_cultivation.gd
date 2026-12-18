@@ -114,16 +114,39 @@ func test_convert_reaches_middle_and_stops_at_cap() -> void:
 func test_vitality_hit_knockout_regen() -> void:
 	c.gain(100.0)
 	var l := c.lingji
-	assert_false(c.take_hit(30))
-	assert_eq(c.vitality, 70.0)
+	var g := c.max_guard()
+	assert_eq(g, 80.0, "规格书试用护体上限")
+	assert_false(c.take_hit(int(g) + 30))
+	assert_eq(c.guard, 0.0, "护体先抵，破碎")
+	assert_eq(c.vitality, 70.0, "余伤穿到体魄")
 	c.regen(1.0)
-	assert_eq(c.vitality, 70.0, "刚受击不恢复")
+	assert_true(c.vitality > 70.0 and c.vitality < 71.0, "体魄受伤仍恢复，只是很慢")
 	c.regen(5.0)
-	assert_true(c.vitality > 70.0)
+	assert_true(absf(c.guard - g * 0.3) < 0.001, "重构 5 秒后回 30%")
 	assert_true(c.take_hit(1000))
 	var lost := c.knockout()
 	assert_true(absf(lost - l * (1.0 - float(c.params["knockout"]["lingji_keep"]))) < 0.001)
 	assert_eq(c.vitality, c.max_vitality())
+	assert_eq(c.guard, c.max_guard(), "重伤后护体也回满")
+
+
+func test_take_attack_uses_defense_path() -> void:
+	# 同阶敌人：护体与体魄同属主角，系数只作用一次
+	var r := c.take_attack(RankValue.new(1, 1), 30.0)
+	assert_eq(r.absorbed[0], 30.0)
+	assert_eq(c.guard, 50.0)
+	assert_eq(c.vitality, c.max_vitality())
+	# 低一小阶的敌人打中期主角：90%，护体抵完余伤到体魄
+	c.set_conversion(0.9)
+	assert_eq(c.rank.sub_rank, 2)
+	r = c.take_attack(RankValue.new(1, 1), 100.0)
+	assert_eq(r.absorbed[0], 50.0)
+	assert_eq(c.vitality, c.max_vitality() - 40.0)
+	# 凡俗或低一大阶：全免，什么都不改
+	var since := c.vitals.body_since_hurt
+	r = c.take_attack(RankValue.new(0, 0), 1000.0)
+	assert_false(r.any_effect())
+	assert_eq(c.vitals.body_since_hurt, since, "全免命中不改计时")
 
 
 func test_save_round_trip() -> void:
