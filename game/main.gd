@@ -1,6 +1,6 @@
 extends Node2D
-## 阶段 1 世界技术原型的主场景：把模拟层（网格、流式加载、物理、存档、调度器）接到表现层。
-## 本文件只做组装与输入，规则在 core/，世界数据与物理在 sim/。
+## 主场景：把模拟层（网格、流式加载、物理、存档、调度器、化尘队列、力场托举）接到表现层。
+## 本文件只做组装与输入，规则在 core/，世界数据与物理在 sim/，出手与打击感在 game/power、game/fx。
 
 const PLAYER_RANK := Vector2i(1, 1)   # 蜕凡初期
 const DEFAULT_SEED := 20261217
@@ -19,9 +19,15 @@ var body := Body.new()
 var player_rank := RankValue.new(PLAYER_RANK.x, PLAYER_RANK.y)
 var slot := SaveSlot.new()
 var autopilot := Autopilot.new()
+var feel := CameraFeel.new(DEFAULT_SEED)
+var power: PowerController
 
 var art := ArtManifest.load_default()
 var _renderer: ChunkRenderer
+var _tile_art: TileArt
+var _fx: FxLayer
+var _lift_view: LiftView
+var _power_hud: PowerHud
 var _backdrop: Backdrop
 var _player_view: PlayerView
 var _camera: Camera2D
@@ -44,6 +50,7 @@ var _message_time := 0.0
 var _last_frame_usec := 0
 var _hover_cell := Vector2i.ZERO
 var _cli := {}
+var _barrage := {}
 ## 本帧脚本工作耗时（物理步 + 每帧逻辑 + 调度器），不含引擎渲染
 var _work_usec := 0
 
@@ -84,10 +91,24 @@ func _ready() -> void:
 	back_layer.add_child(_backdrop)
 	_renderer = ChunkRenderer.new()
 	add_child(_renderer)
+	_tile_art = TileSetFactory.build(registry)
+	_lift_view = LiftView.new()
+	_lift_view.setup(_tile_art, art)
+	add_child(_lift_view)
 	_player_view = PlayerView.new()
 	_player_view.size_px = body.size * TileSetFactory.TILE_PX
 	_player_view.art = art
 	add_child(_player_view)
+	_fx = FxLayer.new()
+	_fx.art = art
+	_fx.registry = registry
+	add_child(_fx)
+	power = PowerController.new(scheduler, player_rank, feel)
+	power.fx = _fx
+	power.lift_view = _lift_view
+	power.tile_art = _tile_art
+	power.message.connect(_say)
+	power.describe = data.text
 	_setup_mouse_cursor()
 	_cursor = Node2D.new()
 	_cursor.draw.connect(_draw_cursor)
@@ -98,6 +119,9 @@ func _ready() -> void:
 	_hud = DebugHud.new()
 	add_child(_hud)
 	_hud.visible = not _cli.has("hide_hud")
+	_power_hud = PowerHud.new()
+	add_child(_power_hud)
+	_power_hud.visible = not _cli.has("hide_hud")
 
 	var seed := int(_cli.get("seed", DEFAULT_SEED))
 	if not _cli.has("autopilot") and not _cli.has("seed") and slot.exists():
@@ -129,6 +153,10 @@ func _parse_cli() -> void:
 			_cli["y"] = float(a.trim_prefix("--y="))
 		elif a.begins_with("--zoom="):
 			_cli["zoom"] = float(a.trim_prefix("--zoom="))
+		elif a.begins_with("--demo="):
+			_cli["demo"] = a.trim_prefix("--demo=")
+		elif a.begins_with("--screenshot-frame="):
+			_cli["screenshot_frame"] = int(a.trim_prefix("--screenshot-frame="))
 		elif a.begins_with("--screenshot="):
 			_cli["screenshot"] = a.trim_prefix("--screenshot=")
 
@@ -184,9 +212,10 @@ func _install_grid(g: WorldGrid) -> void:
 		streamer.reset()
 		streamer.grid = grid
 	if _renderer.grid == null:
-		_renderer.setup(grid, scheduler, TileSetFactory.build(registry))
+		_renderer.setup(grid, scheduler, _tile_art)
 	else:
 		_renderer.bind_grid(grid)
+	power.set_world(grid)
 	_player_view.shape = grid.shape
 	_set_backdrop_levels()
 
@@ -203,6 +232,7 @@ func _after_teleport() -> void:
 
 
 func _save_game() -> void:
+	power.before_save()
 	var err := slot.write(WorldSave.serialize(grid, data.data_version), CharacterSave.serialize(body))
 	_say("已存档（%d 个改动过的 chunk）" % grid.modified_chunks().size() if err == "" else "存档失败：" + err)
 
@@ -245,7 +275,9 @@ func _physics_process(dt: float) -> void:
 		intent.boost = Input.is_action_pressed("boost")
 		intent.toggle_fly = Input.is_action_just_pressed("toggle_fly")
 	_prev_pos = body.position
-	motor.step(body, intent, grid, dt)
+	# 顿帧：主角与物理停住一瞬（特效同样暂停，震屏照常）
+	if not feel.frozen():
+		motor.step(body, intent, grid, dt)
 	_curr_pos = body.position
 	if autopilot.active and autopilot.after_step(body, grid):
 		_finish_autopilot()
@@ -265,21 +297,31 @@ func _process(delta: float) -> void:
 	var f := Engine.get_physics_interpolation_fraction()
 	var d := Vector2(grid.shape.delta_x(_prev_pos.x, _curr_pos.x), _curr_pos.y - _prev_pos.y)
 	var render_pos := _prev_pos + d * f
+	feel.update(delta, body.velocity.length(), body.flying)
+	_fx.frozen = feel.frozen()
 	_update_camera(render_pos)
 	_player_view.position = render_pos * TileSetFactory.TILE_PX
 	_player_view.flying = body.flying
 	_player_view.on_floor = body.on_floor
 	_player_view.velocity = body.velocity
+	_player_view.holding = power.lift.holding()
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
 	_renderer.update_view(view)
 	streamer.update(body.center())
-	var st := scheduler.run_frame()
-
+	# 先登记本帧的出手，再跑调度器：收敛化尘在同一帧就能看到
 	_hover_cell = _mouse_cell()
 	_cursor.queue_redraw()
 	_handle_edit_input()
+	_run_demo()
+	power.update(delta, _hover_cell, body)
+	var st := scheduler.run_frame()
+	_power_hud.tier = power.tier.tier
+	_power_hud.spent = power.spent()
+	_power_hud.holding = power.lift.holding()
+	_power_hud.ready_ratio = 1.0 - power.cooldown_left / maxf(0.001, PowerTier.of(PowerTier.Tier.FULL).cooldown)
+	_power_hud.refresh()
 
 	_work_usec += Time.get_ticks_usec() - t0
 	if frame_ms > 0.0:
@@ -289,11 +331,12 @@ func _process(delta: float) -> void:
 	_work_usec = 0
 	_message_time -= delta
 	_hud.refresh(delta, _hud_lines(st))
-	if _cli.has("screenshot") and Engine.get_process_frames() == 30:
+	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
 
 
-## 调试用：--screenshot=路径 在第 30 帧截图后退出（可配合 --x= / --y= / --zoom= / --hide-hud 摆镜头）。
+## 调试用：--screenshot=路径 在第 30 帧（或 --screenshot-frame=N）截图后退出
+## （可配合 --x= / --y= / --zoom= / --hide-hud 摆镜头，--demo=full|lift 演示出手）。
 func _save_screenshot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	var err := get_viewport().get_texture().get_image().save_png(path)
@@ -305,9 +348,29 @@ func _unhandled_input(event: InputEvent) -> void:
 	if grid == null:
 		return
 	if event.is_action_pressed("break_block"):
-		_break_stroke.press_at(_mouse_cell())
+		if power.lift.holding():
+			power.drop_lift(_body_rect())
+		elif power.tier.is_area():
+			if not autopilot.active and _in_reach(_mouse_cell()):
+				power.begin_full(_mouse_cell())
+				_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, _mouse_cell().x + 0.5))))
+		else:
+			_break_stroke.press_at(_mouse_cell())
 	elif event.is_action_pressed("place_block"):
-		_place_stroke.press_at(_mouse_cell())
+		if power.lift.holding():
+			power.cancel_lift()
+		else:
+			_place_stroke.press_at(_mouse_cell())
+	elif event.is_action_pressed("lift_terrain"):
+		if power.lift.holding() or _in_reach(_mouse_cell()):
+			power.toggle_lift(_mouse_cell(), _body_rect())
+	elif event.is_action_pressed("switch_power"):
+		power.toggle_tier()
+		_say("出力：" + ("全力" if power.tier.is_area() else "收敛"))
+	elif event.is_action_pressed("power_restrained"):
+		power.set_tier(PowerTier.Tier.RESTRAINED)
+	elif event.is_action_pressed("power_full"):
+		power.set_tier(PowerTier.Tier.FULL)
 	elif event.is_action_pressed("save_game"):
 		_save_game()
 	elif event.is_action_pressed("load_game"):
@@ -332,19 +395,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 每帧处理挖掘与放置：点击在输入事件里登记，拖动时补上两帧之间经过的格子。
 func _handle_edit_input() -> void:
-	var breaking := not autopilot.active and Input.is_action_pressed("break_block")
+	# 收敛档：逐格化尘（经化尘队列与帧预算）；全力档的出手在 _unhandled_input 里登记
+	var breaking := not autopilot.active and not power.tier.is_area() and not power.lift.holding() \
+		and Input.is_action_pressed("break_block")
 	for c in _break_stroke.collect(breaking, _hover_cell):
 		if not _in_reach(c):
 			continue
-		var id := registry.id_of(grid.get_fg(c.x, c.y))
 		if _player_view.anim != "cast":
 			_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, c.x + 0.5))))
-		match grid.break_cell(c.x, c.y, player_rank):
-			WorldGrid.BreakOutcome.NULLIFIED:
-				_say("%s：位格不足，作用无效" % data.text(id))
-			WorldGrid.BreakOutcome.INVALID:
-				_say("位格值不合法")
-	var placing := not autopilot.active and Input.is_action_pressed("place_block")
+		power.restrained_break(c)
+	var placing := not autopilot.active and not power.lift.holding() and Input.is_action_pressed("place_block")
 	for c in _place_stroke.collect(placing, _hover_cell):
 		if _place_choices.is_empty() or not _in_reach(c):
 			continue
@@ -353,6 +413,50 @@ func _handle_edit_input() -> void:
 		var body_rect := Rect2(Vector2(float(c.x) + grid.shape.delta_x(float(c.x), body.position.x), body.position.y), body.size)
 		if not cell_rect.intersects(body_rect):
 			grid.place_cell(c.x, c.y, _place_choices[_place_index])
+
+
+## 主角碰撞盒（格，逻辑坐标），托举放下时避让用。
+func _body_rect() -> Rect2:
+	return Rect2(body.position, body.size)
+
+
+## --demo=full：第 10 帧在主角右下方全力一击；--demo=lift：第 5 帧托起脚下右侧的地形，然后举到头顶上方。
+## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
+func _run_demo() -> void:
+	if not _cli.has("demo"):
+		return
+	var f := Engine.get_process_frames()
+	var c := Vector2i(body.center().floor())
+	match str(_cli["demo"]):
+		"barrage":
+			if f == 1:
+				_barrage = {"frames": 0, "work_max_ms": 0.0, "cells": 0, "fx_max": 0}
+			elif f > 1 and f <= 1220:
+				var fs := _hud.frame_stats()
+				_barrage["frames"] += 1
+				_barrage["work_max_ms"] = maxf(float(_barrage["work_max_ms"]), float(fs["work_max"]))
+				_barrage["fx_max"] = maxi(int(_barrage["fx_max"]), _fx.count())
+				if f % 30 == 0 and f <= 1200:
+					var k := f / 30
+					_barrage["cells"] += power.fire_full(c + Vector2i((k * 7) % 21 - 10, 4 + (k * 3) % 8))
+			elif f == 1221:
+				var fs := _hud.frame_stats()
+				_barrage["last120_avg_ms"] = fs["avg"]
+				_barrage["last120_max_ms"] = fs["max"]
+				_barrage["dissolved"] = power.queue.dissolved
+				_barrage["spent"] = power.spent()
+				_barrage["script_errors"] = _errors.count
+				print("BARRAGE " + JSON.stringify(_barrage))
+				if _cli.has("quit"):
+					get_tree().quit(0 if _errors.count == 0 else 1)
+		"full":
+			if f == 10:
+				power.fire_full(c + Vector2i(6, 6))
+		"lift":
+			if f == 5:
+				power.toggle_lift(c + Vector2i(8, 6), _body_rect())
+	if str(_cli["demo"]) == "lift" and power.lift.holding():
+		_hover_cell = c + Vector2i(4, -10)
 
 
 func _in_reach(c: Vector2i) -> bool:
@@ -383,8 +487,9 @@ func _finish_autopilot() -> void:
 # ---- 镜头、光标与面板 ----
 
 func _update_camera(pos_cells: Vector2) -> void:
-	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index]))
+	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul
 	_camera.position = (pos_cells + body.size * 0.5) * TileSetFactory.TILE_PX
+	_camera.offset = feel.offset / _camera.zoom.x
 
 
 func _view_rect() -> Rect2:
@@ -394,6 +499,14 @@ func _view_rect() -> Rect2:
 
 func _draw_cursor() -> void:
 	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
+	# 全力档：预览化尘范围（正式素材 ui.range_preview 到位前先画虚线圈）
+	if power != null and power.tier.is_area() and not power.lift.holding():
+		var center := pos + Vector2.ONE * TileSetFactory.TILE_PX * 0.5
+		var r := power.tier.dissolve_radius * TileSetFactory.TILE_PX
+		var col := Color("#8ce0c8", 0.45 if _in_reach(_hover_cell) and power.cooldown_left <= 0.0 else 0.15)
+		for k in 48:
+			if k % 2 == 0:
+				_cursor.draw_arc(center, r, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, col, 1.5)
 	var tex := art.texture("ui.tile_select")
 	if tex == null:
 		_cursor.draw_rect(Rect2(pos, Vector2.ONE * TileSetFactory.TILE_PX), Color(1, 1, 1, 0.8), false, 1.0)
@@ -454,6 +567,9 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 		"光标 (%d, %d) %s   放置：%s   自身位格：蜕凡初期" % [
 			grid.shape.wrap_x(_hover_cell.x), _hover_cell.y, data.text(hover_id) if hover_id != "" else "空",
 			data.text(registry.id_of(_place_choices[_place_index])) if not _place_choices.is_empty() else "-"],
+		"出力 %s   化尘队列 %d 格   已化尘 %d  位格挡下 %d   灵机消耗 %d   全力一击 %d 次（上次 %d 格）" % [
+			"全力" if power.tier.is_area() else "收敛", power.queue.pending(), power.queue.dissolved,
+			power.queue.resisted, power.spent(), power.strikes, power.last_strike_cells],
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])

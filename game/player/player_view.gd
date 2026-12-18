@@ -26,6 +26,8 @@ var art: ArtManifest
 var flying := false
 var on_floor := false
 var velocity := Vector2.ZERO
+## 正在用力场托举地形
+var holding := false
 
 var anim := "idle"
 var frame := 0
@@ -75,7 +77,9 @@ func state_anim() -> String:
 	if flying:
 		return "fly_fast" if velocity.length() > FAST_FLY_SPEED else "fly"
 	if on_floor:
-		return "run" if absf(velocity.x) > RUN_SPEED else "idle"
+		if absf(velocity.x) > RUN_SPEED:
+			return "run"
+		return "lift" if holding and _has_anim("lift") else "idle"
 	return "jump" if velocity.y < 0.0 else "fall"
 
 

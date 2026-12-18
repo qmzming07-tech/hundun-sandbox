@@ -1,0 +1,252 @@
+class_name PowerController
+extends RefCounted
+## 把玩家的出手（收敛逐格化尘、全力一击、力场托举）接到模拟层（DissolveQueue、TerrainLift），
+## 再把模拟层的结果接到表现（FxLayer、CameraFeel、LiftView、主角动作）。
+## 不含规则：位格与消耗都在 core/power，逐格执行在 sim/power。
+
+## 打击感参数（暂定，按试玩反馈调）
+const FULL_HITSTOP := 0.075
+const FULL_SHAKE := 0.8
+const FULL_PUNCH_ZOOM := 0.7
+const FULL_PUNCH_HOLD := 0.35
+const EMPTY_SHAKE := 0.25
+const CELL_SHAKE := 0.05
+const RESIST_SHAKE := 0.12
+const LIFT_SHAKE := 0.3
+const LIFT_HITSTOP := 0.04
+const DROP_SHAKE := 0.4
+## 托举时，地形中心离主角最远多少格
+const LIFT_REACH := 22.0
+## 托举的地形跟随光标的快慢（越大越跟手）
+const LIFT_FOLLOW := 14.0
+
+signal message(text: String)
+
+## 方块 id → 显示名（main 设为 WorldData.text）；未设置时显示 id
+var describe: Callable
+
+var tier := PowerTier.of(PowerTier.Tier.RESTRAINED)
+var queue: DissolveQueue
+var lift: TerrainLift
+var feel: CameraFeel
+var fx: FxLayer
+var lift_view: LiftView
+var tile_art: TileArt
+var actor_rank: RankValue
+var scheduler: FrameBudgetScheduler
+var grid: WorldGrid
+
+## 蓄力中剩余秒数；< 0 表示没有在蓄力
+var windup_left := -1.0
+var cooldown_left := 0.0
+## 全力一击的统计（HUD 与测试用）
+var strikes := 0
+var last_strike_cells := 0
+
+var _windup_cell := Vector2i.ZERO
+var _strike_center_px := Vector2.ZERO
+var _strike_seed := 1
+## 托举中的地形左上角（像素，可视坐标，平滑跟随）
+var _lift_px := Vector2.ZERO
+var _lift_offset := Vector2i.ZERO
+var _last_resist_msg_ms := -10000
+
+
+func _init(p_scheduler: FrameBudgetScheduler, p_rank: RankValue, p_feel: CameraFeel) -> void:
+	scheduler = p_scheduler
+	actor_rank = p_rank
+	feel = p_feel
+
+
+## 换世界：清空队列、丢弃托举中的地形（旧网格不再使用）。
+func set_world(p_grid: WorldGrid) -> void:
+	if queue != null:
+		queue.clear()
+	if lift != null:
+		lift.discard()
+	grid = p_grid
+	queue = DissolveQueue.new(grid, scheduler, actor_rank)
+	queue.cell_dissolved.connect(_on_dissolved)
+	queue.cell_resisted.connect(_on_resisted)
+	lift = TerrainLift.new(grid, actor_rank)
+	lift.cell_resisted.connect(_on_resisted.bind(PowerTier.Tier.RESTRAINED))
+	lift.cell_crushed.connect(_on_crushed)
+	windup_left = -1.0
+	if lift_view != null:
+		lift_view.show_piece(null, tile_art)
+	if fx != null:
+		fx.clear()
+
+
+func spent() -> int:
+	return (queue.spent if queue != null else 0) + (lift.spent if lift != null else 0)
+
+
+func set_tier(t: PowerTier.Tier) -> void:
+	tier = PowerTier.of(t)
+	windup_left = -1.0
+	if fx != null:
+		fx.charge_progress = -1.0
+
+
+func toggle_tier() -> void:
+	set_tier(PowerTier.next(tier.tier))
+
+
+## 收敛：化尘一格（拖动时每格调用一次）。
+func restrained_break(cell: Vector2i) -> void:
+	queue.strike(cell, PowerTier.of(PowerTier.Tier.RESTRAINED))
+
+
+## 全力：开始蓄力。蓄力期间目标跟随光标（update 里传入），蓄满后自动出手。返回是否开始。
+func begin_full(cell: Vector2i) -> bool:
+	if windup_left >= 0.0 or cooldown_left > 0.0:
+		return false
+	_windup_cell = cell
+	windup_left = tier.windup
+	if windup_left <= 0.0:
+		fire_full(cell)
+	return true
+
+
+## 全力一击立即出手（蓄力结束时调用；测试与演示也直接调用）。
+func fire_full(cell: Vector2i) -> int:
+	var full := PowerTier.of(PowerTier.Tier.FULL)
+	windup_left = -1.0
+	cooldown_left = full.cooldown
+	_strike_seed += 1
+	_strike_center_px = (Vector2(cell) + Vector2.ONE * 0.5) * TileSetFactory.TILE_PX
+	var n := queue.strike(cell, full, _strike_seed)
+	strikes += 1
+	last_strike_cells = n
+	if fx != null:
+		fx.charge_progress = -1.0
+		fx.shockwave(_strike_center_px, n > 0)
+	if n > 0:
+		feel.hitstop(FULL_HITSTOP)
+		feel.shake(FULL_SHAKE)
+		feel.punch_zoom(FULL_PUNCH_ZOOM, FULL_PUNCH_HOLD)
+	else:
+		feel.shake(EMPTY_SHAKE)
+	return n
+
+
+## 力场：没在托举时托起光标处的地形，正在托举时放下。avoid 为主角碰撞盒（格，可视坐标）。
+func toggle_lift(cell: Vector2i, avoid: Rect2) -> void:
+	if lift.holding():
+		drop_lift(avoid)
+		return
+	var p := lift.grab(cell, tier)
+	if p == null:
+		message.emit("这里没有能托起的地形")
+		return
+	_lift_offset = cell - p.origin
+	_lift_px = Vector2(p.origin * TileSetFactory.TILE_PX)
+	feel.shake(LIFT_SHAKE)
+	feel.hitstop(LIFT_HITSTOP)
+	if fx != null:
+		for l: Vector2i in p.filled():
+			fx.lift_dust(p.origin + l, p.tile_at(l.x, l.y))
+	if lift_view != null:
+		lift_view.show_piece(p, tile_art)
+		lift_view.position = _lift_px
+
+
+func drop_lift(avoid: Rect2) -> Dictionary:
+	if not lift.holding():
+		return {}
+	var at := lift_top_left()
+	var size := lift.piece.size
+	var r := lift.drop(at, avoid)
+	feel.shake(DROP_SHAKE)
+	if fx != null and int(r["crushed"]) > 0:
+		fx.shockwave((Vector2(at) + Vector2(size) * 0.5) * TileSetFactory.TILE_PX, false)
+	if lift_view != null:
+		lift_view.show_piece(null, tile_art)
+	return r
+
+
+## 放回原处（右键取消、存档前）。
+func cancel_lift() -> void:
+	if lift != null and lift.holding():
+		lift.cancel()
+		if lift_view != null:
+			lift_view.show_piece(null, tile_art)
+
+
+## 托举中的地形当前对齐到的格（左上角）。
+func lift_top_left() -> Vector2i:
+	return Vector2i((_lift_px / TileSetFactory.TILE_PX).round())
+
+
+## 存档前：把正在化尘的格子全部做完，把托举中的地形放回原处，保证存档里不缺方块。
+func before_save() -> void:
+	queue.flush()
+	cancel_lift()
+
+
+## 每帧调用。hover 为光标所在格，body 为主角（用于托举距离与碰撞避让）。
+func update(dt: float, hover: Vector2i, body: Body) -> void:
+	cooldown_left = maxf(0.0, cooldown_left - dt)
+	if windup_left >= 0.0:
+		_windup_cell = hover
+		windup_left -= dt
+		if fx != null:
+			fx.charge_center = (Vector2(hover) + Vector2.ONE * 0.5) * TileSetFactory.TILE_PX
+			fx.charge_radius_px = tier.dissolve_radius * TileSetFactory.TILE_PX
+			fx.charge_progress = 1.0 - maxf(0.0, windup_left) / maxf(0.001, tier.windup)
+		if windup_left <= 0.0:
+			fire_full(_windup_cell)
+	if not feel.frozen():
+		queue.advance(dt)
+	if lift.holding():
+		_follow(dt, hover, body)
+
+
+func _follow(dt: float, hover: Vector2i, body: Body) -> void:
+	var c := body.center()
+	var h := Vector2(hover) + Vector2.ONE * 0.5
+	var d := Vector2(grid.shape.delta_x(c.x, h.x), h.y - c.y)
+	if d.length() > LIFT_REACH:
+		d = d.normalized() * LIFT_REACH
+	var target_center := c + d - Vector2.ONE * 0.5
+	var target_px := (target_center - Vector2(_lift_offset)) * TileSetFactory.TILE_PX
+	# 可视坐标不取模，主角穿过接缝后用最短路把目标挪到同一侧
+	var w_px := float(grid.shape.width_cells * TileSetFactory.TILE_PX)
+	target_px.x = _lift_px.x + wrapf(target_px.x - _lift_px.x, -w_px * 0.5, w_px * 0.5)
+	_lift_px = _lift_px.lerp(target_px, 1.0 - exp(-LIFT_FOLLOW * dt))
+	if lift_view != null:
+		lift_view.position = _lift_px + Vector2(0, sin(Time.get_ticks_msec() / 260.0) * 1.5)
+		var at := lift_top_left()
+		var blocked: Array[Vector2i] = []
+		var avoid := Rect2(body.position, body.size)
+		for l: Vector2i in lift.piece.filled():
+			var g := at + l
+			if grid.get_fg(g.x, g.y) != TileRegistry.AIR or lift._overlaps(g, avoid):
+				blocked.append(l)
+		lift_view.blocked = blocked
+
+
+func _on_dissolved(x: int, y: int, tile: int, t: int) -> void:
+	var heavy := t == PowerTier.Tier.FULL
+	if fx != null:
+		var from := _strike_center_px if heavy else Vector2(x, y - 1) * TileSetFactory.TILE_PX
+		fx.dissolve(Vector2i(x, y), tile, from, heavy)
+	if not heavy:
+		feel.shake(CELL_SHAKE)
+
+
+func _on_resisted(x: int, y: int, tile: int, _t: int = 0) -> void:
+	if fx != null:
+		fx.resisted(Vector2i(x, y), tile)
+	feel.shake(RESIST_SHAKE * (0.3 if feel.trauma > 0.5 else 1.0))
+	var now := Time.get_ticks_msec()
+	if now - _last_resist_msg_ms > 800:
+		_last_resist_msg_ms = now
+		var id := grid.registry.id_of(tile)
+		message.emit("%s：位格不足，作用无效" % (describe.call(id) if describe.is_valid() else id))
+
+
+func _on_crushed(x: int, y: int, tile: int) -> void:
+	if fx != null:
+		fx.crushed(Vector2i(x, y), tile)
