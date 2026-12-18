@@ -2,7 +2,8 @@ class_name DebugHud
 extends CanvasLayer
 ## 调试面板：帧率、帧耗时、调度器、chunk 统计、位置与操作说明。F3 切换。
 
-const HELP := "A/D 移动  空格 跳  F 飞行（W/S 升降，Shift 加速）  左键 破坏  右键 放置  Q 换方块\n" + \
+const HELP := "A/D 移动  空格 跳  F 飞行（W/S 升降，Shift 加速）  左键 化尘  右键 放置  Q 换方块\n" + \
+	"R 切换出力（1 收敛 / 2 全力）  E 或中键 力场托举 / 放下（托举时右键放回原处）\n" + \
 	"滚轮 缩放  F5 存档  F9 读档  F7 新种子  F10 自动绕星一圈  F3 面板"
 
 var _label: Label
@@ -21,9 +22,16 @@ func _ready() -> void:
 	style.bg_color = Color(0, 0, 0, 0.55)
 	style.set_content_margin_all(8)
 	panel.add_theme_stylebox_override("panel", style)
+	# 动态文字与操作说明分成两个 Label：说明只排版一次。整段中文每 0.2 秒重新排版会造成可见的掉帧。
+	var box := VBoxContainer.new()
+	panel.add_child(box)
 	_label = Label.new()
 	_label.add_theme_font_size_override("font_size", 14)
-	panel.add_child(_label)
+	box.add_child(_label)
+	var help := Label.new()
+	help.add_theme_font_size_override("font_size", 14)
+	help.text = "\n" + HELP
+	box.add_child(help)
 	add_child(panel)
 
 
@@ -56,4 +64,6 @@ func refresh(delta: float, text_lines: PackedStringArray) -> void:
 	if _accum < 0.2:
 		return
 	_accum = 0.0
-	_label.text = "\n".join(text_lines) + "\n\n" + HELP
+	var text := "\n".join(text_lines)
+	if text != _label.text:
+		_label.text = text
