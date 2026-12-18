@@ -15,6 +15,8 @@
 | 托举 | `power/terrain_lift.gd` | 力场托举：整片取出前景方块、整体放下、撞上的格子碾碎 |
 | 实体 | `entity/body.gd`、`entity/body_physics.gd`、`entity/player_motor.gd` | 矩形碰撞（子步防穿墙、自动迈台阶）、行走与飞行 |
 | 敌人 | `entity/creature.gd`、`entity/creature_field.gd` | 敌人的身体与简单行为；主角周围的生成、移除与攻击结算（先过 CombatRule，ADR 0008） |
+| 修士 | `entity/actor.gd` | 一位可操控的修士：身体、运动、位格、修行状态与修行动作；输入意图进、事件码出（ADR 0010） |
+| 世界会话 | `session/world_session.gd` | 模拟统一推进、重伤、地形放置入口、世界时钟；可容纳多个 Actor（ADR 0010） |
 | 存档 | `save/world_save.gd`、`save/character_save.gd`、`save/save_migrator.gd`、`save/save_slot.gd` | 世界种子 + chunk 差分；角色档分离（角色档 v2 含修行状态）；版本号与迁移；原子写入 |
 
 测试在 `tests/sim/`，接缝、存读档往返、绕星一圈都有用例。

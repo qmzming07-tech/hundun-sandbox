@@ -15,9 +15,7 @@ const ZOOM_LEVELS: Array[float] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
 const CULTIVATION_ID := "cultivation.tuifan"
 const STONE_ID := "item.lingshi.low"
 ## 纳灵、修炼时身体要基本静止（格/秒）
-const STILL_SPEED := 2.0
 ## 纳灵时每隔多久重新数一次附近的灵石脉（秒）
-const VEIN_SCAN_INTERVAL := 0.5
 ## 被同阶敌人打中：震屏、击退（格/秒）、受击变红多久
 const PLAYER_HIT_SHAKE := 0.3
 const PLAYER_KNOCKBACK := Vector2(14.0, -10.0)
@@ -36,21 +34,31 @@ const DEBUG_STONES := 5
 
 var data := WorldData.new()
 var registry: TileRegistry
-var grid: WorldGrid
 var scheduler := FrameBudgetScheduler.new(FRAME_BUDGET_USEC)
-var streamer: ChunkStreamer
-var motor := PlayerMotor.new()
-var body := Body.new()
-var player_rank := RankValue.new(PLAYER_RANK.x, PLAYER_RANK.y)
+## 模拟统一从 session 推进（审查 0004 F7）；本节点只负责输入、表现与提示
+var session: WorldSession
+## 本地主角（1c 起 id 为角色档的稳定 ID）
+var player: Actor
+var body: Body:
+	get: return player.body
+var player_rank: RankValue:
+	get: return player.rank
+var cultivation: Cultivation:
+	get: return player.cultivation
+var activity: String:
+	get: return player.activity
+var grid: WorldGrid:
+	get: return session.grid if session != null else null
+var streamer: ChunkStreamer:
+	get: return session.streamer
+var creatures: CreatureField:
+	get: return session.creatures
 var slot := SaveSlot.new()
 var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
 var settings := GameSettings.new()
 var power: PowerController
-var cultivation: Cultivation
-var creatures: CreatureField
 ## 纳灵 / 炼化 / 修炼中的哪一个（"" 表示都没有）
-var activity := ""
 
 var art := ArtManifest.load_default()
 var _renderer: ChunkRenderer
@@ -86,17 +94,11 @@ var _barrage := {}
 ## 本帧脚本工作耗时（物理步 + 每帧逻辑 + 调度器），不含引擎渲染
 var _work_usec := 0
 ## 方块序号 -> 化尘时收取的物品 id；能算作灵石脉的方块序号
-var _drops := {}
-var _vein_tiles := {}
-var _veins_near := 0
-var _vein_scan_left := 0.0
 var _hurt_flash := 0.0
-var _spawn_x := 0.0
 var _last_guard_msg_ms := -10000
 ## 重要提示还要保留多久（秒）；期间普通提示只打印、不覆盖
 var _message_lock := 0.0
 ## 自动停下的修行（转化率到上限、灵石炼完）：按键松开前不再重新开始，也不再提示
-var _auto_stopped := ""
 ## 本次运行是否已经提示过“同阶相争会受伤”
 var _contest_hint_shown := false
 ## 敌人打中主角的累计统计（HUD 与测试用）
@@ -130,10 +132,13 @@ func _ready() -> void:
 	if not data.load_overlay():
 		_fatal("draft-data 加载失败：\n" + "\n".join(data.errors))
 		return
-	cultivation = Cultivation.from_data(data, CULTIVATION_ID, player_rank)
-	if not cultivation.problems().is_empty():
-		_fatal("修行参数有误：\n" + "\n".join(cultivation.problems()))
+	var rank := RankValue.new(PLAYER_RANK.x, PLAYER_RANK.y)
+	var cult := Cultivation.from_data(data, CULTIVATION_ID, rank)
+	if not cult.problems().is_empty():
+		_fatal("修行参数有误：\n" + "\n".join(cult.problems()))
 		return
+	player = Actor.new("actor.local", rank, cult)
+	player.refine_item = data.entry(STONE_ID)
 	if _cli.has("conversion"):
 		cultivation.set_conversion(float(_cli["conversion"]))
 	if _cli.has("lingji"):
@@ -146,12 +151,12 @@ func _ready() -> void:
 	for i in range(1, registry.size()):
 		if registry.rank_of(i).is_mundane():
 			_place_choices.append(i)
-	for item: Dictionary in data.table("items"):
-		var t := registry.index_of(str(item.get("from_tile", "")))
-		if t > 0:
-			_drops[t] = str(item["id"])
-			if int(item.get("refine_yield", 0)) > 0:
-				_vein_tiles[t] = true
+	session = WorldSession.new(data, registry, scheduler)
+	session.creatures_enabled = not _cli.has("no_creatures")
+	session.add_actor(player)
+	session.attacked.connect(_on_player_attacked)
+	session.knocking_out.connect(func(_a: Actor) -> void: power.cancel_lift())
+	session.knocked_out.connect(_on_knocked_out)
 
 	var back_layer := CanvasLayer.new()
 	back_layer.layer = -10
@@ -180,7 +185,7 @@ func _ready() -> void:
 	add_child(_fx)
 	power = PowerController.new(scheduler, player_rank, feel)
 	power.cultivation = cultivation
-	power.drops = _drops
+	power.drops = session.drops
 	power.creatures_hit.connect(_on_creatures_hit)
 	power.fx = _fx
 	power.lift_view = _lift_view
@@ -263,19 +268,12 @@ func _fatal(text: String) -> void:
 
 # ---- 世界的建立与替换 ----
 
-func _make_generator(seed: int, shape: WorldShape) -> ChunkGenerator:
-	return TerrainGenerator.new(seed, shape, registry)
-
-
 func _new_world(seed: int) -> void:
-	var gen := _make_generator(seed, WorldShape.new()) as TerrainGenerator
-	_install_grid(WorldGrid.new(gen, registry))
 	# 出生点放在接缝左侧不远处，向右走几步就能验证接缝
-	var x := grid.shape.wrap_xf(float(_cli.get("x", grid.shape.width_cells - 40)))
-	_spawn_x = x
-	body.position = Vector2(x, _spawn_y(floori(x)))
-	body.velocity = Vector2.ZERO
-	body.flying = false
+	var shape := WorldShape.new()
+	session.new_world(seed, float(_cli.get("x", shape.width_cells - 40)), shape)
+	_bind_grid()
+	session.put_at_spawn(player)
 	if _cli.has("y"):
 		# 调试截图用：指定高度并悬停飞行
 		body.position.y = float(_cli["y"])
@@ -284,30 +282,13 @@ func _new_world(seed: int) -> void:
 	_say("新世界：种子 %d" % seed)
 
 
-func _spawn_y(x: int) -> float:
-	for y in grid.shape.height_cells:
-		for dx in range(0, ceili(body.size.x) + 1):
-			if grid.is_solid(x + dx, y):
-				return float(y) - body.size.y - 0.01
-	return 0.0
-
-
-func _install_grid(g: WorldGrid) -> void:
-	scheduler.clear()
-	grid = g
-	if streamer == null:
-		streamer = ChunkStreamer.new(grid, scheduler)
-	else:
-		streamer.reset()
-		streamer.grid = grid
+## session 换了网格之后，把表现层接上新网格。
+func _bind_grid() -> void:
+	session.set_invulnerable(autopilot.active)
 	if _renderer.grid == null:
 		_renderer.setup(grid, scheduler, _tile_art)
 	else:
 		_renderer.bind_grid(grid)
-	creatures = CreatureField.new(grid, data.table("creatures"), grid.world_seed)
-	creatures.vein_tiles = _vein_tiles
-	creatures.enabled = not _cli.has("no_creatures")
-	creatures.player_invulnerable = autopilot.active
 	power.creatures = creatures
 	power.set_world(grid)
 	_creature_view.field = creatures
@@ -338,7 +319,7 @@ func _load_game() -> bool:
 	if docs["error"] != "":
 		_say(docs["error"])
 		return false
-	var r := WorldSave.deserialize(docs["world"], registry, _make_generator)
+	var r := WorldSave.deserialize(docs["world"], registry, session.make_generator)
 	if not r.ok:
 		_say("读档失败：" + r.error)
 		return false
@@ -349,8 +330,9 @@ func _load_game() -> bool:
 		_say("读档失败：" + err)
 		return false
 	cultivation.apply_dict(probe_cult.to_dict())
-	activity = ""
-	_install_grid(r.grid)
+	player.stop_activity()
+	session.install_grid(r.grid)
+	_bind_grid()
 	body.position = probe.position
 	body.velocity = probe.velocity
 	body.flying = probe.flying
@@ -365,7 +347,7 @@ func _physics_process(dt: float) -> void:
 	if grid == null:
 		return
 	var t0 := Time.get_ticks_usec()
-	var intent := PlayerMotor.Intent.new()
+	var intent := Actor.Intent.new()
 	if autopilot.active:
 		autopilot.drive(body, grid, intent)
 	else:
@@ -375,10 +357,7 @@ func _physics_process(dt: float) -> void:
 		intent.toggle_fly = Input.is_action_just_pressed("toggle_fly")
 	_prev_pos = body.position
 	# 顿帧：主角与物理停住一瞬（特效同样暂停，震屏照常）
-	if not feel.frozen():
-		motor.step(body, intent, grid, dt)
-		for h: CreatureField.Hit in creatures.step(dt, body, player_rank, cultivation):
-			_on_player_attacked(h)
+	session.step(dt, {player.id: intent}, feel.frozen())
 	_curr_pos = body.position
 	if autopilot.active and autopilot.after_step(body, grid):
 		_finish_autopilot()
@@ -530,11 +509,7 @@ func _handle_edit_input() -> void:
 	for c in _place_stroke.collect(placing, _hover_cell):
 		if _place_choices.is_empty() or not _in_reach(c):
 			continue
-		# 不能把方块放进自己身体里（按可视坐标比较，接缝两侧都算）
-		var cell_rect := Rect2(Vector2(c), Vector2.ONE)
-		var body_rect := Rect2(Vector2(float(c.x) + grid.shape.delta_x(float(c.x), body.position.x), body.position.y), body.size)
-		if not cell_rect.intersects(body_rect):
-			grid.place_cell(c.x, c.y, _place_choices[_place_index])
+		session.place_block(player, c, _place_choices[_place_index])
 
 
 ## 主角碰撞盒（格，逻辑坐标），托举放下时避让用。
@@ -603,76 +578,37 @@ func _run_demo() -> void:
 
 func _start_autopilot() -> void:
 	autopilot.start(body, scheduler)
-	if creatures != null:
-		creatures.player_invulnerable = true
+	session.set_invulnerable(true)
 
 
-func _is_still() -> bool:
-	return body.velocity.length() < STILL_SPEED and (body.on_floor or body.flying)
-
-
-## 每帧：按住 C 纳灵、V 炼化、X 修炼（三者互斥，按优先顺序取一个）；体魄恢复。
+## 每帧：按住 C 纳灵、V 炼化、X 修炼（三者互斥，按优先顺序取一个）；体魄恢复。规则在 Actor，这里只读按键、出提示。
 func _update_cultivation(delta: float) -> void:
-	cultivation.regen(delta)
-	var want := ""
-	if _auto_stopped != "" and not Input.is_action_pressed(_action_of(_auto_stopped)):
-		_auto_stopped = ""
-	if not autopilot.active and not power.lift.holding():
-		if Input.is_action_pressed("cultivate"):
-			want = "convert"
-		elif Input.is_action_pressed("refine"):
-			want = "refine"
-		elif Input.is_action_pressed("absorb"):
-			want = "absorb"
-	if want != "" and want == _auto_stopped:
-		want = ""  # 刚自动停下：等松开按键，别立刻又提示“已到上限”盖掉突破提示
-	if want != "" and not _is_still():
-		if activity == "" or Input.is_action_just_pressed(_action_of(want)):
-			_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
-		want = ""
-	if want != activity and activity == "refine":
-		cultivation.cancel_refine()
-	if want != activity and want != "":
-		_explain_start(want)
-	activity = want
-	match activity:
-		"absorb":
-			_vein_scan_left -= delta
-			if _vein_scan_left <= 0.0:
-				_vein_scan_left = VEIN_SCAN_INTERVAL
-				var limit := int(cultivation.params.get("absorb", {}).get("max_veins", 40))
-				_veins_near = creatures.count_veins(Vector2i(body.center().floor()), cultivation.absorb_radius(), limit)
-			cultivation.absorb(delta, _veins_near)
-		"refine":
-			var got := cultivation.refine_step(delta, data.entry(STONE_ID))
-			if got > 0.0:
-				_say("炼化一块%s，得灵机 %d（有限炼化，只取其中一半）" % [data.text(STONE_ID), roundi(got)])
-			elif cultivation.refine_left < 0.0:
-				_auto_stopped = activity
-				activity = ""
-		"convert":
-			if cultivation.convert_step(delta) <= 0.0 or cultivation.at_cap():
-				_auto_stopped = activity
-				activity = ""
+	var intent := Actor.Intent.new()
+	for a: String in Actor.ACTIVITIES:
+		if Input.is_action_pressed(_action_of(a)):
+			intent.held.append(a)
+		if Input.is_action_just_pressed(_action_of(a)):
+			intent.pressed.append(a)
+	var allowed := not autopilot.active and not power.lift.holding()
+	var events: Dictionary = session.update_activities(delta, {player.id: intent}, {player.id: allowed})
+	for e: Dictionary in events.get(player.id, []):
+		match str(e["code"]):
+			"need_still":
+				_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
+			"no_item":
+				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(STONE_ID))
+			"lingji_full":
+				_say("灵机已满，炼化不进去了")
+			"at_cap":
+				_say("转化率已到本阶段上限 %d%%（往后到九成九与一点真在阶段 4 开放）" % roundi(cultivation.stage_cap() * 100.0))
+			"no_lingji":
+				_say("没有灵机可以投入转化")
+			"refined":
+				_say("炼化一块%s，得灵机 %d（有限炼化，只取其中一半）" % [data.text(STONE_ID), roundi(float(e["amount"]))])
 
 
 func _action_of(a: String) -> String:
 	return {"absorb": "absorb", "refine": "refine", "convert": "cultivate"}[a]
-
-
-## 刚开始某项修行时，说明为什么做不了（只在开头说一次）。
-func _explain_start(want: String) -> void:
-	match want:
-		"refine":
-			if cultivation.item_count(STONE_ID) <= 0:
-				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(STONE_ID))
-			elif cultivation.lingji >= cultivation.capacity() - 1e-6:
-				_say("灵机已满，炼化不进去了")
-		"convert":
-			if cultivation.at_cap():
-				_say("转化率已到本阶段上限 %d%%（往后到九成九与一点真在阶段 4 开放）" % roundi(cultivation.stage_cap() * 100.0))
-			elif cultivation.lingji <= 0.0:
-				_say("没有灵机可以投入转化")
 
 
 func _refresh_cult_hud(delta: float) -> void:
@@ -709,7 +645,7 @@ func _on_sub_rank_changed(_old: int, _new: int) -> void:
 
 
 ## 敌人打主角：被位格挡下（不耗灵机）或同阶伤到体魄。
-func _on_player_attacked(h: CreatureField.Hit) -> void:
+func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	var from_px := h.creature.body.center().x * TileSetFactory.TILE_PX
 	var me_px := body.center() * TileSetFactory.TILE_PX
 	# 敌人的 x 按最短路搬到主角这一侧
@@ -732,20 +668,15 @@ func _on_player_attacked(h: CreatureField.Hit) -> void:
 	feel.shake(PLAYER_HIT_SHAKE)
 	var away := signf(me_px.x - from_px)
 	body.velocity = Vector2(PLAYER_KNOCKBACK.x * (away if away != 0.0 else 1.0), PLAYER_KNOCKBACK.y)
-	if h.knocked_out:
-		_knockout(h.creature.id)
 
 
-## 重伤：损失一部分灵机，回到出生点（日常死亡的完整处理随难度模式在阶段 4 做）。
+## 重伤（测试与调试也直接调用）：规则在 WorldSession.knockout，表现在 _on_knocked_out。
 func _knockout(by_id: String) -> void:
+	session.knockout(player, by_id)
+
+
+func _on_knocked_out(_a: Actor, by_id: String, lost: float) -> void:
 	knockouts += 1
-	power.cancel_lift()
-	var lost := cultivation.knockout()
-	activity = ""
-	body.position = Vector2(_spawn_x, _spawn_y(floori(_spawn_x)))
-	body.velocity = Vector2.ZERO
-	body.flying = false
-	creatures.clear()
 	_after_teleport()
 	_say("被%s打成重伤，失去 %d 灵机，回到出生点" % [data.text(by_id), roundi(lost)], IMPORTANT_MESSAGE_HOLD)
 
@@ -767,8 +698,7 @@ func _on_creatures_hit(hits: Array) -> void:
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:
-	var d := Vector2(grid.shape.delta_x(body.center().x, c.x + 0.5), c.y + 0.5 - body.center().y)
-	return d.length() <= reach
+	return session.in_reach(player, c, reach)
 
 
 func _mouse_cell() -> Vector2i:
@@ -948,7 +878,7 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 		"敌人 %d（砂甲虫 %d、灵化兽 %d）  击杀 %d   挨打：挡下 %d、受伤 %d、重伤 %d   纳灵 %.0f  炼化 %.0f  投入转化 %.0f  附近灵石脉 %d" % [
 			creatures.alive_count(), creatures.alive_count("creature.sand_crawler"), creatures.alive_count("creature.spirit_beast"),
 			creatures.killed, player_guarded, player_hurt, knockouts, cultivation.absorbed_total, cultivation.refined_total,
-			cultivation.invested_total, _veins_near],
+			cultivation.invested_total, player.veins_near],
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])
