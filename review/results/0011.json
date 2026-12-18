@@ -1,0 +1,33 @@
+{
+  "packet": "0011",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #21，基线为 PR #20 的 57e0d6e，实现 0a683a7，复审头 2809ae8726ce25fa4533ddbf08ce9ae1566cf88971399490ea3a83e5491dcb10，world-data 7e597a7。隔离运行 tools/run_tests.sh 退出 0，Godot 4.8 全部 329 例及绕星冒烟通过。0010 六项原复现均通过，原两项阻塞解除。越界箱创建及小数坐标被拒，满包采矿保留矿格且不扣灵机，击杀只报告实收数。独立使用 SaveStore 三次写盘重开，满包加 2 枚待领后分次领取 1、1、0，无重复。箱包转移重读合计 3979，5000–9000 共 4001 个基点往返通过。补测发现当前版本异常档可静默丢失数据，失败恢复和组合事务仍有缺口，建议修复后再合并。以下为人工构造异常文档或接口调用，未发现正常重开时自动丢物。未做断电或长期手玩测试。",
+  "findings": [
+    {
+      "id":"F1","severity":"major","category":"correctness","file":"core/item/item_stack.gd","line":93,
+      "issue":"v5 装备储物袋并放入 17 枚灵石后序列化，仅删除 inventory.equip.storage.stacks[0].contents，CharacterSave.apply 成功，袋子变空。另从原档仅删除 equip.storage 也能成功，袋子和灵石一起消失。inventory.gd:293 只遍历档中存在的装备位，未区分缺失和明确为空。后续存盘可能固化损失。",
+      "suggestion":"对当前格式的容器物品要求显式 contents，按存档布局核对必需装备位。布局新增槽位通过版本迁移补齐。分别测试上述两种缺失应报错且不改当前角色，合法空袋和旧档应正常读取。"
+    },
+    {
+      "id":"F2","severity":"major","category":"correctness","file":"sim/save/character_save.gd","line":162,
+      "issue":"只检查 cultivation 键是否存在，空字典无条件走旧档开局分支。实测向修为 8200 基点的对象应用 cultivation 为空字典的 v5 文档，返回成功并重置为 5000。当前格式损坏时会被当作新角色状态。",
+      "suggestion":"根据实际迁移链限定 v1 空修行数据的兼容分支，当前版本验证 conversion_bp 等必需字段后再应用。补测 v5 空字典拒绝且原状态保留、v1 迁移仍成功。"
+    },
+    {
+      "id":"F3","severity":"minor","category":"correctness","file":"sim/save/character_save.gd","line":160,
+      "issue":"失败后重放 to_dict 不能撤销信号或还原瞬态。对 refine_left=0.75 的现有角色应用 conversion_bp=9000、rebuild_left 为字符串 bad 的文档，返回错误，但 sub_rank_changed 已发出两次，refine_left 变成 -1。主流程用临时对象降低了影响，直接调用 apply 仍违反失败不改对象的约定。",
+      "suggestion":"在独立对象中完成全部解析和校验，成功后再一次性应用。增加失败时信号计数为零、瞬态计时保持不变的测试。"
+    },
+    {
+      "id":"F4","severity":"major","category":"architecture","file":"core/item/inventory.gd","line":115,
+      "issue":"待领取计数未纳入 inv.roots() 的事务快照。实测先 stash 7 枚，在 InventoryTx.run(inv.roots(), ...) 回调中 claim_pending 后返回 cancel，随身格回滚为空，待领也为空，合计从 7 降为 0。当前 WorldSession 单独领取正常，风险在后续将领取与其他步骤组合时触发。",
+      "suggestion":"提供同时快照 pending 与容器的库存事务入口，或在仅覆盖容器的事务期间禁止改变 pending。补测领取、暂存后取消时总量和待领分布均不变，以及成功时仅结算一次。"
+    },
+    {
+      "id":"F5","severity":"minor","category":"correctness","file":"core/item/inventory_tx.gd","line":44,
+      "issue":"快照只保存 extra 的深拷贝，回滚却清空当前引用。两叠初始分别为 {x:1} 和 {y:2}，回调将 a.extra 赋为 b.extra 后取消，回滚后两叠都为 {y:2}，a.extra 与原字典的 is_same 为 false。原位修改的用例覆盖不到引用替换。",
+      "suggestion":"快照同时保存原字典引用和深拷贝。回滚先恢复原引用，再原位恢复数据。增加替换引用及跨叠共用引用后取消的测试，核对两叠数据和原引用身份。"
+    }
+  ]
+}
