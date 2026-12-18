@@ -20,7 +20,9 @@ var player_rank := RankValue.new(PLAYER_RANK.x, PLAYER_RANK.y)
 var slot := SaveSlot.new()
 var autopilot := Autopilot.new()
 
+var art := ArtManifest.load_default()
 var _renderer: ChunkRenderer
+var _backdrop: Backdrop
 var _player_view: PlayerView
 var _camera: Camera2D
 var _cursor: Node2D
@@ -28,6 +30,9 @@ var _hud: DebugHud
 var _error_label: Label
 
 var _prev_pos := Vector2.ZERO
+## 镜头 x 的连续累计值（格，不取模），给视差背景用；_cam_last 为上一帧取模后的镜头 x
+var _cam_unwrapped := 0.0
+var _cam_last := 0.0
 var _curr_pos := Vector2.ZERO
 var _zoom_index := 2
 var _place_choices: PackedInt32Array = []
@@ -71,11 +76,19 @@ func _ready() -> void:
 		if registry.rank_of(i).is_mundane():
 			_place_choices.append(i)
 
+	var back_layer := CanvasLayer.new()
+	back_layer.layer = -10
+	add_child(back_layer)
+	_backdrop = Backdrop.new()
+	_backdrop.art = art
+	back_layer.add_child(_backdrop)
 	_renderer = ChunkRenderer.new()
 	add_child(_renderer)
 	_player_view = PlayerView.new()
 	_player_view.size_px = body.size * TileSetFactory.TILE_PX
+	_player_view.art = art
 	add_child(_player_view)
+	_setup_mouse_cursor()
 	_cursor = Node2D.new()
 	_cursor.draw.connect(_draw_cursor)
 	add_child(_cursor)
@@ -84,6 +97,7 @@ func _ready() -> void:
 	_camera.make_current()
 	_hud = DebugHud.new()
 	add_child(_hud)
+	_hud.visible = not _cli.has("hide_hud")
 
 	var seed := int(_cli.get("seed", DEFAULT_SEED))
 	if not _cli.has("autopilot") and not _cli.has("seed") and slot.exists():
@@ -109,6 +123,10 @@ func _parse_cli() -> void:
 			_cli["quit"] = true
 		elif a.begins_with("--x="):
 			_cli["x"] = float(a.trim_prefix("--x="))
+		elif a == "--hide-hud":
+			_cli["hide_hud"] = true
+		elif a.begins_with("--y="):
+			_cli["y"] = float(a.trim_prefix("--y="))
 		elif a.begins_with("--zoom="):
 			_cli["zoom"] = float(a.trim_prefix("--zoom="))
 		elif a.begins_with("--screenshot="):
@@ -141,6 +159,10 @@ func _new_world(seed: int) -> void:
 	body.position = Vector2(x, _spawn_y(floori(x)))
 	body.velocity = Vector2.ZERO
 	body.flying = false
+	if _cli.has("y"):
+		# 调试截图用：指定高度并悬停飞行
+		body.position.y = float(_cli["y"])
+		body.flying = true
 	_after_teleport()
 	_say("新世界：种子 %d" % seed)
 
@@ -166,11 +188,14 @@ func _install_grid(g: WorldGrid) -> void:
 	else:
 		_renderer.bind_grid(grid)
 	_player_view.shape = grid.shape
+	_set_backdrop_levels()
 
 
 func _after_teleport() -> void:
 	_prev_pos = body.position
 	_curr_pos = body.position
+	_cam_last = body.center().x
+	_cam_unwrapped = _cam_last
 	_update_camera(body.position)
 	streamer.update(body.center(), true)
 	_renderer.update_view(_view_rect())
@@ -243,6 +268,9 @@ func _process(delta: float) -> void:
 	_update_camera(render_pos)
 	_player_view.position = render_pos * TileSetFactory.TILE_PX
 	_player_view.flying = body.flying
+	_player_view.on_floor = body.on_floor
+	_player_view.velocity = body.velocity
+	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
 	_renderer.update_view(view)
@@ -265,7 +293,7 @@ func _process(delta: float) -> void:
 		_save_screenshot(str(_cli["screenshot"]))
 
 
-## 调试用：--screenshot=路径 在第 30 帧截图后退出。
+## 调试用：--screenshot=路径 在第 30 帧截图后退出（可配合 --x= / --y= / --zoom= / --hide-hud 摆镜头）。
 func _save_screenshot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	var err := get_viewport().get_texture().get_image().save_png(path)
@@ -309,6 +337,8 @@ func _handle_edit_input() -> void:
 		if not _in_reach(c):
 			continue
 		var id := registry.id_of(grid.get_fg(c.x, c.y))
+		if _player_view.anim != "cast":
+			_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, c.x + 0.5))))
 		match grid.break_cell(c.x, c.y, player_rank):
 			WorldGrid.BreakOutcome.NULLIFIED:
 				_say("%s：位格不足，作用无效" % data.text(id))
@@ -363,8 +393,39 @@ func _view_rect() -> Rect2:
 
 
 func _draw_cursor() -> void:
-	var r := Rect2(Vector2(_hover_cell * TileSetFactory.TILE_PX), Vector2.ONE * TileSetFactory.TILE_PX)
-	_cursor.draw_rect(r, Color(1, 1, 1, 0.8), false, 1.0)
+	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
+	var tex := art.texture("ui.tile_select")
+	if tex == null:
+		_cursor.draw_rect(Rect2(pos, Vector2.ONE * TileSetFactory.TILE_PX), Color(1, 1, 1, 0.8), false, 1.0)
+		return
+	var n := art.frame_count("ui.tile_select")
+	var i := int(Time.get_ticks_msec() / 1000.0 * art.fps("ui.tile_select")) % n
+	var src := art.frame_rect("ui.tile_select", i)
+	_cursor.draw_texture_rect_region(tex, Rect2(pos, src.size), src)
+
+
+func _setup_mouse_cursor() -> void:
+	var tex := art.texture("ui.cursor")
+	if tex != null:
+		Input.set_custom_mouse_cursor(tex, Input.CURSOR_ARROW, art.vec2("ui.cursor", "hotspot", Vector2.ZERO))
+
+
+## 视差背景的基准高度：平均地平线、地壳远景起点（地表下 cave_min_depth 格）、深层远景起点（地脉封层顶部）。
+func _set_backdrop_levels() -> void:
+	var h := float(grid.shape.height_cells)
+	var p := TerrainGenerator.PARAMS
+	var px := float(TileSetFactory.TILE_PX)
+	_backdrop.horizon_y = h * float(p["surface_ratio"]) * px
+	_backdrop.crust_y = (h * float(p["surface_ratio"]) + float(p["surface_amp"]) + float(p["cave_min_depth"])) * px
+	_backdrop.deep_y = h * float(p["seal_ratio"]) * px
+
+
+func _update_backdrop(render_pos: Vector2) -> void:
+	var cx := render_pos.x + body.size.x * 0.5
+	_cam_unwrapped += grid.shape.delta_x(_cam_last, cx)
+	_cam_last = cx
+	var c := Vector2(_cam_unwrapped * TileSetFactory.TILE_PX, _camera.position.y)
+	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size)
 
 
 func _say(text: String) -> void:

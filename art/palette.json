@@ -1,7 +1,7 @@
 {
-  "name": "荒星灰盒调色板 v0",
-  "version": 1,
-  "note": "唯一调色板。素材只能使用这些颜色（加完全透明）。改色需走审查。",
+  "name": "荒星调色板 v2（核心 32 色 + 分类色组）",
+  "version": 2,
+  "note": "核心 32 色（colors）所有素材通用；groups 是按类别开放的扩展色组：tile 用 terrain，char 用 character，bg 用 backdrop，其余类别只能用核心色。扩色或改色须经项目负责人同意（见 docs/art/batch-01-import.md）。supernatural 为 true 的颜色凡俗素材不得使用。",
   "colors": [
     {
       "hex": "#0e0b0a",
@@ -131,5 +131,1238 @@
       "hex": "#ffe6a0",
       "name": "超凡金光"
     }
-  ]
+  ],
+  "groups": {
+    "terrain": {
+      "note": "第一批方块与背景墙（2026-12-18，Astra 第八版）。每种材质约 7 色。",
+      "colors": [
+        {
+          "hex": "#0e0d17",
+          "supernatural": false
+        },
+        {
+          "hex": "#100e1b",
+          "supernatural": false
+        },
+        {
+          "hex": "#120f1a",
+          "supernatural": false
+        },
+        {
+          "hex": "#151321",
+          "supernatural": false
+        },
+        {
+          "hex": "#17111a",
+          "supernatural": false
+        },
+        {
+          "hex": "#18141d",
+          "supernatural": false
+        },
+        {
+          "hex": "#194850",
+          "supernatural": true
+        },
+        {
+          "hex": "#1b161e",
+          "supernatural": false
+        },
+        {
+          "hex": "#1d121c",
+          "supernatural": false
+        },
+        {
+          "hex": "#1f1921",
+          "supernatural": false
+        },
+        {
+          "hex": "#20172c",
+          "supernatural": false
+        },
+        {
+          "hex": "#211c29",
+          "supernatural": false
+        },
+        {
+          "hex": "#23171f",
+          "supernatural": false
+        },
+        {
+          "hex": "#241a22",
+          "supernatural": false
+        },
+        {
+          "hex": "#241d26",
+          "supernatural": false
+        },
+        {
+          "hex": "#29171d",
+          "supernatural": false
+        },
+        {
+          "hex": "#2d2527",
+          "supernatural": false
+        },
+        {
+          "hex": "#30191e",
+          "supernatural": false
+        },
+        {
+          "hex": "#30202a",
+          "supernatural": false
+        },
+        {
+          "hex": "#312120",
+          "supernatural": false
+        },
+        {
+          "hex": "#332327",
+          "supernatural": false
+        },
+        {
+          "hex": "#332a32",
+          "supernatural": false
+        },
+        {
+          "hex": "#381d1e",
+          "supernatural": false
+        },
+        {
+          "hex": "#39264c",
+          "supernatural": true
+        },
+        {
+          "hex": "#3d2a24",
+          "supernatural": false
+        },
+        {
+          "hex": "#3d3038",
+          "supernatural": false
+        },
+        {
+          "hex": "#3e2c27",
+          "supernatural": false
+        },
+        {
+          "hex": "#3f201f",
+          "supernatural": false
+        },
+        {
+          "hex": "#422431",
+          "supernatural": false
+        },
+        {
+          "hex": "#47332b",
+          "supernatural": false
+        },
+        {
+          "hex": "#482722",
+          "supernatural": false
+        },
+        {
+          "hex": "#483941",
+          "supernatural": false
+        },
+        {
+          "hex": "#493629",
+          "supernatural": false
+        },
+        {
+          "hex": "#4f325f",
+          "supernatural": true
+        },
+        {
+          "hex": "#4f3b31",
+          "supernatural": false
+        },
+        {
+          "hex": "#503327",
+          "supernatural": false
+        },
+        {
+          "hex": "#514131",
+          "supernatural": false
+        },
+        {
+          "hex": "#554538",
+          "supernatural": false
+        },
+        {
+          "hex": "#56333a",
+          "supernatural": false
+        },
+        {
+          "hex": "#583e42",
+          "supernatural": false
+        },
+        {
+          "hex": "#584f41",
+          "supernatural": false
+        },
+        {
+          "hex": "#594551",
+          "supernatural": false
+        },
+        {
+          "hex": "#595045",
+          "supernatural": false
+        },
+        {
+          "hex": "#693335",
+          "supernatural": false
+        },
+        {
+          "hex": "#704685",
+          "supernatural": true
+        },
+        {
+          "hex": "#756053",
+          "supernatural": false
+        },
+        {
+          "hex": "#803936",
+          "supernatural": false
+        },
+        {
+          "hex": "#83523e",
+          "supernatural": false
+        },
+        {
+          "hex": "#875954",
+          "supernatural": false
+        },
+        {
+          "hex": "#965caa",
+          "supernatural": true
+        },
+        {
+          "hex": "#994538",
+          "supernatural": false
+        },
+        {
+          "hex": "#a86f48",
+          "supernatural": false
+        },
+        {
+          "hex": "#aa7552",
+          "supernatural": false
+        },
+        {
+          "hex": "#ae513b",
+          "supernatural": false
+        },
+        {
+          "hex": "#c58c60",
+          "supernatural": false
+        },
+        {
+          "hex": "#c86542",
+          "supernatural": false
+        },
+        {
+          "hex": "#ce9459",
+          "supernatural": false
+        },
+        {
+          "hex": "#dfa473",
+          "supernatural": false
+        },
+        {
+          "hex": "#e0a8ff",
+          "supernatural": true
+        },
+        {
+          "hex": "#e18a52",
+          "supernatural": false
+        },
+        {
+          "hex": "#e5b673",
+          "supernatural": false
+        },
+        {
+          "hex": "#f3c489",
+          "supernatural": false
+        },
+        {
+          "hex": "#fce1a3",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffe5b0",
+          "supernatural": false
+        }
+      ]
+    },
+    "character": {
+      "note": "第一批主角“红绫”（2026-12-18）。",
+      "colors": [
+        {
+          "hex": "#0c0c18",
+          "supernatural": false
+        },
+        {
+          "hex": "#100f1d",
+          "supernatural": false
+        },
+        {
+          "hex": "#171928",
+          "supernatural": false
+        },
+        {
+          "hex": "#171929",
+          "supernatural": false
+        },
+        {
+          "hex": "#242838",
+          "supernatural": false
+        },
+        {
+          "hex": "#252837",
+          "supernatural": false
+        },
+        {
+          "hex": "#302333",
+          "supernatural": false
+        },
+        {
+          "hex": "#383b49",
+          "supernatural": false
+        },
+        {
+          "hex": "#383e51",
+          "supernatural": false
+        },
+        {
+          "hex": "#515262",
+          "supernatural": false
+        },
+        {
+          "hex": "#542e29",
+          "supernatural": false
+        },
+        {
+          "hex": "#62202a",
+          "supernatural": false
+        },
+        {
+          "hex": "#6c3940",
+          "supernatural": false
+        },
+        {
+          "hex": "#754139",
+          "supernatural": false
+        },
+        {
+          "hex": "#80675e",
+          "supernatural": false
+        },
+        {
+          "hex": "#836040",
+          "supernatural": false
+        },
+        {
+          "hex": "#a82f27",
+          "supernatural": false
+        },
+        {
+          "hex": "#ac6750",
+          "supernatural": false
+        },
+        {
+          "hex": "#ad3129",
+          "supernatural": false
+        },
+        {
+          "hex": "#b7634d",
+          "supernatural": false
+        },
+        {
+          "hex": "#b89a81",
+          "supernatural": false
+        },
+        {
+          "hex": "#b97452",
+          "supernatural": false
+        },
+        {
+          "hex": "#e0996b",
+          "supernatural": false
+        },
+        {
+          "hex": "#e3502d",
+          "supernatural": false
+        },
+        {
+          "hex": "#e68c62",
+          "supernatural": false
+        },
+        {
+          "hex": "#e7ceb3",
+          "supernatural": false
+        },
+        {
+          "hex": "#ed9436",
+          "supernatural": false
+        },
+        {
+          "hex": "#f0b35b",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffb780",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffc488",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffcf97",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffd36e",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffdfb1",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffead1",
+          "supernatural": false
+        },
+        {
+          "hex": "#fff1cb",
+          "supernatural": false
+        },
+        {
+          "hex": "#fff1db",
+          "supernatural": false
+        },
+        {
+          "hex": "#fff7db",
+          "supernatural": false
+        }
+      ]
+    },
+    "backdrop": {
+      "note": "第一批视差背景（2026-12-18）。天空渐变一张就用了 169 色。",
+      "colors": [
+        {
+          "hex": "#100e18",
+          "supernatural": false
+        },
+        {
+          "hex": "#100f1c",
+          "supernatural": false
+        },
+        {
+          "hex": "#10142c",
+          "supernatural": false
+        },
+        {
+          "hex": "#101430",
+          "supernatural": false
+        },
+        {
+          "hex": "#141430",
+          "supernatural": false
+        },
+        {
+          "hex": "#141830",
+          "supernatural": false
+        },
+        {
+          "hex": "#141834",
+          "supernatural": false
+        },
+        {
+          "hex": "#141838",
+          "supernatural": false
+        },
+        {
+          "hex": "#141c38",
+          "supernatural": false
+        },
+        {
+          "hex": "#181c38",
+          "supernatural": false
+        },
+        {
+          "hex": "#181c3c",
+          "supernatural": false
+        },
+        {
+          "hex": "#18203c",
+          "supernatural": false
+        },
+        {
+          "hex": "#182040",
+          "supernatural": false
+        },
+        {
+          "hex": "#191523",
+          "supernatural": false
+        },
+        {
+          "hex": "#1c2040",
+          "supernatural": false
+        },
+        {
+          "hex": "#1c2044",
+          "supernatural": false
+        },
+        {
+          "hex": "#1c2444",
+          "supernatural": false
+        },
+        {
+          "hex": "#1c2448",
+          "supernatural": false
+        },
+        {
+          "hex": "#202448",
+          "supernatural": false
+        },
+        {
+          "hex": "#202848",
+          "supernatural": false
+        },
+        {
+          "hex": "#20284c",
+          "supernatural": false
+        },
+        {
+          "hex": "#202850",
+          "supernatural": false
+        },
+        {
+          "hex": "#202c50",
+          "supernatural": false
+        },
+        {
+          "hex": "#211c29",
+          "supernatural": false
+        },
+        {
+          "hex": "#242c50",
+          "supernatural": false
+        },
+        {
+          "hex": "#242c54",
+          "supernatural": false
+        },
+        {
+          "hex": "#243054",
+          "supernatural": false
+        },
+        {
+          "hex": "#243058",
+          "supernatural": false
+        },
+        {
+          "hex": "#283458",
+          "supernatural": false
+        },
+        {
+          "hex": "#28345c",
+          "supernatural": false
+        },
+        {
+          "hex": "#292032",
+          "supernatural": false
+        },
+        {
+          "hex": "#292739",
+          "supernatural": false
+        },
+        {
+          "hex": "#2c385c",
+          "supernatural": false
+        },
+        {
+          "hex": "#2c3860",
+          "supernatural": false
+        },
+        {
+          "hex": "#2c3c60",
+          "supernatural": false
+        },
+        {
+          "hex": "#2c3c64",
+          "supernatural": false
+        },
+        {
+          "hex": "#302b3e",
+          "supernatural": false
+        },
+        {
+          "hex": "#303c64",
+          "supernatural": false
+        },
+        {
+          "hex": "#304064",
+          "supernatural": false
+        },
+        {
+          "hex": "#323b63",
+          "supernatural": false
+        },
+        {
+          "hex": "#34354f",
+          "supernatural": false
+        },
+        {
+          "hex": "#344068",
+          "supernatural": false
+        },
+        {
+          "hex": "#344468",
+          "supernatural": false
+        },
+        {
+          "hex": "#34446c",
+          "supernatural": false
+        },
+        {
+          "hex": "#384870",
+          "supernatural": false
+        },
+        {
+          "hex": "#384c74",
+          "supernatural": false
+        },
+        {
+          "hex": "#39364e",
+          "supernatural": false
+        },
+        {
+          "hex": "#3c4c74",
+          "supernatural": false
+        },
+        {
+          "hex": "#3c5078",
+          "supernatural": false
+        },
+        {
+          "hex": "#3e4e79",
+          "supernatural": false
+        },
+        {
+          "hex": "#403c55",
+          "supernatural": false
+        },
+        {
+          "hex": "#405478",
+          "supernatural": false
+        },
+        {
+          "hex": "#40547c",
+          "supernatural": false
+        },
+        {
+          "hex": "#40587c",
+          "supernatural": false
+        },
+        {
+          "hex": "#44587c",
+          "supernatural": false
+        },
+        {
+          "hex": "#445880",
+          "supernatural": false
+        },
+        {
+          "hex": "#475782",
+          "supernatural": false
+        },
+        {
+          "hex": "#484a6b",
+          "supernatural": false
+        },
+        {
+          "hex": "#485880",
+          "supernatural": false
+        },
+        {
+          "hex": "#485c80",
+          "supernatural": false
+        },
+        {
+          "hex": "#4c5c80",
+          "supernatural": false
+        },
+        {
+          "hex": "#503d50",
+          "supernatural": false
+        },
+        {
+          "hex": "#505c80",
+          "supernatural": false
+        },
+        {
+          "hex": "#506084",
+          "supernatural": false
+        },
+        {
+          "hex": "#514f70",
+          "supernatural": false
+        },
+        {
+          "hex": "#546084",
+          "supernatural": false
+        },
+        {
+          "hex": "#54628d",
+          "supernatural": false
+        },
+        {
+          "hex": "#555576",
+          "supernatural": false
+        },
+        {
+          "hex": "#586084",
+          "supernatural": false
+        },
+        {
+          "hex": "#5c6084",
+          "supernatural": false
+        },
+        {
+          "hex": "#5c6484",
+          "supernatural": false
+        },
+        {
+          "hex": "#604955",
+          "supernatural": false
+        },
+        {
+          "hex": "#606484",
+          "supernatural": false
+        },
+        {
+          "hex": "#606488",
+          "supernatural": false
+        },
+        {
+          "hex": "#62546a",
+          "supernatural": false
+        },
+        {
+          "hex": "#646488",
+          "supernatural": false
+        },
+        {
+          "hex": "#646888",
+          "supernatural": false
+        },
+        {
+          "hex": "#656181",
+          "supernatural": false
+        },
+        {
+          "hex": "#677395",
+          "supernatural": false
+        },
+        {
+          "hex": "#686888",
+          "supernatural": false
+        },
+        {
+          "hex": "#6c6888",
+          "supernatural": false
+        },
+        {
+          "hex": "#706888",
+          "supernatural": false
+        },
+        {
+          "hex": "#706c8c",
+          "supernatural": false
+        },
+        {
+          "hex": "#746c8c",
+          "supernatural": false
+        },
+        {
+          "hex": "#776b84",
+          "supernatural": false
+        },
+        {
+          "hex": "#786c8c",
+          "supernatural": false
+        },
+        {
+          "hex": "#78708c",
+          "supernatural": false
+        },
+        {
+          "hex": "#7c7090",
+          "supernatural": false
+        },
+        {
+          "hex": "#805450",
+          "supernatural": false
+        },
+        {
+          "hex": "#80708c",
+          "supernatural": false
+        },
+        {
+          "hex": "#8091bb",
+          "supernatural": false
+        },
+        {
+          "hex": "#845850",
+          "supernatural": false
+        },
+        {
+          "hex": "#845854",
+          "supernatural": false
+        },
+        {
+          "hex": "#84667a",
+          "supernatural": false
+        },
+        {
+          "hex": "#847090",
+          "supernatural": false
+        },
+        {
+          "hex": "#847490",
+          "supernatural": false
+        },
+        {
+          "hex": "#8793b5",
+          "supernatural": false
+        },
+        {
+          "hex": "#885c54",
+          "supernatural": false
+        },
+        {
+          "hex": "#885c58",
+          "supernatural": false
+        },
+        {
+          "hex": "#887490",
+          "supernatural": false
+        },
+        {
+          "hex": "#8c5c58",
+          "supernatural": false
+        },
+        {
+          "hex": "#8c6058",
+          "supernatural": false
+        },
+        {
+          "hex": "#8c7490",
+          "supernatural": false
+        },
+        {
+          "hex": "#8c7894",
+          "supernatural": false
+        },
+        {
+          "hex": "#906058",
+          "supernatural": false
+        },
+        {
+          "hex": "#906458",
+          "supernatural": false
+        },
+        {
+          "hex": "#907894",
+          "supernatural": false
+        },
+        {
+          "hex": "#94645c",
+          "supernatural": false
+        },
+        {
+          "hex": "#94685c",
+          "supernatural": false
+        },
+        {
+          "hex": "#947894",
+          "supernatural": false
+        },
+        {
+          "hex": "#968598",
+          "supernatural": false
+        },
+        {
+          "hex": "#98685c",
+          "supernatural": false
+        },
+        {
+          "hex": "#986c60",
+          "supernatural": false
+        },
+        {
+          "hex": "#987c90",
+          "supernatural": false
+        },
+        {
+          "hex": "#987c94",
+          "supernatural": false
+        },
+        {
+          "hex": "#9c6c60",
+          "supernatural": false
+        },
+        {
+          "hex": "#9c7060",
+          "supernatural": false
+        },
+        {
+          "hex": "#9c7064",
+          "supernatural": false
+        },
+        {
+          "hex": "#9c7c94",
+          "supernatural": false
+        },
+        {
+          "hex": "#a07064",
+          "supernatural": false
+        },
+        {
+          "hex": "#a07464",
+          "supernatural": false
+        },
+        {
+          "hex": "#a08090",
+          "supernatural": false
+        },
+        {
+          "hex": "#a47464",
+          "supernatural": false
+        },
+        {
+          "hex": "#a47864",
+          "supernatural": false
+        },
+        {
+          "hex": "#a47868",
+          "supernatural": false
+        },
+        {
+          "hex": "#a48090",
+          "supernatural": false
+        },
+        {
+          "hex": "#a87868",
+          "supernatural": false
+        },
+        {
+          "hex": "#a87c68",
+          "supernatural": false
+        },
+        {
+          "hex": "#ac7c68",
+          "supernatural": false
+        },
+        {
+          "hex": "#ac7c6c",
+          "supernatural": false
+        },
+        {
+          "hex": "#ac806c",
+          "supernatural": false
+        },
+        {
+          "hex": "#ac848c",
+          "supernatural": false
+        },
+        {
+          "hex": "#ac8490",
+          "supernatural": false
+        },
+        {
+          "hex": "#b0806c",
+          "supernatural": false
+        },
+        {
+          "hex": "#b0846c",
+          "supernatural": false
+        },
+        {
+          "hex": "#b08470",
+          "supernatural": false
+        },
+        {
+          "hex": "#b08890",
+          "supernatural": false
+        },
+        {
+          "hex": "#b48470",
+          "supernatural": false
+        },
+        {
+          "hex": "#b48870",
+          "supernatural": false
+        },
+        {
+          "hex": "#b4888c",
+          "supernatural": false
+        },
+        {
+          "hex": "#b88870",
+          "supernatural": false
+        },
+        {
+          "hex": "#b88874",
+          "supernatural": false
+        },
+        {
+          "hex": "#b88c74",
+          "supernatural": false
+        },
+        {
+          "hex": "#b88c8c",
+          "supernatural": false
+        },
+        {
+          "hex": "#bb8690",
+          "supernatural": false
+        },
+        {
+          "hex": "#bc8c74",
+          "supernatural": false
+        },
+        {
+          "hex": "#bc9074",
+          "supernatural": false
+        },
+        {
+          "hex": "#c08c88",
+          "supernatural": false
+        },
+        {
+          "hex": "#c09074",
+          "supernatural": false
+        },
+        {
+          "hex": "#c09078",
+          "supernatural": false
+        },
+        {
+          "hex": "#c0908c",
+          "supernatural": false
+        },
+        {
+          "hex": "#c49078",
+          "supernatural": false
+        },
+        {
+          "hex": "#c4908c",
+          "supernatural": false
+        },
+        {
+          "hex": "#c49478",
+          "supernatural": false
+        },
+        {
+          "hex": "#c7c8de",
+          "supernatural": false
+        },
+        {
+          "hex": "#c89088",
+          "supernatural": false
+        },
+        {
+          "hex": "#c8947c",
+          "supernatural": false
+        },
+        {
+          "hex": "#c8987c",
+          "supernatural": false
+        },
+        {
+          "hex": "#cc9488",
+          "supernatural": false
+        },
+        {
+          "hex": "#cc948c",
+          "supernatural": false
+        },
+        {
+          "hex": "#cc9c7c",
+          "supernatural": false
+        },
+        {
+          "hex": "#cc9c80",
+          "supernatural": false
+        },
+        {
+          "hex": "#d0a080",
+          "supernatural": false
+        },
+        {
+          "hex": "#d49888",
+          "supernatural": false
+        },
+        {
+          "hex": "#d4a080",
+          "supernatural": false
+        },
+        {
+          "hex": "#d4a480",
+          "supernatural": false
+        },
+        {
+          "hex": "#d4a484",
+          "supernatural": false
+        },
+        {
+          "hex": "#d89c88",
+          "supernatural": false
+        },
+        {
+          "hex": "#d8a484",
+          "supernatural": false
+        },
+        {
+          "hex": "#d8a884",
+          "supernatural": false
+        },
+        {
+          "hex": "#dc9884",
+          "supernatural": false
+        },
+        {
+          "hex": "#dca888",
+          "supernatural": false
+        },
+        {
+          "hex": "#dcac88",
+          "supernatural": false
+        },
+        {
+          "hex": "#e09c84",
+          "supernatural": false
+        },
+        {
+          "hex": "#e0ac88",
+          "supernatural": false
+        },
+        {
+          "hex": "#e0b08c",
+          "supernatural": false
+        },
+        {
+          "hex": "#e19d82",
+          "supernatural": false
+        },
+        {
+          "hex": "#e4a084",
+          "supernatural": false
+        },
+        {
+          "hex": "#e4b08c",
+          "supernatural": false
+        },
+        {
+          "hex": "#e4b48c",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8a084",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8a484",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8a488",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8a888",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8b48c",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8b490",
+          "supernatural": false
+        },
+        {
+          "hex": "#e8b890",
+          "supernatural": false
+        },
+        {
+          "hex": "#ecac8c",
+          "supernatural": false
+        },
+        {
+          "hex": "#ecb08c",
+          "supernatural": false
+        },
+        {
+          "hex": "#ecb48c",
+          "supernatural": false
+        },
+        {
+          "hex": "#ecb890",
+          "supernatural": false
+        },
+        {
+          "hex": "#ecbc90",
+          "supernatural": false
+        },
+        {
+          "hex": "#f0b490",
+          "supernatural": false
+        },
+        {
+          "hex": "#f0b890",
+          "supernatural": false
+        },
+        {
+          "hex": "#f0b894",
+          "supernatural": false
+        },
+        {
+          "hex": "#f0bc94",
+          "supernatural": false
+        },
+        {
+          "hex": "#f0c094",
+          "supernatural": false
+        },
+        {
+          "hex": "#f4c094",
+          "supernatural": false
+        },
+        {
+          "hex": "#f4c098",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffdda4",
+          "supernatural": false
+        },
+        {
+          "hex": "#ffe3b5",
+          "supernatural": false
+        },
+        {
+          "hex": "#fff1c8",
+          "supernatural": false
+        },
+        {
+          "hex": "#fff1dc",
+          "supernatural": false
+        }
+      ]
+    }
+  }
 }

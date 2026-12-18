@@ -17,7 +17,7 @@ import check_assets  # noqa: E402
 import check_layers  # noqa: E402
 import check_review_result  # noqa: E402
 import make_review_packet  # noqa: E402
-from artlib import hex_to_rgb, load_palette, palette_rgb, world_entries  # noqa: E402
+from artlib import hex_to_rgb, load_art_manifest, load_palette, world_entries  # noqa: E402
 
 
 class TmpDir(unittest.TestCase):
@@ -117,7 +117,7 @@ class CheckAssetsTest(TmpDir):
     def setUp(self):
         super().setUp()
         self.entries = world_entries()
-        self.palette = palette_rgb()
+        self.manifest = load_art_manifest()
         colors = {c["name"]: hex_to_rgb(c["hex"]) for c in load_palette()}
         self.sand = colors["浅砂"] + (255,)
         self.glow = colors["灵光"] + (255,)
@@ -128,13 +128,58 @@ class CheckAssetsTest(TmpDir):
         return p
 
     def problems(self, p: Path) -> list[str]:
-        return check_assets.check_file(p, self.entries, self.palette).problems
+        return check_assets.check_file(p, self.entries, self.manifest).problems
 
     def test_good_tile(self):
         self.assertEqual(self.problems(self.png("tile.weathered_sand.png")), [])
 
     def test_atlas_size_ok(self):
-        self.assertEqual(self.problems(self.png("tile.red_shale.png", (64, 64))), [])
+        self.assertEqual(self.problems(self.png("tile.red_shale.png", (64, 96))), [])
+
+    def test_old_64_atlas_rejected(self):
+        self.assertTrue(any("尺寸" in m for m in self.problems(self.png("tile.red_shale.png", (64, 64)))))
+
+    def test_wall_atlas(self):
+        self.assertEqual(self.problems(self.png("tile.red_shale@wall.png", (64, 64))), [])
+        self.assertTrue(any("尺寸" in m for m in self.problems(self.png("tile.red_shale@wall.png", (64, 96)))))
+
+    def test_wall_needs_tile_parent(self):
+        self.assertTrue(any("world-data" in m for m in self.problems(self.png("tile.nope@wall.png", (64, 64)))))
+
+    def test_art_asset_must_be_registered(self):
+        self.assertTrue(any("没有登记" in m for m in self.problems(self.png("fx.unknown.png"))))
+
+    def test_registered_art_asset_checks_size(self):
+        self.assertTrue(any("登记" in m for m in self.problems(self.png("ui.cursor.png", (32, 32)))))
+
+    def test_unknown_prefix(self):
+        self.assertTrue(any("未知的素材类别" in m for m in self.problems(self.png("foo.bar.png"))))
+
+    def test_group_colors_only_for_their_category(self):
+        doc = json.loads((ROOT / "art/palette.json").read_text(encoding="utf-8"))
+        terrain = hex_to_rgb(next(c["hex"] for c in doc["groups"]["terrain"]["colors"] if not c["supernatural"]))
+        self.assertEqual(self.problems(self.png("tile.red_shale.png", color=terrain + (255,))), [])
+        self.assertTrue(any("调色板" in m for m in self.problems(self.png("ui.cursor.png", color=terrain + (255,)))))
+
+    def test_group_supernatural_color_banned_for_mundane(self):
+        doc = json.loads((ROOT / "art/palette.json").read_text(encoding="utf-8"))
+        glow = hex_to_rgb(next(c["hex"] for c in doc["groups"]["terrain"]["colors"] if c["supernatural"]))
+        self.assertTrue(any("超凡色" in m for m in self.problems(self.png("tile.red_shale.png", color=glow + (255,)))))
+        self.assertEqual(self.problems(self.png("tile.dimai_seal_rock.png", color=glow + (255,))), [])
+
+    def test_tile_seam_mismatch_detected(self):
+        src = Image.open(ROOT / "assets/source/tile.red_shale.png")
+        bad = src.copy()
+        # 把掩码 2（只连右）那一格的右边缘涂成别的核心色，它就接不上左侧相连的格子
+        for y in range(16):
+            bad.putpixel((2 * 16 + 15, y), self.sand)
+        p = self.tmp / "tile.red_shale.png"
+        bad.save(p)
+        self.assertTrue(any("接不上" in m for m in self.problems(p)))
+
+    def test_delivered_assets_pass(self):
+        for p in sorted((ROOT / "assets/source").glob("*.png")):
+            self.assertEqual(self.problems(p), [], p.name)
 
     def test_unknown_id(self):
         self.assertTrue(any("不是 world-data" in m for m in self.problems(self.png("tile.nope.png"))))
@@ -169,7 +214,7 @@ class CheckAssetsTest(TmpDir):
         code = check_assets.main(["--source", str(src), "--dest", str(dest),
                                   "--report", str(self.tmp / "r.md"), "--apply"])
         self.assertEqual(code, 1)
-        self.assertEqual(sorted(p.name for p in dest.iterdir()), ["tile.red_shale.png"])
+        self.assertEqual(sorted(p.name for p in dest.glob("*.png")), ["tile.red_shale.png"])
         self.assertIn("tile.ruin_brick.png", (self.tmp / "r.md").read_text(encoding="utf-8"))
 
     def test_placeholders_pass(self):

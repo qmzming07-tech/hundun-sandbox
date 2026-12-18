@@ -1,0 +1,75 @@
+extends TestCase
+## 主角动画的状态选择、一次性动作、朝向与锚点对齐（不渲染，只测逻辑）。
+
+var pv: PlayerView
+
+
+func before_each() -> void:
+	pv = PlayerView.new()
+	pv.art = ArtManifest.load_default()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(pv):
+		pv.free()
+
+
+func test_art_present() -> void:
+	assert_true(pv.has_art(), "assets/game 里应有主角素材与登记")
+
+
+func test_state_anim() -> void:
+	pv.on_floor = true
+	assert_eq(pv.state_anim(), "idle")
+	pv.velocity = Vector2(10, 0)
+	assert_eq(pv.state_anim(), "run")
+	pv.on_floor = false
+	pv.velocity = Vector2(0, -5)
+	assert_eq(pv.state_anim(), "jump")
+	pv.velocity = Vector2(0, 5)
+	assert_eq(pv.state_anim(), "fall")
+	pv.flying = true
+	pv.velocity = Vector2(30, 0)
+	assert_eq(pv.state_anim(), "fly")
+	pv.velocity = Vector2(100, 0)
+	assert_eq(pv.state_anim(), "fly_fast")
+
+
+func test_facing_follows_velocity() -> void:
+	pv.on_floor = true
+	pv.velocity = Vector2(-10, 0)
+	pv._advance(0.016)
+	assert_eq(pv.facing, -1)
+	pv.velocity = Vector2.ZERO
+	pv._advance(0.016)
+	assert_eq(pv.facing, -1, "停下后保持原朝向")
+
+
+func test_loop_and_frames() -> void:
+	pv.on_floor = true
+	pv.velocity = Vector2(10, 0)
+	pv._advance(0.0)
+	assert_eq(pv.anim, "run")
+	pv._advance(1.0 / 12.0 * 9.5)   # 8 帧 12 fps，循环后回到第 1 帧
+	assert_eq(pv.frame, 1)
+
+
+func test_cast_plays_once_then_returns() -> void:
+	pv.on_floor = true
+	pv._advance(0.0)
+	pv.play_once("cast", -1)
+	assert_eq(pv.anim, "cast")
+	assert_eq(pv.facing, -1, "出手朝向目标")
+	pv._advance(0.2)
+	assert_eq(pv.anim, "cast")
+	pv._advance(0.2)   # 4 帧 12 fps 约 0.33 秒
+	assert_eq(pv.anim, "idle", "一次性动作播完回到状态动画")
+
+
+func test_ground_anchor_puts_feet_on_box_bottom() -> void:
+	pv.on_floor = true
+	pv._advance(0.0)
+	var o := pv.frame_offset()
+	var anchor := pv.art.vec2("char.player.idle", "anchor_px", Vector2.ZERO)
+	assert_eq(o.y + anchor.y, pv.size_px.y, "脚底基准应落在碰撞盒底边")
+	assert_eq(o.x + anchor.x, pv.size_px.x * 0.5, "水平居中")

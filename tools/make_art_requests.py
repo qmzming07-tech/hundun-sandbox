@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from artlib import ROOT, WORLD, allowed_sizes, world_entries  # noqa: E402
 
 SIZE_TEXT = {
-    "tile": "16×16；若需要边缘拼接变体，交 64×64 图集（布局见 art/STYLE.md）",
+    "tile": "64×96 拼接图集（16 种四邻掩码 + 8 张内部变体，布局见 art/STYLE.md v1）；另交 64×64 背景墙图集 <id>@wall.png（如适用）",
     "icon": "16×16 或 32×32",
     "creature": "宽高均为 16 的倍数",
 }

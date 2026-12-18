@@ -51,7 +51,7 @@ tools/run_tests.sh               # 数据校验 + 分层检查 + 工具测试 + 
 
 - **一写一审。** 同一模块同一时间只由一个模型改动。代码由 Claude Code 主写，美术由 Astra 主绘，在对方领域只审不改。
 - **审查接口**：见 `review/README.md`。`tools/make_review_packet.py` 生成审查包，审查结论放 `review/results/`，`tools/check_review_result.py` 校验；有 blocker 不合并。
-- **美术接口**：见 `art/STYLE.md`。`tools/make_art_requests.py` 生成需求单，`tools/check_assets.py` 验收。
+- **美术接口**：见 `art/STYLE.md` 与 ADR 0006。`tools/make_art_requests.py` 生成需求单，`tools/import_art_batch.py` 把交付清单并入登记表 `art/manifest.json`，`tools/check_assets.py` 验收（`--apply` 发布到 `assets/game/`）。
 - **分歧写成 ADR**（`docs/adr/`），由项目负责人拍板。重大技术选择也写 ADR，后续会话不再重新讨论。
 - **设定只有作者能定。** 新增设定一律标 `game_only` 或 `suggested`。设定红线见 `review/REDLINES.md`。
 

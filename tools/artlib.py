@@ -1,4 +1,4 @@
-"""美术管线共用：调色板、尺寸规范、world-data id 列表。"""
+"""美术管线共用：调色板与色组、美术登记表、尺寸规范、world-data id 列表。"""
 from __future__ import annotations
 
 import json
@@ -8,13 +8,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 WORLD = ROOT / "world-data"
 PALETTE = ROOT / "art" / "palette.json"
+MANIFEST = ROOT / "art" / "manifest.json"
+## 核心 32 色里的超凡色（按名字）；扩展色组里的超凡色在 palette.json 中逐色标记 supernatural
 SUPERNATURAL_COLORS = {"灵石青", "灵光", "封岩紫", "封纹", "超凡金光"}
+## world-data 中有条目的类别；其余类别（char/bg/fx/ui）登记在 art/manifest.json
+WORLD_PREFIXES = {"tile", "item", "creature"}
+ART_PREFIXES = {"char", "bg", "fx", "ui"}
+WALL_SUFFIX = "@wall"
+## 各类别可用的扩展色组（核心色永远可用）
+PREFIX_GROUP = {"tile": "terrain", "char": "character", "bg": "backdrop"}
 
 sys.path.insert(0, str(WORLD / "tools"))
 
 
+def load_palette_doc(path: Path = PALETTE) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def load_palette(path: Path = PALETTE) -> list[dict]:
-    return json.loads(path.read_text(encoding="utf-8"))["colors"]
+    """核心 32 色。"""
+    return load_palette_doc(path)["colors"]
 
 
 def hex_to_rgb(h: str) -> tuple[int, int, int]:
@@ -23,7 +36,32 @@ def hex_to_rgb(h: str) -> tuple[int, int, int]:
 
 
 def palette_rgb(path: Path = PALETTE) -> dict[tuple[int, int, int], str]:
+    """核心 32 色：RGB → 名字。"""
     return {hex_to_rgb(c["hex"]): c["name"] for c in load_palette(path)}
+
+
+def parent_id(asset_id: str) -> str:
+    return asset_id[: -len(WALL_SUFFIX)] if asset_id.endswith(WALL_SUFFIX) else asset_id
+
+
+def group_for(asset_id: str) -> str:
+    return PREFIX_GROUP.get(asset_id.split(".", 1)[0], "core")
+
+
+def allowed_colors(asset_id: str, path: Path = PALETTE) -> dict[tuple[int, int, int], tuple[str, bool]]:
+    """该素材可用的颜色：RGB → (名字或色组, 是否超凡色)。核心 32 色 + 所属类别的扩展色组。"""
+    doc = load_palette_doc(path)
+    out = {hex_to_rgb(c["hex"]): (c["name"], c["name"] in SUPERNATURAL_COLORS) for c in doc["colors"]}
+    g = group_for(asset_id)
+    for c in doc.get("groups", {}).get(g, {}).get("colors", []):
+        out.setdefault(hex_to_rgb(c["hex"]), (f"{g} 色组", bool(c.get("supernatural"))))
+    return out
+
+
+def load_art_manifest(path: Path = MANIFEST) -> dict[str, dict]:
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))["assets"]
 
 
 def allowed_sizes(asset_id: str) -> str | None:
@@ -32,10 +70,18 @@ def allowed_sizes(asset_id: str) -> str | None:
     return {"tile": "tile", "item": "icon", "creature": "creature"}.get(prefix)
 
 
+## 方块图集：64×96（16 种四邻掩码 + 8 张内部变体）；背景墙 64×64（只有 16 种掩码）
+TILE_ATLAS = (64, 96)
+WALL_ATLAS = (64, 64)
+
+
 def size_ok(asset_id: str, w: int, h: int) -> bool:
+    """没有登记版式时的默认尺寸规则（见 art/STYLE.md v1）。"""
+    if asset_id.endswith(WALL_SUFFIX):
+        return asset_id.startswith("tile.") and (w, h) in {(16, 16), WALL_ATLAS}
     kind = allowed_sizes(asset_id)
     if kind == "tile":
-        return (w, h) in {(16, 16), (64, 64)}
+        return (w, h) in {(16, 16), TILE_ATLAS}
     if kind == "icon":
         return (w, h) in {(16, 16), (32, 32)}
     if kind == "creature":
