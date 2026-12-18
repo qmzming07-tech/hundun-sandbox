@@ -123,7 +123,9 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 	for h: CreatureField.Hit in creatures.step(dt, target.body, target.rank, target.cultivation):
 		attacked.emit(target, h)
 		if h.knocked_out:
+			# 一步最多一次重伤：扣费、行为记录与重生只执行一次，之后的旧报告不再处理（审查 0008 F1）
 			knockout(target, h.creature.id)
+			break
 
 
 ## 每帧推进修士的修行动作。allowed：actor.id → bool（缺省为 true）。返回 actor.id → 事件数组。

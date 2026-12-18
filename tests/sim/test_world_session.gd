@@ -122,3 +122,32 @@ func test_knockout_returns_to_spawn_and_signals() -> void:
 	assert_eq(str(seen[1][0]), "creature.spirit_beast")
 	assert_true(absf(a.body.position.x - spawn.x) < 0.01)
 	assert_true(a.cultivation.lingji < 100.0)
+
+
+## 审查 0008 F1：两只灵化兽同帧命中，护体破碎、体魄 1、灵机 100：只重伤一次，灵机剩 75，重生位置与速度不被旧命中改变。
+func test_two_beasts_same_step_knock_out_once() -> void:
+	var a := _actor("actor.a")
+	_settle(a)
+	var spawn := a.body.position
+	a.body.position.x += 20.0
+	for cy in range(0, s.grid.shape.height_chunks):
+		for cx in range(0, s.grid.shape.width_chunks):
+			s.grid.ensure_chunk(cx, cy)
+	for dx: float in [1.2, -1.2]:
+		s.creatures.spawn_at("creature.spirit_beast", a.body.feet() + Vector2(dx, 0)).attack_cd = 0.0
+	var c := a.cultivation
+	c.vitals.guard = 0.0
+	c.vitals.rebuild_left = 5.0
+	c.vitality = 1.0
+	c.lingji = 100.0
+	var downs := []
+	var attacks := []
+	s.attacked.connect(func(_x: Actor, h: CreatureField.Hit) -> void: attacks.append(h))
+	s.knocked_out.connect(func(_x: Actor, by: String, lost: float) -> void: downs.append(lost))
+	s.step(1.0 / 60.0, {})
+	assert_eq(attacks.size(), 1, "致命一击之后的命中不再报告")
+	assert_eq(downs.size(), 1, "重伤信号只有一次")
+	assert_true(absf(c.lingji - 75.0) < 1e-6, "只扣一次：100 × 0.75 = 75，实际 %f" % c.lingji)
+	assert_true(a.body.position.distance_to(spawn) < 0.01, "回到出生点")
+	assert_eq(a.body.velocity, Vector2.ZERO, "重生后速度不被旧命中改变")
+	assert_eq(c.vitality, c.max_vitality())

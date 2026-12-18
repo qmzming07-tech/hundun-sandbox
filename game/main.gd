@@ -761,7 +761,8 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 			_last_guard_msg_ms = now
 			_say("%s的攻击被你的位格挡下（不耗灵机）" % data.text(h.creature.id))
 		return
-	if not h.result.takes_effect() or creatures.player_invulnerable:
+	# 实际受击才有受伤反馈与击退；位格允许作用但零效的命中什么都不做（审查 0008 F4）
+	if not h.affected or creatures.player_invulnerable:
 		return
 	player_hurt += 1
 	if not _contest_hint_shown:

@@ -11,8 +11,13 @@ extends RefCounted
 ## 3. 防线层再扣本层实际抵消量 min(余量, 本层可抵消量)；后层位格不改变前层已经结算的消耗。
 ## 4. 余量到达目标本体（同样先按第 2 条修正）即为对本体的伤害。
 ## 5. 全程保留精度，只在末端取整（结果为正时至少 1）。不同目标各走各的路径，不共享已扣减的防御值。
+## 6. 余量与本层可抵消量相差不超过 EPSILON（相对）时按相等处理：本层打空、余量归零。
+## 7. 余量在某层被吸尽即结束：后面的层抵消量为 0，stopped_at 不变（不是位格阻断）。
+##    被零系数层或零系数本体终止时 coefficient 记为 0。
 
-const RULE_VERSION := 1
+const RULE_VERSION := 2
+## 浮点容差：余量与本层可抵消量理论相等时双方都归零（审查 0008 F2）。只吸收累加残差，真实小额穿透不受影响。
+const EPSILON := 1.0e-6
 
 
 class Layer extends RefCounted:
@@ -62,24 +67,33 @@ static func resolve(source: RankValue, power: float, layers: Array[Layer], targe
 	var left := maxf(0.0, power)
 	var m := 1.0
 	for i in layers.size():
+		if left <= 0.0:
+			break  # 余量已被前层吸尽：后面的层没被到达，不记位格阻断（审查 0008 F6）
 		var layer := layers[i]
 		var k := RankCoefficient.resolve(source, layer.rank)
 		if k <= 0.0:
 			r.stopped_at = i
+			m = 0.0
 			left = 0.0
 			break
 		if k < m:
 			left *= k / m
 			m = k
-		var a := clampf(layer.absorb, 0.0, left)
+		var cap := maxf(0.0, layer.absorb)
+		var a := minf(cap, left)
+		if absf(left - cap) <= EPSILON * maxf(1.0, cap):
+			a = cap  # 理论相等：本层恰好被打空，余量归零
+			left = 0.0
+		else:
+			left -= a
 		r.absorbed.append(a)
-		left -= a
 	while r.absorbed.size() < layers.size():
 		r.absorbed.append(0.0)
 	if r.stopped_at < 0 and left > 0.0:
 		var kt := RankCoefficient.resolve(source, target)
 		if kt <= 0.0:
 			r.stopped_at = layers.size()
+			m = 0.0
 			left = 0.0
 		elif kt < m:
 			left *= kt / m

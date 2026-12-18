@@ -213,3 +213,43 @@ func test_first_contest_hit_explains_once() -> void:
 	assert_true(main.player_hurt >= 1)
 	assert_true(main._contest_hint_shown)
 	_cleanup()
+
+
+## 审查 0008 F4：表现层只看 Hit.affected。零效命中（位格允许作用但伤害为 0）不闪红、不震屏、不击退。
+func _attack_hit(src: RankValue, dmg: int, affected: bool) -> CreatureField.Hit:
+	var f: CreatureField = main.creatures
+	var h := CreatureField.Hit.new()
+	h.creature = f.spawn_at("creature.spirit_beast", (main.body as Body).feet() + Vector2(2.0, 0))
+	h.result = CombatRule.resolve(src, (main.cultivation as Cultivation).rank, dmg)
+	h.affected = affected
+	return h
+
+
+func test_zero_effect_hit_gives_no_hurt_feedback() -> void:
+	var b: Body = main.body
+	b.velocity = Vector2.ZERO
+	var h := _attack_hit(RankValue.new(1, 1), 0, false)
+	assert_true(h.result.takes_effect(), "同阶：位格允许作用")
+	main._on_player_attacked(null, h)
+	assert_eq(main.player_hurt, 0, "零效命中不算受伤")
+	assert_eq(b.velocity, Vector2.ZERO, "零效命中不击退")
+	_cleanup()
+
+
+func test_guard_only_hit_gives_hurt_feedback() -> void:
+	var b: Body = main.body
+	b.velocity = Vector2.ZERO
+	main._on_player_attacked(null, _attack_hit(RankValue.new(1, 1), 9, true))
+	assert_eq(main.player_hurt, 1, "只伤护体也算实际受击")
+	assert_ne(b.velocity, Vector2.ZERO, "实际受击有击退")
+	_cleanup()
+
+
+func test_immune_hit_only_shows_guard_hint() -> void:
+	var b: Body = main.body
+	b.velocity = Vector2.ZERO
+	main._on_player_attacked(null, _attack_hit(RankValue.new(0, 0), 9, false))
+	assert_eq(main.player_hurt, 0)
+	assert_eq(main.player_guarded, 1, "保留位格免疫提示")
+	assert_eq(b.velocity, Vector2.ZERO)
+	_cleanup()
