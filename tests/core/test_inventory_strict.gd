@@ -3,6 +3,8 @@ extends TestCase
 ## 整批改动失败时实例数据与物品引用一起退回（F6）。
 
 const STONE := "item.lingshi.low"
+## 当前布局的全部装备位都写成明确的空表（审查 0011 F1：缺装备位拒绝）
+const EMPTY_EQUIP := {"apparel": {"slots": 4, "stacks": []}, "artifact": {"slots": 3, "stacks": []}, "storage": {"slots": 1, "stacks": []}}
 const SAND := "item.weathered_sand"
 const BRICK := "item.rock_brick"
 const CHEST := "item.rock_chest"
@@ -11,13 +13,19 @@ var cat: ItemCatalog
 var inv: Inventory
 
 
+static func _eq(extra: Dictionary) -> Dictionary:
+	var d: Dictionary = EMPTY_EQUIP.duplicate(true)
+	d.merge(extra)
+	return d
+
+
 func before_each() -> void:
 	cat = ItemCatalog.from_data(SimFixture.data())
 	inv = Inventory.from_layout(cat)
 
 
 func _carry_doc(slots: int, stacks: Array) -> Dictionary:
-	return {"version": 1, "carry": {"slots": slots, "stacks": stacks}, "equip": {}, "pending": {}}
+	return {"version": 1, "carry": {"slots": slots, "stacks": stacks}, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}}
 
 
 # ---- F4 ----
@@ -36,7 +44,7 @@ func test_slot_beyond_saved_capacity_is_rejected() -> void:
 	assert_ne(inv.apply_dict(_carry_doc(5000, [])), "", "存档格数超出上限")
 	assert_ne(inv.apply_dict(_carry_doc(-1, [])), "")
 	assert_ne(inv.apply_dict(_carry_doc(40, [{"slot": 1.5, "id": STONE, "count": 1}])), "")
-	assert_ne(inv.apply_dict({"version": 1, "carry": {"stacks": []}, "equip": {}, "pending": {}}), "", "缺 slots")
+	assert_ne(inv.apply_dict({"version": 1, "carry": {"stacks": []}, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}}), "", "缺 slots")
 	assert_eq(inv.to_dict(), keep)
 
 

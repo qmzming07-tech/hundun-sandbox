@@ -3,6 +3,8 @@ extends TestCase
 ## 禁止递归储物、满包用掉最后一叠制作、整批失败回退、存档往返与严格校验（规格书 T09）。
 
 const STONE := "item.lingshi.low"
+## 当前布局的全部装备位都写成明确的空表（审查 0011 F1：缺装备位拒绝）
+const EMPTY_EQUIP := {"apparel": {"slots": 4, "stacks": []}, "artifact": {"slots": 3, "stacks": []}, "storage": {"slots": 1, "stacks": []}}
 const SAND := "item.weathered_sand"
 const BRICK := "item.rock_brick"
 const ROBE := "item.xingyun_robe"
@@ -11,6 +13,12 @@ const CHEST := "item.rock_chest"
 
 var cat: ItemCatalog
 var inv: Inventory
+
+
+static func _eq(extra: Dictionary) -> Dictionary:
+	var d: Dictionary = EMPTY_EQUIP.duplicate(true)
+	d.merge(extra)
+	return d
 
 
 func before_each() -> void:
@@ -191,24 +199,24 @@ func test_load_rejects_bad_documents_without_changing_state() -> void:
 	inv.add(STONE, 5)
 	var keep := inv.to_dict()
 	var bad := [
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": "item.gone", "count": 1}]}},
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 100}]}},
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 1.5}]}},
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 1}, {"slot": 0, "id": SAND, "count": 1}]}},
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": -1, "id": STONE, "count": 1}]}},
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": BAG, "count": 1,
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": "item.gone", "count": 1}]}},
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 100}]}},
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 1.5}]}},
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 1}, {"slot": 0, "id": SAND, "count": 1}]}},
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": -1, "id": STONE, "count": 1}]}},
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": BAG, "count": 1,
 			"contents": {"slots": 40, "stacks": [{"slot": 0, "id": BAG, "count": 1}]}}]}},
-		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": SAND, "count": 1, "contents": {"slots": 40, "stacks": []}}]}},
+		{"version": 1, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": SAND, "count": 1, "contents": {"slots": 40, "stacks": []}}]}},
 		{"version": 1, "carry": {"slots": 40, "stacks": []}, "pending": {},
-			"equip": {"apparel": {"slots": 4, "stacks": [{"slot": 0, "id": STONE, "count": 1}]}}},
+			"equip": {"apparel": {"slots": 4, "stacks": [{"slot": 0, "id": STONE, "count": 1}]}, "artifact": {"slots": 3, "stacks": []}, "storage": {"slots": 1, "stacks": []}}},
 		{"version": 1, "carry": {"slots": 40, "stacks": []}, "pending": {},
-			"equip": {"wings": {"slots": 1, "stacks": [{"slot": 0, "id": ROBE, "count": 1}]}}},
-		{"version": 9, "carry": {"slots": 40, "stacks": []}, "equip": {}, "pending": {}},
+			"equip": _eq({"wings": {"slots": 1, "stacks": [{"slot": 0, "id": ROBE, "count": 1}]}})},
+		{"version": 9, "carry": {"slots": 40, "stacks": []}, "equip": EMPTY_EQUIP.duplicate(true), "pending": {}},
 	]
 	for b: Variant in bad:
 		assert_ne(inv.apply_dict(b), "", "应拒绝：%s" % JSON.stringify(b))
 		assert_eq(inv.to_dict(), keep, "拒绝时不改")
-	assert_eq(inv.apply_dict({"version": 1, "carry": {"slots": 40, "stacks": []}, "equip": {"wings": {"slots": 1, "stacks": []}},
+	assert_eq(inv.apply_dict({"version": 1, "carry": {"slots": 40, "stacks": []}, "equip": _eq({"wings": {"slots": 1, "stacks": []}}),
 		"pending": {}}), "", "当前没有的空装备位忽略")
 
 
@@ -218,7 +226,7 @@ func test_legacy_counts_and_shrunk_layout_keep_items() -> void:
 	assert_eq(inv.carry.at(0).count, 99, "按堆叠拆开")
 	# 布局改小：存档里第 45 格的物品挪进空格，不丢
 	assert_eq(inv.apply_dict({"version": 1, "carry": {"slots": 50, "stacks": [{"slot": 45, "id": SAND, "count": 2}]},
-		"equip": {}, "pending": {}}), "")
+		"equip": EMPTY_EQUIP.duplicate(true), "pending": {}}), "")
 	assert_eq(inv.count(SAND), 2)
 
 

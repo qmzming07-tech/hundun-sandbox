@@ -117,9 +117,9 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 	}
 
 
-## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。空的 cultivation 字典（v1 迁移来的）
-## 表示开局修行状态。储物与行为日志先读进临时对象，修行状态失败时还原，所以出错时传入的对象保持原样
-## （审查 0010 F3）。
+## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。只有从 v1 迁移来的空 cultivation
+## 字典表示开局修行状态；当前版本的空字典或缺字段一律拒绝（审查 0011 F2）。储物与行为日志先读进临时对象，
+## 修行状态先校验后提交，所以出错时传入的对象保持原样，也不发信号（审查 0010 F3、0011 F3）。
 ## 当前版本（v5）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
 static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
 	var r := Result.new()
@@ -157,14 +157,14 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 		if r.error != "":
 			return r
 	if cultivation != null:
-		var before := cultivation.to_dict()
 		var cd: Variant = d.get("cultivation", {})
-		if typeof(cd) == TYPE_DICTIONARY and (cd as Dictionary).is_empty():
+		if typeof(cd) == TYPE_DICTIONARY and (cd as Dictionary).is_empty() and mig.applied.has(1):
+			# 只有 v1（阶段 1–2，还没有修行）迁移来的空字典表示开局修行状态（审查 0011 F2）
 			cultivation.reset()
 		else:
-			r.error = cultivation.apply_dict(cd)
+			# 当前版本必须带齐字段；失败时 cultivation 不变（apply_dict 先校验后提交，审查 0011 F3）
+			r.error = cultivation.apply_dict(cd, mig.applied.is_empty())
 			if r.error != "":
-				cultivation.apply_dict(before)
 				return r
 		cultivation.inventory.assign_from(tmp_inv)
 	if behavior != null:

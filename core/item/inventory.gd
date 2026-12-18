@@ -53,6 +53,7 @@ func problems() -> PackedStringArray:
 
 ## 清空（新角色）。
 func reset() -> void:
+	InventoryTx.note_pending_change(self)
 	pending.clear()
 	carry.slots.fill(null)
 	for kind: String in equip_kinds:
@@ -108,12 +109,16 @@ static func valid_count(v: Variant) -> bool:
 func stash(id: String, n: int) -> void:
 	if n < 1 or not catalog.has(id):
 		return
+	InventoryTx.note_pending_change(self)
 	pending[id] = mini(MAX_COUNT, int(pending.get(id, 0)) + n)
 
 
 ## 把待领取尽量收进随身包，返回这次收回的 id -> 数量（收回的从待领取里减掉，不会重复领取）。
 func claim_pending() -> Dictionary:
 	var got := {}
+	if pending.is_empty():
+		return got
+	InventoryTx.note_pending_change(self)
 	var keys: Array = pending.keys()
 	keys.sort()
 	for id: String in keys:
@@ -142,7 +147,7 @@ func exchange(take: Dictionary, give: Dictionary) -> String:
 				return "%s的物品 %s 不存在" % [part[1], str(k)]
 			if not valid_count(dict[k]):
 				return "%s的物品 %s 数量 %s 不是正整数" % [part[1], str(k), str(dict[k])]
-	return InventoryTx.run(roots(), func() -> String:
+	return InventoryTx.run([self], func() -> String:
 		for k: Variant in take:
 			var id := str(k)
 			if not carry.remove(id, int(take[k])):
@@ -290,6 +295,11 @@ func apply_dict(d: Variant, allow_legacy: bool = false) -> String:
 	var eq: Variant = d["equip"]
 	if typeof(eq) != TYPE_DICTIONARY:
 		return "装备位格式错误"
+	# 布局里的每个装备位都必须在档里（明确为空写成空表）；缺失可能是坏档，不能当成空位加载（审查 0011 F1）。
+	# 布局以后新增装备位时，由角色档版本迁移补上空表。
+	for kind: String in tmp.equip_kinds:
+		if not (eq as Dictionary).has(kind):
+			return "缺少装备位 %s" % kind
 	for k: Variant in eq:
 		var kind := str(k)
 		if not tmp.equip.has(kind):
@@ -319,6 +329,7 @@ func assign_from(other: Inventory) -> void:
 
 
 func _take(other: Inventory) -> void:
+	InventoryTx.note_pending_change(self)
 	pending = other.pending
 	carry.assign_from(other.carry)
 	for kind: String in equip_kinds:

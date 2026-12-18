@@ -90,9 +90,13 @@ static func from_dict(d: Variant, catalog: ItemCatalog, err: PackedStringArray) 
 			return null
 	else:
 		s.contents = ItemContainer.from_spec(catalog, spec)
-		if d.has("contents"):
-			var e := s.contents.apply_dict(d["contents"])
-			if e != "":
-				err.append("%s 内：%s" % [id_s, e])
-				return null
+		# 容器类物品必须带 contents（空袋写成空表）；缺失不能当成空袋，否则袋内物品会悄悄丢失（审查 0011 F1）。
+		# 容器物品从 A2（角色档 v5、世界档 v3）才有，没有不带 contents 的旧格式。
+		if not d.has("contents"):
+			err.append("物品 %s 缺少储物内容 contents" % id_s)
+			return null
+		var e := s.contents.apply_dict(d["contents"])
+		if e != "":
+			err.append("%s 内：%s" % [id_s, e])
+			return null
 	return s
