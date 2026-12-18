@@ -8,7 +8,8 @@ extends RefCounted
 ##
 ## 每格处理时先过 PowerRule（位格判定 + 消耗），凡俗材质零消耗；位格不足的格子保持原样并发出 cell_resisted。
 ## 接上 cultivation（灵机池）后：超凡方块按格从池里扣，不够时这一格不化尘（cell_starved）；
-## 被更高位格挡下时，这一次出手扣一次 blocked_cost（不按格，ADR 0008）。
+## 被更高位格挡下：每格的结果按出手序号报给 cultivation 的出手汇总账（ActionLedger），
+## 这次出手的所有目标都被挡下才扣一次 blocked_cost，部分成功不扣（审查 0004 F4）。
 ## drops 登记“化尘哪种方块自动收取哪种物品”（如灵石脉 → 下品灵石），收取进 cultivation。
 ## 信号里的 x 保持出手时的可视坐标（不取模），表现层可以直接在原处放特效。
 
@@ -36,8 +37,7 @@ var cultivation: Cultivation = null
 var drops: Dictionary = {}
 
 ## 累计统计
-var spent := 0          ## 按格消耗的灵机
-var blocked_spent := 0.0  ## 被位格挡下的出手消耗的灵机
+var spent := 0          ## 按格消耗的灵机（被挡下的出手消耗记在 cultivation.blocked_spent_total）
 var dissolved := 0      ## 化尘的格数
 var resisted := 0       ## 位格不足的格数
 var starved := 0        ## 灵机不足没化尘的格数
@@ -48,8 +48,6 @@ var _scheduled: Array = []
 ## 已到时、等待调度器处理的格子
 var _ready: Array = []
 var _tiers: Dictionary = {}   # 档位 -> PowerTier
-## 没有 cultivation 时自己记“被挡下”已扣过的出手
-var _charged: Dictionary = {}
 var _local_action := 0
 
 
@@ -60,8 +58,11 @@ func _init(p_grid: WorldGrid, p_scheduler: FrameBudgetScheduler, p_actor_rank: R
 
 
 ## 以 center 为圆心按档位出手，返回登记的格数（含空气格以外的所有格，空气格直接略过）。
-## seed 决定范围边缘的起伏。action 为出手序号（同一次出手只扣一次“被挡下”的消耗），不给时自动编号。
+## seed 决定范围边缘的起伏。action 为出手序号（同一次出手只结算一次“被挡下”的消耗）。
+## 不给 action 时自动编号并立即 seal（这次出手只有这些格子）；给了 action 时由调用方在登记完全部目标后
+## 调用 cultivation.action_seal(action)。
 func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -> int:
+	var auto_seal := action == 0
 	if action == 0:
 		action = cultivation.next_action() if cultivation != null else _next_local_action()
 	_tiers[tier.tier] = tier
@@ -73,6 +74,10 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 			continue
 		_schedule(_time + pat.delays[i], c, tier.tier, action)
 		n += 1
+	if cultivation != null:
+		cultivation.action_expect(action, n)
+		if auto_seal:
+			cultivation.action_seal(action)
 	_release_due()
 	return n
 
@@ -98,8 +103,11 @@ func flush() -> void:
 	scheduler.cancel(TASK_KEY)
 
 
-## 丢弃全部（换世界时）。
+## 丢弃全部（换世界时）。这些出手作废，不再扣“被挡下”的消耗。
 func clear() -> void:
+	if cultivation != null:
+		for job: Array in _scheduled + _ready:
+			cultivation.action_cancel(int(job[4]), 1)
 	_scheduled.clear()
 	_ready.clear()
 	scheduler.cancel(TASK_KEY)
@@ -137,16 +145,16 @@ func _step() -> bool:
 	for i in n:
 		_process_one(_ready[i])
 	_ready = _ready.slice(n)
-	if pending() == 0:
-		_charged.clear()
 	return _ready.is_empty()
 
 
 func _process_one(job: Array) -> void:
 	var x := int(job[1])
 	var y := int(job[2])
+	var action := int(job[4])
 	var fg := grid.get_fg(x, y)
 	if fg == TileRegistry.AIR:
+		_report(action, ActionLedger.Kind.VOID)
 		return
 	var tier: PowerTier = _tiers.get(int(job[3]))
 	if tier == null:
@@ -155,12 +163,12 @@ func _process_one(job: Array) -> void:
 	var r := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve")
 	if not r.takes_effect():
 		resisted += 1
-		if r.blocked_cost > 0:
-			_charge_blocked(int(job[4]), r.blocked_cost)
+		_report(action, ActionLedger.Kind.BLOCKED if r.blocked_cost > 0 else ActionLedger.Kind.VOID, r.blocked_cost)
 		cell_resisted.emit(x, y, fg, int(job[3]))
 		return
 	if cultivation != null and not cultivation.can_pay(r.cost):
 		starved += 1
+		_report(action, ActionLedger.Kind.STARVED)
 		cell_starved.emit(x, y, fg, int(job[3]))
 		return
 	if grid.break_cell(x, y, actor_rank) == WorldGrid.BreakOutcome.BROKEN:
@@ -168,16 +176,16 @@ func _process_one(job: Array) -> void:
 			cultivation.pay(r.cost)
 		spent += r.cost
 		dissolved += 1
+		_report(action, ActionLedger.Kind.EFFECTIVE)
 		cell_dissolved.emit(x, y, fg, int(job[3]))
 		if drops.has(fg):
 			if cultivation != null:
 				cultivation.add_item(drops[fg])
 			item_collected.emit(x, y, drops[fg])
+	else:
+		_report(action, ActionLedger.Kind.VOID)
 
 
-func _charge_blocked(action: int, cost: int) -> void:
+func _report(action: int, kind: ActionLedger.Kind, blocked_cost: float = 0.0) -> void:
 	if cultivation != null:
-		blocked_spent += cultivation.charge_blocked(action, cost)
-	elif not _charged.has(action):
-		_charged[action] = true
-		blocked_spent += cost
+		cultivation.action_report(action, kind, blocked_cost, true)

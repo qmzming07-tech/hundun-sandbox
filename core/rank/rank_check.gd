@@ -3,7 +3,8 @@ extends RefCounted
 ## 位格判定：游戏中任何作用的第一道判定，先比位格，再算数值。
 ##
 ## 严格按 world-data/rules/rank_check.md 实现；改动前先改规则说明与黄金用例。
-## 低于目标位格时结果是 NULLIFIED（无效），绝不是伤害打折。
+## 大位格（阶）低于目标时结果是 NULLIFIED（无效），绝不是伤害打折。
+## 同阶时给出 CONTEST 与小境界差，由 RankCoefficient 映射成 100/90/50% 系数（game_only，设计总纲第 2 节）。
 
 const RULE_VERSION := 1
 

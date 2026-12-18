@@ -44,8 +44,6 @@ var piece: Piece = null
 var cultivation: Cultivation = null
 ## 累计消耗的灵机（按格）
 var spent := 0
-## 被位格挡下的托举消耗的灵机（每次托举一次）
-var blocked_spent := 0.0
 ## 累计因放下时重叠而碾碎的格数
 var crushed := 0
 
@@ -65,7 +63,6 @@ func grab(center: Vector2i, tier: PowerTier) -> Piece:
 		return null
 	var pat := BlastPattern.disc(tier.lift_radius)
 	var r := ceili(tier.lift_radius)
-	var blocked := false
 	var action := cultivation.next_action() if cultivation != null else 0
 	var p := Piece.new()
 	p.origin = center - Vector2i(r, r)
@@ -81,19 +78,24 @@ func grab(center: Vector2i, tier: PowerTier) -> Piece:
 			continue
 		var res := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "lift")
 		if not res.takes_effect():
-			if res.blocked_cost > 0 and not blocked:
-				blocked = true
-				blocked_spent += cultivation.charge_blocked(action, res.blocked_cost) if cultivation != null else float(res.blocked_cost)
+			if cultivation != null and res.blocked_cost > 0:
+				cultivation.action_report(action, ActionLedger.Kind.BLOCKED, res.blocked_cost)
 			cell_resisted.emit(c.x, c.y, fg)
 			continue
 		if cultivation != null and not cultivation.pay(res.cost):
+			cultivation.action_report(action, ActionLedger.Kind.STARVED)
 			cell_starved.emit(c.x, c.y, fg)
 			continue
+		if cultivation != null:
+			cultivation.action_report(action, ActionLedger.Kind.EFFECTIVE)
 		var l := off + Vector2i(r, r)
 		p.cells[l.y * p.size.x + l.x] = fg
 		p.count += 1
 		p.cost += res.cost
 		grid.set_cell(c.x, c.y, Cell.pack(TileRegistry.AIR, Cell.wall(v), Cell.flags(v) & ~Cell.FLAG_PLACED))
+	# 托举范围内的目标都登记完了：完全挡下才扣一次 blocked_cost（审查 0004 F4）
+	if cultivation != null:
+		cultivation.action_seal(action)
 	if p.count == 0:
 		return null
 	spent += p.cost

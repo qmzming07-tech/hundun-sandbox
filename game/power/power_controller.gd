@@ -102,11 +102,18 @@ func set_world(p_grid: WorldGrid) -> void:
 func spent() -> int:
 	if queue == null:
 		return 0
-	return queue.spent + lift.spent + roundi(queue.blocked_spent + lift.blocked_spent)
+	var blocked := cultivation.blocked_spent_total if cultivation != null else 0.0
+	return queue.spent + lift.spent + roundi(blocked)
 
 
 func _next_action() -> int:
 	return cultivation.next_action() if cultivation != null else 0
+
+
+## 这次出手的方块与敌人都登记完了（完全挡下才扣 blocked_cost，审查 0004 F4）。
+func _seal(action: int) -> void:
+	if cultivation != null and action != 0:
+		cultivation.action_seal(action)
 
 
 func set_tier(t: PowerTier.Tier) -> void:
@@ -138,6 +145,7 @@ func restrained_break(cell: Vector2i) -> void:
 	if creatures != null:
 		var hits := creatures.strike(Vector2(cell) + Vector2.ONE * 0.5, 0.0, low, actor_rank, cultivation, action, true)
 		_report_hits(hits)
+	_seal(action)
 
 
 ## 全力：开始蓄力。蓄力期间目标跟随光标（update 里传入），蓄满后自动出手。返回是否开始。
@@ -164,6 +172,7 @@ func fire_full(cell: Vector2i) -> int:
 		var hits := creatures.strike(Vector2(cell) + Vector2.ONE * 0.5, full.dissolve_radius, full, actor_rank, cultivation, action)
 		n += hits.size()
 		_report_hits(hits)
+	_seal(action)
 	strikes += 1
 	last_strike_cells = n
 	if fx != null:

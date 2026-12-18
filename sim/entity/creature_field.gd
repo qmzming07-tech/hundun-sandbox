@@ -6,7 +6,8 @@ extends RefCounted
 ##   只在已加载的 chunk 里找，离主角 MIN_SPAWN_DIST 格以外（屏幕外），每种有数量上限。
 ## - 离主角太远、或脚下 chunk 被卸载的敌人直接移除；敌人不进存档（阶段 3 第一段，ADR 0008）。
 ## - 敌人打主角、主角打敌人都先过 CombatRule：低位格的攻击被位格挡下，防守方不消耗灵机；
-##   主角打在更高位格上被挡下，这一次出手照样扣 blocked_cost。
+##   主角打在更高位格上被挡下：这一次出手的目标全部被挡下时扣一次 blocked_cost（汇总账见 ActionLedger）。
+##   给了 action 时由调用方在登记完全部目标后 seal。
 
 ## 一次攻击的结算报告（表现层据此放特效、震屏、提示）
 class Hit extends RefCounted:
@@ -129,6 +130,9 @@ func _attack_player(c: Creature, player: Body, player_rank: RankValue, cultivati
 func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: RankValue,
 		cultivation: Cultivation, action: int = 0, respect_immune: bool = false) -> Array[Hit]:
 	var out: Array[Hit] = []
+	var auto_seal := action == 0
+	if action == 0 and cultivation != null:
+		action = cultivation.next_action()
 	for c in creatures:
 		if not c.alive() or (respect_immune and c.immune_left > 0.0):
 			continue
@@ -139,15 +143,18 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 		h.result = CombatRule.resolve(attacker_rank, c.rank, tier.hit_damage, tier)
 		out.append(h)
 		if h.result.guarded():
-			if cultivation != null:
-				cultivation.charge_blocked(action if action != 0 else cultivation.next_action(), h.result.blocked_cost)
+			if cultivation != null and h.result.blocked_cost > 0:
+				cultivation.action_report(action, ActionLedger.Kind.BLOCKED, h.result.blocked_cost)
 			c.immune_left = Creature.HIT_IMMUNE
 			continue
 		if not h.result.takes_effect():
 			continue
 		if cultivation != null and not cultivation.pay(h.result.cost):
 			h.starved = true
+			cultivation.action_report(action, ActionLedger.Kind.STARVED)
 			continue
+		if cultivation != null:
+			cultivation.action_report(action, ActionLedger.Kind.EFFECTIVE)
 		var dead := true
 		if h.result.kill:
 			c.kill()
@@ -160,6 +167,8 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			if cultivation != null:
 				for item: String in h.drops:
 					cultivation.add_item(item, h.drops[item])
+	if auto_seal and cultivation != null:
+		cultivation.action_seal(action)
 	return out
 
 

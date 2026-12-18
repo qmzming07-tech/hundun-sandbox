@@ -100,12 +100,13 @@ func test_full_strike_hits_area_and_beast_drops_stones() -> void:
 	assert_eq(cult.item_count("item.lingshi.low"), drops)
 
 
-func test_middle_rank_hits_harder() -> void:
+func test_middle_rank_gets_no_bonus() -> void:
+	# 设计总纲第 2 节：高位格没有额外倍率（v1 时中期打初期是 1.5 倍）
 	var b := field.spawn_at("creature.spirit_beast", Vector2(120, GROUND))
 	rank.sub_rank = 2
 	cult.lingji = 10.0
 	field.strike(b.body.center(), 0.0, low, rank, cult)
-	assert_eq(b.hp, b.max_hp - roundi(low.hit_damage * 1.5))
+	assert_eq(b.hp, b.max_hp - low.hit_damage)
 
 
 func test_starved_strike_does_nothing() -> void:
@@ -124,7 +125,10 @@ func test_higher_rank_creature_blocks_and_costs_once() -> void:
 	var g1 := field.spawn_at("creature.test_rank2", Vector2(120, GROUND))
 	field.spawn_at("creature.test_rank2", Vector2(124, GROUND))
 	cult.lingji = 50.0
-	var hits := field.strike(Vector2(122, GROUND - 1), full.dissolve_radius, full, rank, cult, cult.next_action())
+	var action := cult.next_action()
+	var hits := field.strike(Vector2(122, GROUND - 1), full.dissolve_radius, full, rank, cult, action)
+	assert_eq(cult.lingji, 50.0, "给了出手序号时，登记完（seal）才结算")
+	cult.action_seal(action)
 	assert_eq(hits.size(), 2)
 	assert_eq(g1.hp, g1.max_hp, "越阶无效")
 	assert_eq(cult.lingji, 50.0 - full.blocked_cost, "两只都挡下，这一次出手只扣一次")
