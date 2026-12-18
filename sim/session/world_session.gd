@@ -12,6 +12,8 @@ signal knocking_out(actor: Actor)
 signal attacked(actor: Actor, hit: CreatureField.Hit)
 ## 修士被打成重伤并回到出生点；lost 为损失的灵机
 signal knocked_out(actor: Actor, by_id: String, lost: float)
+## 待领取的物品有了空位、收回了随身包：claimed 为 物品 id -> 数量（审查 0010 F2）
+signal pending_claimed(actor: Actor, claimed: Dictionary)
 
 var data: WorldData
 var registry: TileRegistry
@@ -120,6 +122,12 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 		a.behavior.advance(dt)
 	if frozen:
 		return
+	for a in actors:
+		var inv := a.cultivation.inventory if a.cultivation != null else null
+		if inv != null and not inv.pending.is_empty():
+			var got := inv.claim_pending()
+			if not got.is_empty():
+				pending_claimed.emit(a, got)
 	for a in actors:
 		var intent: Actor.Intent = intents.get(a.id, Actor.Intent.new())
 		a.step_motion(intent, grid, dt)

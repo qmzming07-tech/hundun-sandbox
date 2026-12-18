@@ -5,7 +5,7 @@ extends RefCounted
 ## 文档结构（version 5）：
 ## {"kind": "character", "version": 5, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
-##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容（v5，ADR 0012）
+##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
 ##  "cultivation": {"realm", "conversion_bp", "lingji",           # 转化率为整数基点（v5，规格书 K3）
 ##                  "guard", "vitality",                          # 护体、体魄当前值
 ##                  "guard_slow_left", "body_slow_left",          # 受损降速还剩几秒，0 = 常态
@@ -117,8 +117,10 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 	}
 
 
-## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。出错时二者可能已被部分写入：
-## 调用方应先写进临时对象。空的 cultivation 字典（v1 迁移来的）表示开局修行状态。
+## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。只有从 v1 迁移来的空 cultivation
+## 字典表示开局修行状态；v2–v5 的空或缺失 cultivation 一律拒绝，当前版本缺字段也拒绝（审查 0011 F2、0012 F1）。储物与行为日志先读进临时对象，
+## 修行状态先校验后提交，所以出错时传入的对象保持原样，也不发信号（审查 0010 F3、0011 F3）。
+## 当前版本（v5）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
 static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
 	var r := Result.new()
 	var mig := migrator().migrate(doc)
@@ -126,6 +128,27 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 		r.error = mig.error
 		return r
 	var d := mig.doc
+	var migrated_from_v4 := mig.applied.has(4)
+	if mig.applied.is_empty():
+		for k: String in ["cultivation", "inventory"]:
+			if not d.has(k):
+				r.error = "当前版本的角色档缺少 %s" % k
+				return r
+	# 空或缺失的 cultivation 只有从 v1（还没有修行）迁移来时才表示开局状态。v2–v4 的文档当初写盘时
+	# 必定带着修行数据，空或缺失说明旧档残缺，不能按默认值补成有效角色（审查 0012 F1）。
+	# 合法的非空旧档仍走宽松解析，缺的字段由迁移与 apply_dict 补默认值。
+	var fresh_start := false
+	if cultivation != null:
+		var cd0: Variant = d.get("cultivation")
+		var empty := cd0 == null or (typeof(cd0) == TYPE_DICTIONARY and (cd0 as Dictionary).is_empty())
+		if empty:
+			if not mig.applied.has(1):
+				if mig.applied.is_empty():
+					r.error = "当前版本的角色档修行数据为空"
+				else:
+					r.error = "角色档 v%d 缺少修行数据（残缺旧档）" % mig.applied[0]
+				return r
+			fresh_start = true
 	r.id = str(d.get("id", ""))
 	r.name = str(d.get("name", DEFAULT_NAME))
 	r.difficulty = str(d.get("difficulty", DEFAULT_DIFFICULTY))
@@ -133,18 +156,32 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 	var lm: Variant = d.get("legacy_motion", {})
 	if typeof(lm) == TYPE_DICTIONARY:
 		r.legacy_motion = lm
+	var tmp_inv: Inventory = null
 	if cultivation != null:
-		var cd: Variant = d.get("cultivation", {})
-		if typeof(cd) == TYPE_DICTIONARY and (cd as Dictionary).is_empty():
-			cultivation.reset()
-		else:
-			r.error = cultivation.apply_dict(cd)
-			if r.error != "":
-				return r
-		r.error = cultivation.inventory.apply_dict(d.get("inventory", {"legacy_counts": {}}))
+		if not d.has("inventory"):
+			r.error = "随身储物：缺少 inventory"
+			return r
+		tmp_inv = Inventory.from_layout(cultivation.inventory.catalog, cultivation.inventory.layout_id)
+		r.error = tmp_inv.apply_dict(d["inventory"], migrated_from_v4)
 		if r.error != "":
 			r.error = "随身储物：" + r.error
 			return r
 	if behavior != null:
-		r.error = behavior.apply_dict(d.get("behavior", {}))
+		var probe := BehaviorLog.new()
+		r.error = probe.apply_dict(d.get("behavior", {}))
+		if r.error != "":
+			return r
+	if cultivation != null:
+		var cd: Variant = d.get("cultivation", {})
+		if fresh_start:
+			# 只有 v1（阶段 1–2，还没有修行）迁移来的空字典表示开局修行状态（审查 0011 F2、0012 F1）
+			cultivation.reset()
+		else:
+			# 当前版本必须带齐字段；失败时 cultivation 不变（apply_dict 先校验后提交，审查 0011 F3）
+			r.error = cultivation.apply_dict(cd, mig.applied.is_empty())
+			if r.error != "":
+				return r
+		cultivation.inventory.assign_from(tmp_inv)
+	if behavior != null:
+		behavior.apply_dict(d.get("behavior", {}))
 	return r

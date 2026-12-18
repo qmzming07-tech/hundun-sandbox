@@ -385,9 +385,32 @@ func item_count(id: String) -> int:
 	return inventory.count(id) if inventory != null else 0
 
 
-## 收进随身包，返回放不下的个数（放不下的去向在 B1 按规格书“保留/炼化/消散”处理）。
+## 收进随身包，返回放不下的个数（调用方必须处理余数：保留原物或 stash_item，审查 0010 F2）。
 func add_item(id: String, n: int = 1) -> int:
 	return inventory.add(id, n) if inventory != null and n > 0 else maxi(0, n)
+
+
+## 随身包还能放进多少个 id。
+func item_space(id: String) -> int:
+	return inventory.carry.space_for(id) if inventory != null else 0
+
+
+## 放不下的物品记进待领取（随角色档保存，有空位时领取）。没有储物时返回 false。
+func stash_item(id: String, n: int) -> bool:
+	if inventory == null:
+		return false
+	inventory.stash(id, n)
+	return true
+
+
+## 收进随身包，放不下的进待领取。返回实际入包的个数。
+func receive_item(id: String, n: int) -> int:
+	if n <= 0:
+		return 0
+	var left := add_item(id, n)
+	if left > 0:
+		stash_item(id, left)
+	return n - left
 
 
 # ---- 护体与体魄 ----
@@ -433,10 +456,23 @@ func to_dict() -> Dictionary:
 	return d
 
 
+## 当前版本存档里 cultivation 必须有的字段（审查 0011 F2）
+const SAVE_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left"]
+
+
 ## 从存档恢复。返回错误信息，空字符串表示成功。
-func apply_dict(d: Variant) -> String:
+## 先在局部变量与临时 Vitals 里完成全部解析和校验，全部合法才一次性写入自己；失败时什么都不改，
+## 不发 sub_rank_changed，炼化等瞬态计时也保持原样（审查 0011 F3）。
+## require_all：当前版本的文档（没经过迁移）必须带齐 SAVE_KEYS，缺字段拒绝，不按默认值补（审查 0011 F2）；
+## 从旧版本迁移来的文档才按默认值补缺。
+func apply_dict(d: Variant, require_all: bool = false) -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return "修行状态格式错误"
+	if require_all:
+		for k: String in SAVE_KEYS:
+			if not (d as Dictionary).has(k):
+				return "修行状态缺少 %s" % k
 	# 大境界随存档持久化：读到本版本不支持的境界时拒绝，不把它截回蜕凡（审查 0004 F13）
 	var saved_realm := str(d.get("realm", ""))
 	if saved_realm != "" and saved_realm != str(realm.get("id", "")):
@@ -446,26 +482,35 @@ func apply_dict(d: Variant) -> String:
 	var bp_raw: Variant = d.get("conversion_bp", start_bp())
 	if not (typeof(bp_raw) in [TYPE_INT, TYPE_FLOAT]) or not is_finite(float(bp_raw)) or float(bp_raw) != floorf(float(bp_raw)):
 		return "修为基点不是整数"
+	for k: String in ["lingji", "vitality", "guard"]:
+		if d.has(k) and not (typeof(d[k]) in [TYPE_INT, TYPE_FLOAT]):
+			return "修行状态 %s 不是数" % k
 	var l := float(d.get("lingji", 0.0))
 	var v := float(d.get("vitality", max_vitality()))
 	var g := float(d.get("guard", max_guard()))
 	if not (is_finite(l) and is_finite(v) and is_finite(g)):
 		return "修行状态不是有限数"
-	conversion_bp = clampi(int(bp_raw), start_bp(), stage_cap_bp())
-	_update_rank()
-	lingji = clampf(l, 0.0, capacity())
-	vitals.reset()
-	vitality = clampf(v, 1.0, max_vitality())
-	guard = clampf(g, 0.0, max_guard())
+	var nv := Vitals.from_params(vitals.guard_params, vitals.body_params)
+	nv.vitality = clampf(v, 1.0, nv.max_vitality())
+	nv.guard = clampf(g, 0.0, nv.max_guard())
 	# 受伤计时随档恢复，读档不能跳过降速或重构（审查 0008 F3）
-	var terr := vitals.apply_timers(d)
+	var terr := nv.apply_timers(d)
 	if terr != "":
 		return terr
-	if guard <= 0.0 and max_guard() > 0.0 and not vitals.rebuilding():
+	if nv.guard <= 0.0 and nv.max_guard() > 0.0 and not nv.rebuilding():
 		# 旧档（角色档 v3 及更早）没有 rebuild_left：护体为 0 时重新开始重构
-		vitals.rebuild_left = float(vitals.guard_params.get("rebuild_s", 5.0))
+		nv.rebuild_left = float(nv.guard_params.get("rebuild_s", 5.0))
+	# ---- 全部合法，提交 ----
+	conversion_bp = clampi(int(bp_raw), start_bp(), stage_cap_bp())
+	lingji = clampf(l, 0.0, capacity())
+	vitals.guard = nv.guard
+	vitals.vitality = nv.vitality
+	vitals.guard_since_hurt = nv.guard_since_hurt
+	vitals.body_since_hurt = nv.body_since_hurt
+	vitals.rebuild_left = nv.rebuild_left
 	refine_left = -1.0
 	_convert_credit = 0.0
+	_update_rank()
 	return ""
 
 

@@ -119,6 +119,10 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		r.error = mig.error
 		return r
 	var d := mig.doc
+	# v3 起 containers 是必需结构：缺失或类型错不当成“没有箱子”（审查 0010 F3；v2 迁移时补的是明确的空表）
+	if typeof(d.get("containers")) != TYPE_ARRAY:
+		r.error = "世界档缺少 containers（或格式错误）"
+		return r
 	r.id = str(d.get("id", ""))
 	r.name = str(d.get("name", DEFAULT_NAME))
 	var sx: Variant = d.get("spawn_x")
@@ -192,7 +196,7 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		grid.add_chunk(c)
 	if catalog != null:
 		r.containers = WorldContainers.new(catalog, shape)
-		var cerr := r.containers.apply_array(d.get("containers", []))
+		var cerr := r.containers.apply_array(d["containers"])
 		if cerr != "":
 			r.error = cerr
 			return r

@@ -86,6 +86,7 @@ func set_world(p_grid: WorldGrid) -> void:
 	queue.cell_dissolved.connect(_on_dissolved)
 	queue.cell_resisted.connect(_on_resisted)
 	queue.cell_starved.connect(_on_starved)
+	queue.cell_bag_full.connect(_on_bag_full)
 	lift = TerrainLift.new(grid, actor_rank)
 	lift.cultivation = cultivation
 	lift.cell_resisted.connect(_on_resisted.bind(PowerTier.Tier.RESTRAINED))
@@ -346,6 +347,13 @@ func _on_starved(x: int, y: int, tile: int, _t: int = 0) -> void:
 		fx.deny(Vector2i(x, y))
 	var id := grid.registry.id_of(tile)
 	_say_throttled("starve", "灵机不足：化尘%s要灵机（按 C 纳灵、V 炼化灵石）" % (describe.call(id) if describe.is_valid() else id))
+
+
+func _on_bag_full(x: int, y: int, tile: int, _t: int = 0) -> void:
+	if fx != null:
+		fx.deny(Vector2i(x, y))
+	var id := grid.registry.id_of(tile)
+	_say_throttled("starve", "随身包满了：%s留在原处（腾出空位再化尘）" % (describe.call(id) if describe.is_valid() else id))
 
 
 func _on_crushed(x: int, y: int, tile: int) -> void:
