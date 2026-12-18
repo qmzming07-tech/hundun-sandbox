@@ -17,6 +17,12 @@ var carry: ItemContainer
 var equip: Dictionary = {}
 ## 装备位种类按数据顺序
 var equip_kinds: Array[String] = []
+## 待领取：随身包放不下的击杀掉落等，物品 id -> 数量（随角色档保存；有空位时 claim_pending 收回，
+## 只能收回一次）。审查 0010 F2 的守恒兜底，B1 再接世界掉落与明确消散。
+var pending: Dictionary = {}
+
+## 单次数量的上限（交换、待领取的输入校验用）
+const MAX_COUNT := 1 << 30
 
 
 static func from_layout(p_catalog: ItemCatalog, p_layout_id: String = DEFAULT_LAYOUT) -> Inventory:
@@ -47,6 +53,7 @@ func problems() -> PackedStringArray:
 
 ## 清空（新角色）。
 func reset() -> void:
+	pending.clear()
 	carry.slots.fill(null)
 	for kind: String in equip_kinds:
 		(equip[kind] as ItemContainer).slots.fill(null)
@@ -89,17 +96,62 @@ func remove(id: String, n: int = 1) -> bool:
 	return carry.remove(id, n)
 
 
+## 数量是否为严格正整数（允许 JSON 的 1.0），且不超过 MAX_COUNT。
+static func valid_count(v: Variant) -> bool:
+	if not (typeof(v) in [TYPE_INT, TYPE_FLOAT]):
+		return false
+	var f := float(v)
+	return is_finite(f) and f == floorf(f) and f >= 1.0 and f <= float(MAX_COUNT)
+
+
+## 记进待领取（n 不合法时忽略）。物品必须存在。
+func stash(id: String, n: int) -> void:
+	if n < 1 or not catalog.has(id):
+		return
+	pending[id] = mini(MAX_COUNT, int(pending.get(id, 0)) + n)
+
+
+## 把待领取尽量收进随身包，返回这次收回的 id -> 数量（收回的从待领取里减掉，不会重复领取）。
+func claim_pending() -> Dictionary:
+	var got := {}
+	var keys: Array = pending.keys()
+	keys.sort()
+	for id: String in keys:
+		var n: int = pending[id]
+		var want := mini(n, carry.space_for(id))
+		var put := want - carry.add(id, want)
+		if put > 0:
+			got[id] = put
+			if put >= n:
+				pending.erase(id)
+			else:
+				pending[id] = n - put
+	return got
+
+
 ## 制作与交换的底座：从随身包取走 take（id -> 数量），再放进 give（id -> 数量）。
-## 先扣料后放产物（满包用掉最后一叠也能放下成品），任何一步不成整体退回。返回错误信息，"" 表示成功。
+## 先校验全部输入（id 存在、数量为严格正整数），任何一项不合法都不动库存（审查 0010 F5）；
+## 再先扣料后放产物（满包用掉最后一叠也能放下成品），任何一步不成整体退回。返回错误信息，"" 表示成功。
 func exchange(take: Dictionary, give: Dictionary) -> String:
+	for part: Array in [[take, "消耗"], [give, "产出"]]:
+		var dict: Dictionary = part[0]
+		for k: Variant in dict:
+			if typeof(k) != TYPE_STRING and typeof(k) != TYPE_STRING_NAME:
+				return "%s的物品 id 不是字符串：%s" % [part[1], str(k)]
+			if not catalog.has(str(k)):
+				return "%s的物品 %s 不存在" % [part[1], str(k)]
+			if not valid_count(dict[k]):
+				return "%s的物品 %s 数量 %s 不是正整数" % [part[1], str(k), str(dict[k])]
 	return InventoryTx.run(roots(), func() -> String:
-		for id: String in take:
-			if not carry.remove(id, int(take[id])):
+		for k: Variant in take:
+			var id := str(k)
+			if not carry.remove(id, int(take[k])):
 				return "材料不足：%s" % id
-		for id: String in give:
-			if not catalog.has(id) or catalog.is_retired(id):
+		for k: Variant in give:
+			var id := str(k)
+			if catalog.is_retired(id):
 				return "不能产出 %s" % id
-			if carry.add(id, int(give[id])) > 0:
+			if carry.add(id, int(give[k])) > 0:
 				return "随身包放不下 %s" % id
 		return "")
 
@@ -174,6 +226,8 @@ func tally() -> Dictionary:
 	var out := {}
 	for c: Variant in roots():
 		(c as ItemContainer).tally_into(out)
+	for id: String in pending:
+		out[id] = int(out.get(id, 0)) + int(pending[id])
 	return out
 
 
@@ -181,18 +235,30 @@ func to_dict() -> Dictionary:
 	var eq := {}
 	for kind: String in equip_kinds:
 		eq[kind] = (equip[kind] as ItemContainer).to_dict()
-	return {"version": FORMAT_VERSION, "layout": layout_id, "carry": carry.to_dict(), "equip": eq}
+	var pend := {}
+	var keys: Array = pending.keys()
+	keys.sort()
+	for id: String in keys:
+		pend[id] = pending[id]
+	return {"version": FORMAT_VERSION, "layout": layout_id, "carry": carry.to_dict(), "equip": eq, "pending": pend}
 
 
 ## 从存档恢复：先读进临时对象，全部合法才替换自己。返回错误信息，"" 表示成功。
-## - {"legacy_counts": {id: n}}：A2 之前的旧档（角色档 v4 及更早）只记了各物品数量，按堆叠放进随身包；
-##   放不下或物品不存在时拒绝（原档不动，见 CharacterSave 迁移）。
+## - 当前格式（allow_legacy 为 false）：version、carry、equip、pending 都必须在，且类型正确；字段缺失与
+##   明确的空表区别对待，缺失一律拒绝（审查 0010 F3），不当成空包加载。
+## - {"legacy_counts": {id: n}}：只有从角色档 v4 及更早迁移来时才接受（allow_legacy），按堆叠放进随身包；
+##   放不下或物品不存在时拒绝（原档不动，见 CharacterSave 迁移）。legacy_counts 与新格式字段混用一律拒绝。
 ## - 存档里有、当前布局里没有的装备位：空的忽略，有东西则拒绝（不悄悄丢物品）。
-func apply_dict(d: Variant) -> String:
+func apply_dict(d: Variant, allow_legacy: bool = false) -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return "随身储物格式错误"
 	var tmp := Inventory.from_layout(catalog, layout_id)
 	if (d as Dictionary).has("legacy_counts"):
+		if not allow_legacy:
+			return "当前版本的存档不应带旧格式 legacy_counts"
+		for k: String in ["version", "carry", "equip", "pending"]:
+			if (d as Dictionary).has(k):
+				return "旧格式 legacy_counts 与新格式字段 %s 混用" % k
 		var lc: Variant = d["legacy_counts"]
 		if typeof(lc) != TYPE_DICTIONARY:
 			return "旧档物品格式错误"
@@ -212,13 +278,16 @@ func apply_dict(d: Variant) -> String:
 				return "旧档物品 %s 共 %d 个，随身包放不下" % [id, n]
 		_take(tmp)
 		return ""
-	var v_raw: Variant = d.get("version", FORMAT_VERSION)
-	if not (typeof(v_raw) in [TYPE_INT, TYPE_FLOAT]) or int(v_raw) != FORMAT_VERSION:
+	for k: String in ["version", "carry", "equip", "pending"]:
+		if not (d as Dictionary).has(k):
+			return "缺少字段 %s" % k
+	var v_raw: Variant = d["version"]
+	if not (typeof(v_raw) in [TYPE_INT, TYPE_FLOAT]) or float(v_raw) != float(FORMAT_VERSION):
 		return "随身储物版本 %s 不受支持" % str(v_raw)
-	var err := tmp.carry.apply_dict(d.get("carry", {}))
+	var err := tmp.carry.apply_dict(d["carry"])
 	if err != "":
 		return "随身包：" + err
-	var eq: Variant = d.get("equip", {})
+	var eq: Variant = d["equip"]
 	if typeof(eq) != TYPE_DICTIONARY:
 		return "装备位格式错误"
 	for k: Variant in eq:
@@ -231,11 +300,26 @@ func apply_dict(d: Variant) -> String:
 		err = (tmp.equip[kind] as ItemContainer).apply_dict(eq[k])
 		if err != "":
 			return "装备位 %s：%s" % [kind, err]
+	var pd: Variant = d["pending"]
+	if typeof(pd) != TYPE_DICTIONARY:
+		return "待领取格式错误"
+	for k: Variant in pd:
+		if not catalog.has(str(k)):
+			return "待领取的物品 %s 在当前数据中不存在" % str(k)
+		if not valid_count(pd[k]):
+			return "待领取的物品 %s 数量不是正整数" % str(k)
+		tmp.pending[str(k)] = int(pd[k])
 	_take(tmp)
 	return ""
 
 
+## 用 other（同布局）的内容替换自己的内容；对象身份不变，界面持有的引用仍有效。
+func assign_from(other: Inventory) -> void:
+	_take(other)
+
+
 func _take(other: Inventory) -> void:
+	pending = other.pending
 	carry.assign_from(other.carry)
 	for kind: String in equip_kinds:
 		(equip[kind] as ItemContainer).assign_from(other.equip[kind])

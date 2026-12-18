@@ -14,6 +14,9 @@ var slots: Array = []   # ItemStack 或 null
 var holds_containers := false
 var accept_slot := ""
 
+## 存档里格数的上限（防止坏档让读档分配巨大数组）
+const MAX_SAVED_SLOTS := 4096
+
 
 func _init(p_catalog: ItemCatalog = null, n: int = 0, p_holds_containers: bool = false, p_accept_slot: String = "") -> void:
 	catalog = p_catalog
@@ -258,16 +261,28 @@ func to_dict() -> Dictionary:
 
 
 ## 从存档恢复。先全部读进临时数组，任一叠不合法就整体拒绝、自己不变。返回错误信息，空字符串表示成功。
-## 存档里的格数大于当前格数时（布局改小），超出格子里的物品挪进空格；挪不下才拒绝，绝不丢物品。
+## slots（存档时的格数）与 stacks 都必须在。格位号先按存档时的布局校验：在 [0, slots) 内且互不重复
+## （审查 0010 F4，重复的旧格位不能当成两个来源）。存档格数大于当前格数时（布局改小），超出格子里的
+## 合法物品按格位顺序挪进空格；挪不下才拒绝，绝不丢物品。
 func apply_dict(d: Variant) -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return "储物格式错误"
-	var list: Variant = d.get("stacks", [])
+	if not (d as Dictionary).has("slots") or not (d as Dictionary).has("stacks"):
+		return "储物缺少 slots 或 stacks"
+	var n_raw: Variant = d["slots"]
+	if not (typeof(n_raw) in [TYPE_INT, TYPE_FLOAT]) or not is_finite(float(n_raw)) \
+			or float(n_raw) != floorf(float(n_raw)) or float(n_raw) < 0.0 or float(n_raw) > float(MAX_SAVED_SLOTS):
+		return "储物格数 %s 不合法" % str(n_raw)
+	var saved_slots := int(n_raw)
+	var list: Variant = d["stacks"]
 	if typeof(list) != TYPE_ARRAY:
 		return "储物格式错误"
+	if (list as Array).size() > saved_slots:
+		return "物品叠数 %d 多于存档格数 %d" % [(list as Array).size(), saved_slots]
 	var tmp: Array = []
 	tmp.resize(slots.size())
-	var overflow: Array[ItemStack] = []
+	var seen := {}
+	var overflow: Array = []   # [格位, ItemStack]
 	for e: Variant in list:
 		var err := PackedStringArray()
 		var st := ItemStack.from_dict(e, catalog, err)
@@ -277,19 +292,22 @@ func apply_dict(d: Variant) -> String:
 		if why != "":
 			return "%s：%s" % [st.id, why]
 		var i_raw: Variant = (e as Dictionary).get("slot")
-		if not (typeof(i_raw) in [TYPE_INT, TYPE_FLOAT]) or float(i_raw) != floorf(float(i_raw)) or int(i_raw) < 0:
-			return "物品 %s 的格位不合法" % st.id
+		if not (typeof(i_raw) in [TYPE_INT, TYPE_FLOAT]) or not is_finite(float(i_raw)) \
+				or float(i_raw) != floorf(float(i_raw)) or float(i_raw) < 0.0 or float(i_raw) >= float(saved_slots):
+			return "物品 %s 的格位 %s 不合法（存档格数 %d）" % [st.id, str(i_raw), saved_slots]
 		var i := int(i_raw)
-		if i >= tmp.size():
-			overflow.append(st)
-			continue
-		if tmp[i] != null:
+		if seen.has(i):
 			return "第 %d 格出现两次" % i
-		tmp[i] = st
-	for st in overflow:
+		seen[i] = true
+		if i >= tmp.size():
+			overflow.append([i, st])
+		else:
+			tmp[i] = st
+	overflow.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+	for o: Array in overflow:
 		var j := tmp.find(null)
 		if j < 0:
-			return "储物格数变少，放不下原有的 %s" % st.id
-		tmp[j] = st
+			return "储物格数变少，放不下原有的 %s" % (o[1] as ItemStack).id
+		tmp[j] = o[1]
 	slots = tmp
 	return ""

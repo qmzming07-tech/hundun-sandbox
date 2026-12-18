@@ -385,9 +385,32 @@ func item_count(id: String) -> int:
 	return inventory.count(id) if inventory != null else 0
 
 
-## 收进随身包，返回放不下的个数（放不下的去向在 B1 按规格书“保留/炼化/消散”处理）。
+## 收进随身包，返回放不下的个数（调用方必须处理余数：保留原物或 stash_item，审查 0010 F2）。
 func add_item(id: String, n: int = 1) -> int:
 	return inventory.add(id, n) if inventory != null and n > 0 else maxi(0, n)
+
+
+## 随身包还能放进多少个 id。
+func item_space(id: String) -> int:
+	return inventory.carry.space_for(id) if inventory != null else 0
+
+
+## 放不下的物品记进待领取（随角色档保存，有空位时领取）。没有储物时返回 false。
+func stash_item(id: String, n: int) -> bool:
+	if inventory == null:
+		return false
+	inventory.stash(id, n)
+	return true
+
+
+## 收进随身包，放不下的进待领取。返回实际入包的个数。
+func receive_item(id: String, n: int) -> int:
+	if n <= 0:
+		return 0
+	var left := add_item(id, n)
+	if left > 0:
+		stash_item(id, left)
+	return n - left
 
 
 # ---- 护体与体魄 ----

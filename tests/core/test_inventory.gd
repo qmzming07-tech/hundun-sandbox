@@ -191,32 +191,34 @@ func test_load_rejects_bad_documents_without_changing_state() -> void:
 	inv.add(STONE, 5)
 	var keep := inv.to_dict()
 	var bad := [
-		{"version": 1, "carry": {"stacks": [{"slot": 0, "id": "item.gone", "count": 1}]}},
-		{"version": 1, "carry": {"stacks": [{"slot": 0, "id": STONE, "count": 100}]}},
-		{"version": 1, "carry": {"stacks": [{"slot": 0, "id": STONE, "count": 1.5}]}},
-		{"version": 1, "carry": {"stacks": [{"slot": 0, "id": STONE, "count": 1}, {"slot": 0, "id": SAND, "count": 1}]}},
-		{"version": 1, "carry": {"stacks": [{"slot": -1, "id": STONE, "count": 1}]}},
-		{"version": 1, "carry": {"stacks": [{"slot": 0, "id": BAG, "count": 1,
-			"contents": {"stacks": [{"slot": 0, "id": BAG, "count": 1}]}}]}},
-		{"version": 1, "carry": {"stacks": [{"slot": 0, "id": SAND, "count": 1, "contents": {"stacks": []}}]}},
-		{"version": 1, "equip": {"apparel": {"stacks": [{"slot": 0, "id": STONE, "count": 1}]}}},
-		{"version": 1, "equip": {"wings": {"stacks": [{"slot": 0, "id": ROBE, "count": 1}]}}},
-		{"version": 9},
-		{"legacy_counts": {"item.gone": 2}},
-		{"legacy_counts": {STONE: 99 * 41}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": "item.gone", "count": 1}]}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 100}]}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 1.5}]}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": STONE, "count": 1}, {"slot": 0, "id": SAND, "count": 1}]}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": -1, "id": STONE, "count": 1}]}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": BAG, "count": 1,
+			"contents": {"slots": 40, "stacks": [{"slot": 0, "id": BAG, "count": 1}]}}]}},
+		{"version": 1, "equip": {}, "pending": {}, "carry": {"slots": 40, "stacks": [{"slot": 0, "id": SAND, "count": 1, "contents": {"slots": 40, "stacks": []}}]}},
+		{"version": 1, "carry": {"slots": 40, "stacks": []}, "pending": {},
+			"equip": {"apparel": {"slots": 4, "stacks": [{"slot": 0, "id": STONE, "count": 1}]}}},
+		{"version": 1, "carry": {"slots": 40, "stacks": []}, "pending": {},
+			"equip": {"wings": {"slots": 1, "stacks": [{"slot": 0, "id": ROBE, "count": 1}]}}},
+		{"version": 9, "carry": {"slots": 40, "stacks": []}, "equip": {}, "pending": {}},
 	]
 	for b: Variant in bad:
 		assert_ne(inv.apply_dict(b), "", "应拒绝：%s" % JSON.stringify(b))
 		assert_eq(inv.to_dict(), keep, "拒绝时不改")
-	assert_eq(inv.apply_dict({"version": 1, "equip": {"wings": {"stacks": []}}}), "", "当前没有的空装备位忽略")
+	assert_eq(inv.apply_dict({"version": 1, "carry": {"slots": 40, "stacks": []}, "equip": {"wings": {"slots": 1, "stacks": []}},
+		"pending": {}}), "", "当前没有的空装备位忽略")
 
 
 func test_legacy_counts_and_shrunk_layout_keep_items() -> void:
-	assert_eq(inv.apply_dict({"legacy_counts": {STONE: 150.0}}), "")
+	assert_eq(inv.apply_dict({"legacy_counts": {STONE: 150.0}}, true), "")
 	assert_eq(inv.count(STONE), 150)
 	assert_eq(inv.carry.at(0).count, 99, "按堆叠拆开")
 	# 布局改小：存档里第 45 格的物品挪进空格，不丢
-	assert_eq(inv.apply_dict({"version": 1, "carry": {"slots": 50, "stacks": [{"slot": 45, "id": SAND, "count": 2}]}}), "")
+	assert_eq(inv.apply_dict({"version": 1, "carry": {"slots": 50, "stacks": [{"slot": 45, "id": SAND, "count": 2}]},
+		"equip": {}, "pending": {}}), "")
 	assert_eq(inv.count(SAND), 2)
 
 

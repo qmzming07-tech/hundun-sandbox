@@ -19,6 +19,9 @@ var shape: WorldShape
 var _by_cell: Dictionary = {}   # Vector2i -> Entry
 var _next := 1
 
+## 存档坐标分量的绝对值上限（横向规整前）
+const COORD_LIMIT := 2147483647.0
+
 
 func _init(p_catalog: ItemCatalog, p_shape: WorldShape) -> void:
 	catalog = p_catalog
@@ -45,10 +48,29 @@ func entries() -> Array[Entry]:
 	return out
 
 
-## 在 cell 建一个 kind 种类的空容器。返回新容器；位置已有容器或 kind 不能成为世界容器时返回 null。
+## 坐标能不能放世界容器（创建、读档、存档前共用同一条规则，审查 0010 F1）：纵向必须在 [0, height_cells)，
+## 横向任意（按环绕规整）。返回原因，"" 表示可以。
+func cell_error(cell: Vector2i) -> String:
+	if cell.y < 0 or cell.y >= shape.height_cells:
+		return "纵向位置 %d 越界（0–%d）" % [cell.y, shape.height_cells - 1]
+	return ""
+
+
+## 存档里的坐标分量：必须是有限的整数值（允许 JSON 的 3.0），且在 32 位可表示范围内。不合法返回 null。
+static func _coord(v: Variant) -> Variant:
+	if not (typeof(v) in [TYPE_INT, TYPE_FLOAT]):
+		return null
+	var f := float(v)
+	if not is_finite(f) or f != floorf(f) or absf(f) > COORD_LIMIT:
+		return null
+	return int(f)
+
+
+## 在 cell 建一个 kind 种类的空容器。返回新容器；位置越界、已有容器或 kind 不能成为世界容器时返回 null，
+## 且不登记、不消耗 ID。
 func create(cell: Vector2i, kind: String) -> Entry:
 	var spec := catalog.world_container_spec(kind)
-	if spec.is_empty() or _by_cell.has(_key(cell)):
+	if spec.is_empty() or cell_error(cell) != "" or _by_cell.has(_key(cell)):
 		return null
 	var e := Entry.new()
 	e.id = "wc_%d" % _next
@@ -67,6 +89,13 @@ func remove(cell: Vector2i) -> bool:
 		return false
 	_by_cell.erase(e.cell)
 	return true
+
+
+## 当前状态能否成为一次有效提交：与读档同一套检查（位置、重叠、ID、种类）。返回错误，"" 表示可以。
+## 存档前调用：读不回来的状态不得写成最新提交（审查 0010 F1）。
+func validate() -> String:
+	var probe := WorldContainers.new(catalog, shape)
+	return probe.apply_array(to_array())
 
 
 ## 世界里所有容器内物品的总数（守恒检查用）。
@@ -104,9 +133,16 @@ func apply_array(list: Variant) -> String:
 		var c: Variant = d.get("cell")
 		if typeof(c) != TYPE_ARRAY or (c as Array).size() != 2:
 			return "世界容器 %s 的位置格式错误" % id
-		var cell := _key(Vector2i(int(c[0]), int(c[1])))
-		if cell.y < 0 or cell.y >= shape.height_cells or tmp.has(cell):
-			return "世界容器 %s 的位置越界或重叠" % id
+		var cx: Variant = _coord(c[0])
+		var cy: Variant = _coord(c[1])
+		if cx == null or cy == null:
+			return "世界容器 %s 的位置不是有限整数：%s" % [id, str(c)]
+		var cell := _key(Vector2i(int(cx), int(cy)))
+		var why := cell_error(cell)
+		if why != "":
+			return "世界容器 %s 的位置越界：%s" % [id, why]
+		if tmp.has(cell):
+			return "世界容器 %s 的位置与另一个容器重叠" % id
 		var kind := str(d.get("kind", ""))
 		var spec := catalog.world_container_spec(kind)
 		if spec.is_empty():

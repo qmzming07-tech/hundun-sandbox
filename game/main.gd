@@ -165,6 +165,9 @@ func _ready() -> void:
 	session.attacked.connect(_on_player_attacked)
 	session.knocking_out.connect(func(_a: Actor) -> void: power.cancel_lift())
 	session.knocked_out.connect(_on_knocked_out)
+	session.pending_claimed.connect(func(_a: Actor, got: Dictionary) -> void:
+		for item: String in got:
+			_say("从待领取收回%s ×%d" % [data.text(item), got[item]]))
 
 	var back_layer := CanvasLayer.new()
 	back_layer.layer = -10
@@ -326,6 +329,11 @@ func _after_teleport() -> void:
 func _save_game() -> void:
 	power.before_save()
 	var meta := {"id": world_id, "name": world_name, "spawn_x": session.spawn_x, "world_time": session.world_time}
+	# 读不回来的世界容器状态不得成为最新提交（审查 0010 F1）
+	var bad := session.containers.validate()
+	if bad != "":
+		_say("存档失败：" + bad)
+		return
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior),
 			"name": character_name}},
@@ -803,6 +811,8 @@ func _on_creatures_hit(hits: Array) -> void:
 					_fx.dissolve(Vector2i(x, y), dust, c.body.center() * TileSetFactory.TILE_PX, false)
 			for item: String in h.drops:
 				_say("%s化尘，收取%s ×%d" % [data.text(c.id), data.text(item), h.drops[item]])
+			for item: String in h.stashed:
+				_say("随身包满了：%s ×%d 记入待领取，腾出空位后自动收回" % [data.text(item), h.stashed[item]])
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:
