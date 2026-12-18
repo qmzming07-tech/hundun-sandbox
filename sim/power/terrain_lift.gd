@@ -40,6 +40,8 @@ var actor_rank: RankValue
 var piece: Piece = null
 ## 累计消耗的灵机
 var spent := 0
+## 累计因放下时重叠而碾碎的格数
+var crushed := 0
 
 
 func _init(p_grid: WorldGrid, p_actor_rank: RankValue) -> void:
@@ -100,6 +102,7 @@ func drop(top_left: Vector2i, avoid := Rect2()) -> Dictionary:
 			blocked = true
 		if blocked or not grid.place_cell(c.x, c.y, tile):
 			out["crushed"] += 1
+			crushed += 1
 			cell_crushed.emit(c.x, c.y, tile)
 		else:
 			out["placed"] += 1

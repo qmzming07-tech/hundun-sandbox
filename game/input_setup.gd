@@ -23,6 +23,7 @@ const KEYS := {
 	"power_restrained": [KEY_1],
 	"power_full": [KEY_2],
 	"lift_terrain": [KEY_E],
+	"cycle_shake": [KEY_F4],
 }
 const MOUSE := {
 	"break_block": [MOUSE_BUTTON_LEFT],

@@ -4,7 +4,7 @@ extends CanvasLayer
 
 const HELP := "A/D 移动  空格 跳  F 飞行（W/S 升降，Shift 加速）  左键 化尘  右键 放置  Q 换方块\n" + \
 	"R 切换出力（1 收敛 / 2 全力）  E 或中键 力场托举 / 放下（托举时右键放回原处）\n" + \
-	"滚轮 缩放  F5 存档  F9 读档  F7 新种子  F10 自动绕星一圈  F3 面板"
+	"滚轮 缩放  F4 震屏强度  F5 存档  F9 读档  F7 新种子  F10 自动绕星一圈  F3 面板"
 
 var _label: Label
 var _frame_ms: Array[float] = []

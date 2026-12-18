@@ -20,6 +20,7 @@ var player_rank := RankValue.new(PLAYER_RANK.x, PLAYER_RANK.y)
 var slot := SaveSlot.new()
 var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
+var settings := GameSettings.new()
 var power: PowerController
 
 var art := ArtManifest.load_default()
@@ -72,6 +73,8 @@ func _ready() -> void:
 	RenderingServer.set_default_clear_color(SKY_COLOR)
 	_parse_cli()
 	InputSetup.ensure_actions()
+	settings.load_file()
+	settings.apply(feel)
 	if not data.load_from():
 		_fatal("world-data 加载失败：\n" + "\n".join(data.errors) + "\n\n请先执行 git submodule update --init")
 		return
@@ -351,8 +354,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if power.lift.holding():
 			power.drop_lift(_body_rect())
 		elif power.tier.is_area():
-			if not autopilot.active and _in_reach(_mouse_cell()):
-				power.begin_full(_mouse_cell())
+			if autopilot.active:
+				pass
+			elif not _in_reach(_mouse_cell(), power.tier.reach):
+				power.deny_out_of_reach(_mouse_cell())
+			elif power.begin_full(_mouse_cell()):
 				_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, _mouse_cell().x + 0.5))))
 		else:
 			_break_stroke.press_at(_mouse_cell())
@@ -362,8 +368,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			_place_stroke.press_at(_mouse_cell())
 	elif event.is_action_pressed("lift_terrain"):
-		if power.lift.holding() or _in_reach(_mouse_cell()):
+		if power.lift.holding() or _in_reach(_mouse_cell(), power.tier.reach):
 			power.toggle_lift(_mouse_cell(), _body_rect())
+		else:
+			power.deny_out_of_reach(_mouse_cell())
 	elif event.is_action_pressed("switch_power"):
 		power.toggle_tier()
 		_say("出力：" + ("全力" if power.tier.is_area() else "收敛"))
@@ -377,6 +385,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_load_game()
 	elif event.is_action_pressed("new_world"):
 		_new_world(randi() & 0x7FFFFFFF)
+	elif event.is_action_pressed("cycle_shake"):
+		settings.cycle_shake()
+		settings.apply(feel)
+		settings.save_file()
+		_say("震屏强度：%d%%（F4 切换，已保存）" % roundi(settings.shake * 100.0))
+		feel.shake(0.5)
 	elif event.is_action_pressed("toggle_hud"):
 		_hud.visible = not _hud.visible
 	elif event.is_action_pressed("autopilot"):
@@ -459,9 +473,9 @@ func _run_demo() -> void:
 		_hover_cell = c + Vector2i(4, -10)
 
 
-func _in_reach(c: Vector2i) -> bool:
+func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:
 	var d := Vector2(grid.shape.delta_x(body.center().x, c.x + 0.5), c.y + 0.5 - body.center().y)
-	return d.length() <= REACH_CELLS
+	return d.length() <= reach
 
 
 func _mouse_cell() -> Vector2i:
@@ -503,7 +517,10 @@ func _draw_cursor() -> void:
 	if power != null and power.tier.is_area() and not power.lift.holding():
 		var center := pos + Vector2.ONE * TileSetFactory.TILE_PX * 0.5
 		var r := power.tier.dissolve_radius * TileSetFactory.TILE_PX
-		var col := Color("#8ce0c8", 0.45 if _in_reach(_hover_cell) and power.cooldown_left <= 0.0 else 0.15)
+		# 灵光：可以出手；暗：冷却中；地火红：超出出手距离
+		var col := Color("#8ce0c8", 0.45 if power.cooldown_left <= 0.0 else 0.15)
+		if not _in_reach(_hover_cell, power.tier.reach):
+			col = Color("#b83a1e", 0.6)
 		for k in 48:
 			if k % 2 == 0:
 				_cursor.draw_arc(center, r, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, col, 1.5)
@@ -567,9 +584,10 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 		"光标 (%d, %d) %s   放置：%s   自身位格：蜕凡初期" % [
 			grid.shape.wrap_x(_hover_cell.x), _hover_cell.y, data.text(hover_id) if hover_id != "" else "空",
 			data.text(registry.id_of(_place_choices[_place_index])) if not _place_choices.is_empty() else "-"],
-		"出力 %s   化尘队列 %d 格   已化尘 %d  位格挡下 %d   灵机消耗 %d   全力一击 %d 次（上次 %d 格）" % [
+		"出力 %s   化尘队列 %d 格   已化尘 %d  托举碾碎 %d  位格挡下 %d   灵机消耗 %d   全力一击 %d 次（上次 %d 格）   震屏 %d%%" % [
 			"全力" if power.tier.is_area() else "收敛", power.queue.pending(), power.queue.dissolved,
-			power.queue.resisted, power.spent(), power.strikes, power.last_strike_cells],
+			power.lift.crushed, power.queue.resisted, power.spent(), power.strikes, power.last_strike_cells,
+			roundi(settings.shake * 100.0)],
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])

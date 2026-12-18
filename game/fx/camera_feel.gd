@@ -4,7 +4,7 @@ extends RefCounted
 ## 只算数，不碰节点；main 每帧调用 update()，再把 offset / zoom_mul / frozen() 用到镜头与物理上。
 
 ## 震屏：位移 = trauma² × 最大幅度，trauma 每秒线性衰减
-const SHAKE_MAX_PX := 14.0
+const SHAKE_MAX_PX := 10.0
 const SHAKE_DECAY := 1.6
 const SHAKE_FREQ := 26.0
 ## 镜头随速度拉远：飞行速度达到 SPEED_FULL 时缩放乘以 SPEED_ZOOM
@@ -17,6 +17,10 @@ const PUNCH_IN := 0.12
 const PUNCH_OUT := 0.9
 
 var trauma := 0.0
+## 玩家设置（GameSettings）：震屏倍率、是否顿帧、是否拉远镜头
+var shake_scale := 1.0
+var hitstop_enabled := true
+var zoom_enabled := true
 var hitstop_left := 0.0
 var offset := Vector2.ZERO
 var zoom_mul := 1.0
@@ -38,8 +42,16 @@ func shake(amount: float) -> void:
 	trauma = clampf(trauma + amount, 0.0, 1.0)
 
 
+## 小幅震动（连续挖掘时每格一次）：只把 trauma 抬到 cap 为止，不会越挖越晃。
+func nudge(amount: float, cap: float) -> void:
+	if trauma < cap:
+		trauma = minf(cap, trauma + amount)
+
+
 ## 顿帧：接下来 sec 秒内物理与特效暂停。多次请求取最长的一次，不累加。
 func hitstop(sec: float) -> void:
+	if not hitstop_enabled:
+		return
 	hitstop_left = maxf(hitstop_left, sec)
 
 
@@ -60,7 +72,7 @@ func update(dt: float, speed: float = 0.0, flying: bool = false) -> void:
 	hitstop_left = maxf(0.0, hitstop_left - dt)
 	trauma = maxf(0.0, trauma - SHAKE_DECAY * dt)
 	var s := trauma * trauma
-	offset = Vector2(_wave(1.0), _wave(2.3)) * SHAKE_MAX_PX * s
+	offset = Vector2(_wave(1.0), _wave(2.3)) * SHAKE_MAX_PX * s * shake_scale
 
 	var target := 1.0
 	if flying and speed > SPEED_START:
@@ -80,7 +92,7 @@ func update(dt: float, speed: float = 0.0, flying: bool = false) -> void:
 		else:
 			_punch_t = -1.0
 			_punch_to = 1.0
-	zoom_mul = _speed_mul * punch
+	zoom_mul = _speed_mul * punch if zoom_enabled else 1.0
 
 
 func _wave(k: float) -> float:

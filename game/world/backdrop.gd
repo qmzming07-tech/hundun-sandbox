@@ -101,11 +101,17 @@ func _draw() -> void:
 		_draw_tiled(tex, Rect2(0, top, w, view_size.y - top), CAVE_FX, Vector2(0, phase_y), s)
 
 
+## 日月的水平位移（屏幕像素）。只随镜头 x 变化，不乘缩放：否则全力一击拉远镜头时日月会横向滑动，
+## 不同缩放下位置也会跳（阶段 2 试玩反馈）。
+func body_shift(s: float) -> float:
+	return fposmod(cam.x * BODY_FX, view_size.x + 96.0 * s)
+
+
 func _draw_bodies(sky_top: float, s: float) -> void:
 	var tex := art.texture("bg.sky_body")
 	if tex == null:
 		return
-	var shift := fposmod(cam.x * zoom * BODY_FX, view_size.x + 96.0 * s)
+	var shift := body_shift(s)
 	for item: Array in [[SUN_AT, Rect2(0, 0, 48, 48)], [MOON_AT, Rect2(48, 16, 32, 32)]]:
 		var at: Vector2 = item[0]
 		var src: Rect2 = item[1]

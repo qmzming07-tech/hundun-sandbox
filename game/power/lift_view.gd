@@ -6,15 +6,17 @@ extends Node2D
 const TILE := 16
 const FIELD_ID := "fx.force_field"
 const FIELD_PAD := 6.0
-## 程序画法用的调色板颜色：灵光 / 封纹紫
+## 程序画法用的调色板颜色：灵光；会被碾碎的格子用地火红（画在方块上面，一眼能看见）
 const FIELD_COLOR := Color("#8ce0c8")
-const CRUSH_COLOR := Color("#c49be0")
+const CRUSH_COLOR := Color("#b83a1e")
 
 var art: ArtManifest
 ## 会被碾碎的格（相对左上角）
 var blocked: Array[Vector2i] = []
 
 var _tiles: TileMapLayer
+## 画在方块上面的一层：会被碾碎的格子
+var _overlay: Node2D
 var _field: NinePatchRect
 var _bounds := Rect2()
 var _time := 0.0
@@ -28,6 +30,9 @@ func setup(tile_art: TileArt, p_art: ArtManifest) -> void:
 	_tiles.navigation_enabled = false
 	_tiles.occlusion_enabled = false
 	add_child(_tiles)
+	_overlay = Node2D.new()
+	_overlay.draw.connect(_draw_blocked)
+	add_child(_overlay)
 	if art != null and art.has(FIELD_ID):
 		_field = NinePatchRect.new()
 		_field.texture = art.texture(FIELD_ID)
@@ -76,6 +81,7 @@ func _process(delta: float) -> void:
 		var i := int(_time * art.fps(FIELD_ID)) % art.frame_count(FIELD_ID)
 		_field.region_rect = art.frame_rect(FIELD_ID, i)
 	queue_redraw()
+	_overlay.queue_redraw()
 
 
 func _draw() -> void:
@@ -83,7 +89,11 @@ func _draw() -> void:
 		var a := 0.55 + 0.25 * sin(_time * 8.0)
 		draw_rect(_bounds, Color(FIELD_COLOR, a), false, 2.0)
 		draw_rect(_bounds.grow(-3), Color(FIELD_COLOR, a * 0.4), false, 1.0)
+
+
+func _draw_blocked() -> void:
+	var a := 0.45 + 0.2 * sin(_time * 10.0)
 	for l in blocked:
 		var r := Rect2(Vector2(l * TILE), Vector2.ONE * TILE)
-		draw_rect(r, Color(CRUSH_COLOR, 0.35))
-		draw_rect(r, CRUSH_COLOR, false, 1.0)
+		_overlay.draw_rect(r, Color(CRUSH_COLOR, a))
+		_overlay.draw_rect(r.grow(-0.5), CRUSH_COLOR, false, 1.0)
