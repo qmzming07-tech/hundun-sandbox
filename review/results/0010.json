@@ -1,0 +1,38 @@
+{
+  "packet": "0010",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #20，基线 50ba7e5，实现 372ea48，送审头 57e0d6e38c39623f41afb3a36fd0891bf0647cae7f6bbb30da516d9ee6504a3b，world-data 7e597a7。隔离运行 tools/run_tests.sh 退出 0，Godot 4.8 共 312 例零失败，绕星完成且无脚本错误。独立验证 5000–9000 共 4001 个基点数值往返无误，0.98999 截断显示 98.99%。箱内 20、随身 3959 时整叠自动转移失败未扣物，指定槽转入 1 后写盘重读合计仍为 3979。补测发现物品静默丢失及可成功提交但不能加载的世界档。建议修复阻塞项后复审。未发现设定红线违规。未做实际断电、长期手玩或低配实测，越界创建和异常输入通过接口构造。",
+  "findings": [
+    {
+      "id":"F1","severity":"blocker","category":"correctness","file":"sim/world/world_containers.gd","line":49,
+      "issue":"创建和读取使用不同的位置合法性规则。create 只检查种类和占位，允许 y=-1 或 y=height_cells 的箱子；apply_array 读取时拒绝。独立实测先提交合法世界，再用 create 在下界外建箱放 7 枚灵石，WorldSave.serialize 和 SaveStore.commit 成功；重开选择第 2 代，WorldSave.deserialize 返回 wc_2 位置越界或重叠，无法进入。另在第 107 行，读取 [1.9,2.8] 会静默截成 [1,2]。放置 UI 尚未接入，但 A2 自身的合法写入与读回约束已经不一致。",
+      "suggestion":"创建、读入和提交前复用坐标验证。读入先验证两项都是有限整数且在可表示范围内，横向按世界宽度规整，纵向严格限制在 [0,height_cells)。非法创建不能登记或消耗 ID，非法状态不得成为最新有效提交。补 y=-1、0、height-1、height、小数、横向接缝重复，以及真实 SaveStore 提交后重开的测试。"
+    },
+    {
+      "id":"F2","severity":"blocker","category":"correctness","file":"sim/power/dissolve_queue.gd","line":183,
+      "issue":"A2 将原先无限的物品计数改为有限随身包，但采矿和击杀仍忽略 add_item 返回的余数。满 3960 枚时实测化尘矿脉，矿格变空气、灵机 100 降至 99、item_collected 发出一次，库存仍 3960。剩一枚空间时击杀掉落 2，实际只增加 1，sim/entity/creature_field.gd:188 的 h.drops 仍报告 2，game/main.gd:805 据此提示已收取 2。ADR 0012 已披露推迟至 B1，但旧档可以直接迁入满包状态，当前已有采集路径会不可逆吞物。",
+      "suggestion":"合并前至少提供守恒兜底。化尘在真正执行该格时检查接收容量，放不下时保留原块且不扣对应费用，正确结清待处理账目。击杀未接收部分进入可持久化的待领取记录或世界掉落，提示仅显示实际入包量。若完整分流留到 B1，可先保留兼容的溢出储存。补满包、仅剩一格内一枚空间、多格同帧竞争、重载后余物只可领取一次的测试。"
+    },
+    {
+      "id":"F3","severity":"major","category":"correctness","file":"sim/save/character_save.gd","line":144,
+      "issue":"当前版本档缺关键数据时会以空库存成功加载。实测角色 v5 删除 inventory 或 inventory.carry，CharacterSave.apply 返回空错误，原 3960 枚变成 0；世界 v3 删除 containers，sim/save/world_save.gd:195 返回 ok=true、箱数 0。Inventory.apply_dict 还会优先使用 legacy_counts，覆盖同一输入里的新版数据。损坏或漏写字段可通过语义校验，下次保存会固化空状态。",
+      "suggestion":"只在真实旧版本迁移步骤补默认值，v5 和世界 v3 对必要结构做严格校验，区分明确的空表与字段缺失。拒绝新旧储物结构混用、非整数版本号和缺少必要 stacks 的当前档。在临时对象验证完毕前不替换现用对象。补相应坏档、合法空包、v1–v4 迁移和 T13 失败不覆盖测试。"
+    },
+    {
+      "id":"F4","severity":"major","category":"correctness","file":"core/item/item_container.gd","line":283,
+      "issue":"布局缩小时，越出当前容量的物品直接放入 overflow，绕开了下面的重复格位检查。实测旧布局 50 格，两个物品条目都声明 slot=45，数量分别为 20 和 30，加载到 40 格时返回成功并得到 50 枚。重复的旧槽被当成两个有效来源。原始 slots 上限也未校验。",
+      "suggestion":"先用独立集合校验原始槽号唯一性及原布局范围，再把合法溢出条目重排到空格。补同一越界槽重复、超出原始容量、合法缩容及容量不足四例，失败时保持原库存不变。"
+    },
+    {
+      "id":"F5","severity":"major","category":"correctness","file":"core/item/inventory.gd","line":94,
+      "issue":"exchange 对输入和产出直接 int 转换，remove/add 又把非正数视为成功或无需处理。实测空包传入消耗下品灵石 0.5、产出岩匣 1，返回成功并凭空得到岩匣。相反方向也可扣掉材料却没有产物。该问题在制作接口可复现，正式配方尚未接入。",
+      "suggestion":"交易前统一校验 take 和 give 中的 ID 及数量，要求有限、严格正整数且在可表示范围内，允许 JSON 的 1.0。错误返回具体物品和原因，任何一项无效都不得改动库存。覆盖小数、负数、零、错误类型及合法满包交换。"
+    },
+    {
+      "id":"F6","severity":"minor","category":"architecture","file":"core/item/inventory_tx.gd","line":28,
+      "issue":"InventoryTx 声明任一步失败会整体恢复，快照实际只保存槽引用和 count。独立测试在回调中写入原物品的 extra.x=true 后返回错误，回滚后该值仍存在。当前只移动槽和改数量的路径正常，后续接入重铸等实例修改时会违反事务预期。",
+      "suggestion":"明确事务支持的变更范围。若允许实例数据变更，深拷贝并原位恢复 extra 等可变字段；否则约束调用方、封装写入口并将实例修改延后到提交。补失败时嵌套实例数据和物品引用均保持的回归。"
+    }
+  ]
+}
