@@ -47,7 +47,7 @@ func test_facing_follows_velocity() -> void:
 
 func test_loop_and_frames() -> void:
 	pv.on_floor = true
-	pv.velocity = Vector2(10, 0)
+	pv.velocity = Vector2(PlayerView.RUN_STRIDE_PX * 12.0 / 16.0, 0)   # 倍率正好 1
 	pv._advance(0.0)
 	assert_eq(pv.anim, "run")
 	pv._advance(1.0 / 12.0 * 9.5)   # 8 帧 12 fps，循环后回到第 1 帧
@@ -85,8 +85,8 @@ func test_sonic_boom_once_on_entering_fast_flight() -> void:
 	assert_eq(pv.anim, "fly_fast")
 	assert_true(pv.boom_active(), "进入高速时触发音爆")
 	assert_eq(pv.boom_facing, 1)
-	pv._advance(0.35)
-	assert_false(pv.boom_active(), "6 帧 20 FPS 播完即消失")
+	pv._advance(0.55)
+	assert_false(pv.boom_active(), "6 帧按 12 FPS 约 0.5 秒播完即消失")
 	# 立刻掉回普通再进高速：间隔不足不连发
 	pv.velocity = Vector2(30, 0)
 	pv._advance(0.016)
@@ -99,3 +99,18 @@ func test_sonic_boom_once_on_entering_fast_flight() -> void:
 	pv._advance(0.016)
 	assert_true(pv.boom_active())
 	assert_eq(pv.boom_facing, -1, "向左飞时翻转")
+
+
+func test_run_rate_follows_speed() -> void:
+	pv.on_floor = true
+	pv.velocity = Vector2(14, 0)
+	pv._advance(0.0)
+	assert_eq(pv.anim, "run")
+	# 满速 14 格/秒 = 224 像素/秒，着地脚每帧后移 9 像素 → 约 24.9 帧/秒，是 12 FPS 的约 2.07 倍
+	assert_true(absf(pv.anim_rate() - 224.0 / 108.0) < 0.01, "跑速对上步幅，脚不打滑")
+	pv.velocity = Vector2(1, 0)
+	assert_eq(pv.anim_rate(), PlayerView.RUN_RATE_MIN, "起步很慢时不低于下限")
+	pv.on_floor = false
+	pv.velocity = Vector2(0, 5)
+	pv._advance(0.0)
+	assert_eq(pv.anim_rate(), 1.0, "非跑步动画按原速")

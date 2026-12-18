@@ -17,8 +17,9 @@ const RESIST_SHAKE := 0.1
 const LIFT_SHAKE := 0.3
 const LIFT_HITSTOP := 0.04
 const DROP_SHAKE := 0.4
-## 全力化尘时，有背景墙的格子留焦痕的概率
-const SCORCH_CHANCE := 0.04
+## 全力化尘时，有背景墙的格子留焦痕的概率：中心最高，向边缘线性降到 0（整片平均约 4%，
+## 一击约 8–12 块）。试玩反馈：均匀撒开像脏点，不像爆炸烧出来的。
+const SCORCH_CHANCE_CENTER := 0.12
 ## 托举时，地形中心离主角最远多少格
 const LIFT_REACH := 22.0
 ## 托举的地形跟随光标的快慢（越大越跟手）
@@ -242,13 +243,23 @@ func _follow(dt: float, hover: Vector2i, body: Body) -> void:
 		lift_view.blocked = blocked
 
 
+## 离全力一击中心 d 格处留焦痕的概率（范围半径 r 格）。
+static func scorch_chance(d: float, r: float) -> float:
+	if r <= 0.0:
+		return 0.0
+	return SCORCH_CHANCE_CENTER * clampf(1.0 - d / r, 0.0, 1.0)
+
+
 func _on_dissolved(x: int, y: int, tile: int, t: int) -> void:
 	var heavy := t == PowerTier.Tier.FULL
 	if fx != null:
 		var from := _strike_center_px if heavy else Vector2(x, y - 1) * TileSetFactory.TILE_PX
 		fx.dissolve(Vector2i(x, y), tile, from, heavy)
-		if heavy and ((grid.get_cell(x, y) >> Cell.WALL_SHIFT) & Cell.INDEX_MASK) != 0 and randf() < SCORCH_CHANCE:
-			fx.scorch(Vector2i(x, y))
+		if heavy and ((grid.get_cell(x, y) >> Cell.WALL_SHIFT) & Cell.INDEX_MASK) != 0:
+			var c := _strike_center_px / TileSetFactory.TILE_PX
+			var d := Vector2(grid.shape.delta_x(c.x, x + 0.5), y + 0.5 - c.y).length()
+			if randf() < scorch_chance(d, PowerTier.of(PowerTier.Tier.FULL).dissolve_radius):
+				fx.scorch(Vector2i(x, y))
 	if not heavy:
 		feel.nudge(CELL_SHAKE, CELL_SHAKE_CAP)
 

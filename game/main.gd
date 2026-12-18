@@ -2,6 +2,10 @@ extends Node2D
 ## 主场景：把模拟层（网格、流式加载、物理、存档、调度器、化尘队列、力场托举）接到表现层。
 ## 本文件只做组装与输入，规则在 core/，世界数据与物理在 sim/，出手与打击感在 game/power、game/fx。
 
+## 进入高速飞行（音爆）时的震屏 trauma
+const BOOM_SHAKE := 0.45
+## 超距范围预览外圈（调色板 熔光）
+const OUT_OF_REACH_COLOR := Color("#f08a2c")
 const PLAYER_RANK := Vector2i(1, 1)   # 蜕凡初期
 const DEFAULT_SEED := 20261217
 const FRAME_BUDGET_USEC := 3000
@@ -101,6 +105,8 @@ func _ready() -> void:
 	_player_view = PlayerView.new()
 	_player_view.size_px = body.size * TileSetFactory.TILE_PX
 	_player_view.art = art
+	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
+	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
 	_fx = FxLayer.new()
 	_fx.art = art
@@ -536,6 +542,10 @@ func _draw_cursor() -> void:
 			var mod := Color(1, 1, 1, 1.0 if ready or not ok else 0.4)
 			for d: Vector2i in _range_ring(power.tier.dissolve_radius):
 				_cursor.draw_texture_rect_region(preview, Rect2(Vector2((_hover_cell + d) * TileSetFactory.TILE_PX), src.size), src, mod)
+			if not ok:
+				# 超距：素材的红虚线在赤褐页岩和黄昏天空前太淡，外加一圈熔光实线
+				var center := pos + Vector2.ONE * TileSetFactory.TILE_PX * 0.5
+				_cursor.draw_arc(center, power.tier.dissolve_radius * TileSetFactory.TILE_PX, 0.0, TAU, 96, OUT_OF_REACH_COLOR, 2.0)
 		else:
 			var center := pos + Vector2.ONE * TileSetFactory.TILE_PX * 0.5
 			var r := power.tier.dissolve_radius * TileSetFactory.TILE_PX

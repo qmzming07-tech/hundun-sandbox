@@ -81,3 +81,31 @@ func test_scorch_dedupe_and_cap() -> void:
 	fx.clear()
 	assert_eq(fx.decal_count(), 0)
 	fx.free()
+
+
+func test_scorch_chance_peaks_at_center() -> void:
+	var r := 11.5
+	assert_eq(PowerController.scorch_chance(0.0, r), PowerController.SCORCH_CHANCE_CENTER)
+	assert_true(PowerController.scorch_chance(r * 0.5, r) < PowerController.scorch_chance(1.0, r))
+	assert_eq(PowerController.scorch_chance(r, r), 0.0, "边缘不留")
+	assert_eq(PowerController.scorch_chance(r + 3.0, r), 0.0)
+	# 整片圆盘平均约 4%（中心值的三分之一）
+	var sum := 0.0
+	var n := 0
+	for y in range(-12, 13):
+		for x in range(-12, 13):
+			var d := Vector2(x, y).length()
+			if d <= r:
+				sum += PowerController.scorch_chance(d, r)
+				n += 1
+	assert_true(absf(sum / n - 0.04) < 0.006, "平均概率约 4%%，实际 %.3f" % (sum / n))
+
+
+func test_ember_floats_up_and_glows() -> void:
+	var fx := FxLayer.new()
+	fx.art = ArtManifest.load_default()
+	fx._ember(Vector2(100, 100), Vector2(0, -60))
+	var f: FxLayer.Fx = fx._fx[0]
+	assert_true(f.gravity < 0.0, "余烬上浮，和下落的碎石分开")
+	assert_true(f.color.r > 1.0, "余烬提亮")
+	fx.free()
