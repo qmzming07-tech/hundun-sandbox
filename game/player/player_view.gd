@@ -15,6 +15,11 @@ const FAST_FLY_SPEED := 45.0  # 格/秒，飞行速度超过它用高速飞行�
 const BODY_COLOR := Color("#ffe6a0")
 const FLY_COLOR := Color("#8ce0c8")
 const OUTLINE := Color("#1f1a18")
+## 高速飞行的尾迹（接在身后、向左衰减）与进入高速时的一次性音爆
+const TRAIL_ID := "fx.flight_trail"
+const BOOM_ID := "fx.sonic_boom"
+## 两次音爆至少相隔多少秒（来回切换高速时不连发）
+const BOOM_MIN_GAP := 0.6
 
 var size_px := Vector2(20, 44)
 var shape: WorldShape
@@ -34,6 +39,11 @@ var frame := 0
 var facing := 1
 var _anim_time := 0.0
 var _one_shot := ""
+## 音爆：触发时的世界位置（像素，身体中心）、朝向、已播放时间；_boom_age < 0 表示没有
+var boom_pos := Vector2.ZERO
+var boom_facing := 1
+var _boom_age := -1.0
+var _since_boom := 99.0
 
 
 ## 播放一次性动作（如 cast），播完回到按状态选的动画。
@@ -62,7 +72,9 @@ func _advance(delta: float) -> void:
 	_anim_time += delta
 	if _one_shot != "" and _finished():
 		_one_shot = ""
+	var was := anim
 	_set_anim(_one_shot if _one_shot != "" else state_anim())
+	_advance_boom(delta, was != "fly_fast" and anim == "fly_fast")
 	if not has_art():
 		return
 	var id := ART_PREFIX + anim
@@ -70,6 +82,23 @@ func _advance(delta: float) -> void:
 	var n := art.frame_count(id)
 	var i := int(_anim_time * fps) if fps > 0.0 else 0
 	frame = i % n if art.loops(id) else mini(i, n - 1)
+
+
+func _advance_boom(delta: float, entered_fast: bool) -> void:
+	_since_boom += delta
+	if _boom_age >= 0.0:
+		_boom_age += delta
+		if art == null or _boom_age * art.fps(BOOM_ID) >= art.frame_count(BOOM_ID):
+			_boom_age = -1.0
+	if entered_fast and _since_boom >= BOOM_MIN_GAP and art != null and art.has(BOOM_ID):
+		boom_pos = position + size_px * 0.5
+		boom_facing = facing
+		_boom_age = 0.0
+		_since_boom = 0.0
+
+
+func boom_active() -> bool:
+	return _boom_age >= 0.0
 
 
 ## 按当前状态应播放的动画。
@@ -116,9 +145,13 @@ func _draw() -> void:
 			offsets.append(off)
 	for off in offsets:
 		if has_art():
+			if anim == "fly_fast":
+				_draw_trail(off)
 			_draw_sprite(off)
 		else:
 			_draw_box(off)
+	if boom_active():
+		_draw_boom()
 
 
 ## 帧的左上角相对碰撞盒左上角的偏移（面朝右时）。
@@ -141,6 +174,31 @@ func _draw_sprite(off: float) -> void:
 	# 以碰撞盒竖直中线为轴翻转
 	draw_set_transform(Vector2(cx, 0), 0.0, Vector2(facing, 1))
 	draw_texture_rect_region(tex, Rect2(Vector2(o.x - size_px.x * 0.5, o.y), src.size), src)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_trail(off: float) -> void:
+	var tex := art.texture(TRAIL_ID)
+	if tex == null:
+		return
+	var n := maxi(1, art.frame_count(TRAIL_ID))
+	var src := art.frame_rect(TRAIL_ID, int(Time.get_ticks_msec() / 1000.0 * art.fps(TRAIL_ID)) % n)
+	var c := Vector2(off, 0) + size_px * 0.5
+	# 面朝右时尾迹右端接在身体中心偏后，向左衰减；朝左翻转
+	draw_set_transform(c, 0.0, Vector2(facing, 1))
+	draw_texture_rect_region(tex, Rect2(Vector2(-src.size.x - 2.0, -src.size.y * 0.5), src.size), src)
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_boom() -> void:
+	var tex := art.texture(BOOM_ID)
+	if tex == null:
+		return
+	var n := art.frame_count(BOOM_ID)
+	var src := art.frame_rect(BOOM_ID, mini(n - 1, int(_boom_age * art.fps(BOOM_ID))))
+	# 音爆留在触发处，主角飞出它；素材向右突破、开口朝左，向左飞时翻转
+	draw_set_transform(boom_pos - position, 0.0, Vector2(boom_facing, 1))
+	draw_texture_rect_region(tex, Rect2(-src.size * 0.5, src.size), src)
 	draw_set_transform(Vector2.ZERO)
 
 

@@ -1,7 +1,8 @@
 class_name PowerHud
 extends CanvasLayer
 ## 出力档位指示（屏幕左下角）：两个图标，当前档位高亮；下方一行显示灵机消耗与托举状态。
-## 正式图标 ui.power_tier 还没画，先用程序画法：收敛是一个小点，全力是带放射线的大圈。
+## 图标用 ui.power_tier（0 收敛、1 全力，16×16 放大两倍），当前档位外套 ui.power_tier_frame 动画选框；
+## 素材缺失时退回程序画法：收敛是一个小点，全力是带放射线的大圈。
 
 const SLOT := 40.0
 const MARGIN := 16.0
@@ -9,6 +10,12 @@ const MARGIN := 16.0
 const DIM := Color("#8a786b")
 const LIT := Color("#8ce0c8")
 const BG := Color("#1f1a18")
+const ICON_ID := "ui.power_tier"
+const FRAME_ID := "ui.power_tier_frame"
+## 像素素材放大倍数（16×16 图标画进 40 像素的格子）
+const ART_SCALE := 2.0
+
+var art: ArtManifest
 
 var tier := PowerTier.Tier.RESTRAINED
 var spent := 0
@@ -38,6 +45,8 @@ func refresh() -> void:
 	var vp := _canvas.get_viewport_rect().size
 	var state := [tier, spent, holding, snappedf(ready_ratio, 0.05), vp]
 	if state == _last_state:
+		if _has_art():
+			_canvas.queue_redraw()  # 选框有动画
 		return
 	_last_state = state
 	_label.position = Vector2(MARGIN, vp.y - MARGIN - 18)
@@ -46,9 +55,16 @@ func refresh() -> void:
 	_canvas.queue_redraw()
 
 
+func _has_art() -> bool:
+	return art != null and art.texture(ICON_ID) != null
+
+
 func _draw_icons() -> void:
 	var vp := _canvas.get_viewport_rect().size
 	var base := Vector2(MARGIN, vp.y - MARGIN - 24 - SLOT)
+	if _has_art():
+		_draw_art_icons(base)
+		return
 	for i in 2:
 		var r := Rect2(base + Vector2(i * (SLOT + 8), 0), Vector2.ONE * SLOT)
 		var on := i == int(tier)
@@ -65,4 +81,29 @@ func _draw_icons() -> void:
 				_canvas.draw_line(c + Vector2.from_angle(a) * 13.0, c + Vector2.from_angle(a) * 17.0, col, 2.0)
 			if ready_ratio < 1.0:
 				_canvas.draw_rect(Rect2(r.position + Vector2(0, SLOT * ready_ratio), Vector2(SLOT, SLOT * (1.0 - ready_ratio))), Color(BG, 0.6))
+		_canvas.draw_string(ThemeDB.fallback_font, r.position + Vector2(3, 12), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)
+
+
+func _draw_art_icons(base: Vector2) -> void:
+	var icon := art.texture(ICON_ID)
+	var frame := art.texture(FRAME_ID)
+	var t := Time.get_ticks_msec() / 1000.0
+	for i in 2:
+		var r := Rect2(base + Vector2(i * (SLOT + 8), 0), Vector2.ONE * SLOT)
+		var on := i == int(tier)
+		_canvas.draw_rect(r, Color(BG, 0.7))
+		var src := art.frame_rect(ICON_ID, i)
+		var size := src.size * ART_SCALE
+		var at := r.position + (r.size - size) * 0.5
+		_canvas.draw_texture_rect_region(icon, Rect2(at, size), src, Color.WHITE if on else Color(1, 1, 1, 0.45))
+		if i == 1 and ready_ratio < 1.0:
+			_canvas.draw_rect(Rect2(r.position + Vector2(0, SLOT * ready_ratio), Vector2(SLOT, SLOT * (1.0 - ready_ratio))), Color(BG, 0.6))
+		if on and frame != null:
+			var n := maxi(1, art.frame_count(FRAME_ID))
+			var fsrc := art.frame_rect(FRAME_ID, int(t * art.fps(FRAME_ID)) % n)
+			# 选框相对图标左上偏移 (-2,-2)（素材像素），一起放大
+			var fat := at + art.vec2(FRAME_ID, "offset", Vector2(-2, -2)) * ART_SCALE
+			_canvas.draw_texture_rect_region(frame, Rect2(fat, fsrc.size * ART_SCALE), fsrc)
+		elif not on:
+			_canvas.draw_rect(r, DIM, false, 1.0)
 		_canvas.draw_string(ThemeDB.fallback_font, r.position + Vector2(3, 12), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)

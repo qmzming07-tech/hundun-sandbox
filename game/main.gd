@@ -123,6 +123,7 @@ func _ready() -> void:
 	add_child(_hud)
 	_hud.visible = not _cli.has("hide_hud")
 	_power_hud = PowerHud.new()
+	_power_hud.art = art
 	add_child(_power_hud)
 	_power_hud.visible = not _cli.has("hide_hud")
 
@@ -435,6 +436,8 @@ func _body_rect() -> Rect2:
 
 
 ## --demo=full：第 10 帧在主角右下方全力一击；--demo=lift：第 5 帧托起脚下右侧的地形，然后举到头顶上方。
+## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
+## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
 func _run_demo() -> void:
 	if not _cli.has("demo"):
@@ -469,8 +472,17 @@ func _run_demo() -> void:
 		"lift":
 			if f == 5:
 				power.toggle_lift(c + Vector2i(8, 6), _body_rect())
+		"preview", "preview_far":
+			if f == 2:
+				power.set_tier(PowerTier.Tier.FULL)
+			if f == 20:
+				_fx.guarded(body.center() * TileSetFactory.TILE_PX, body.center().x * TileSetFactory.TILE_PX + 100.0)
 	if str(_cli["demo"]) == "lift" and power.lift.holding():
 		_hover_cell = c + Vector2i(4, -10)
+	elif str(_cli["demo"]) == "preview":
+		_hover_cell = c + Vector2i(8, 5)
+	elif str(_cli["demo"]) == "preview_far":
+		_hover_cell = c + Vector2i(26, 4)
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:
@@ -513,17 +525,27 @@ func _view_rect() -> Rect2:
 
 func _draw_cursor() -> void:
 	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
-	# 全力档：预览化尘范围（正式素材 ui.range_preview 到位前先画虚线圈）
+	# 全力档：预览化尘范围。合法取 ui.range_preview 0–1 帧，超距取 2–3 帧；只贴在范围边缘的格子上。
 	if power != null and power.tier.is_area() and not power.lift.holding():
-		var center := pos + Vector2.ONE * TileSetFactory.TILE_PX * 0.5
-		var r := power.tier.dissolve_radius * TileSetFactory.TILE_PX
-		# 灵光：可以出手；暗：冷却中；地火红：超出出手距离
-		var col := Color("#8ce0c8", 0.45 if power.cooldown_left <= 0.0 else 0.15)
-		if not _in_reach(_hover_cell, power.tier.reach):
-			col = Color("#b83a1e", 0.6)
-		for k in 48:
-			if k % 2 == 0:
-				_cursor.draw_arc(center, r, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, col, 1.5)
+		var ok := _in_reach(_hover_cell, power.tier.reach)
+		var ready := power.cooldown_left <= 0.0
+		var preview := art.texture("ui.range_preview")
+		if preview != null:
+			var i := range_preview_frame(ok, Time.get_ticks_msec() / 1000.0)
+			var src := art.frame_rect("ui.range_preview", i)
+			var mod := Color(1, 1, 1, 1.0 if ready or not ok else 0.4)
+			for d: Vector2i in _range_ring(power.tier.dissolve_radius):
+				_cursor.draw_texture_rect_region(preview, Rect2(Vector2((_hover_cell + d) * TileSetFactory.TILE_PX), src.size), src, mod)
+		else:
+			var center := pos + Vector2.ONE * TileSetFactory.TILE_PX * 0.5
+			var r := power.tier.dissolve_radius * TileSetFactory.TILE_PX
+			# 灵光：可以出手；暗：冷却中；地火红：超出出手距离
+			var col := Color("#8ce0c8", 0.45 if ready else 0.15)
+			if not ok:
+				col = Color("#b83a1e", 0.6)
+			for k in 48:
+				if k % 2 == 0:
+					_cursor.draw_arc(center, r, TAU * k / 48.0, TAU * (k + 1) / 48.0, 4, col, 1.5)
 	var tex := art.texture("ui.tile_select")
 	if tex == null:
 		_cursor.draw_rect(Rect2(pos, Vector2.ONE * TileSetFactory.TILE_PX), Color(1, 1, 1, 0.8), false, 1.0)
@@ -532,6 +554,36 @@ func _draw_cursor() -> void:
 	var i := int(Time.get_ticks_msec() / 1000.0 * art.fps("ui.tile_select")) % n
 	var src := art.frame_rect("ui.tile_select", i)
 	_cursor.draw_texture_rect_region(tex, Rect2(pos, src.size), src)
+
+
+## ui.range_preview 的帧：合法 0–1、超距 2–3，两帧一组按 4 FPS 交替，组与组之间不连播。
+static func range_preview_frame(in_reach: bool, t: float) -> int:
+	return (0 if in_reach else 2) + (floori(t * 4.0) % 2)
+
+
+## 半径 radius（格）的圆盘边缘格子（相对圆心）：圆内、且上下左右至少一个邻格在圆外。
+static func range_ring(radius: float) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var n := ceili(radius)
+	var r2 := radius * radius
+	for y in range(-n, n + 1):
+		for x in range(-n, n + 1):
+			if x * x + y * y > r2:
+				continue
+			for d: Vector2i in [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+				var q := Vector2i(x, y) + d
+				if q.x * q.x + q.y * q.y > r2:
+					out.append(Vector2i(x, y))
+					break
+	return out
+
+
+var _ring_cache := {}
+
+func _range_ring(radius: float) -> Array[Vector2i]:
+	if not _ring_cache.has(radius):
+		_ring_cache[radius] = range_ring(radius)
+	return _ring_cache[radius]
 
 
 func _setup_mouse_cursor() -> void:

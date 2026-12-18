@@ -89,7 +89,7 @@
    "count": 1,
    "fps": 0,
    "loop": false,
-   "note": "X"
+   "note": "可选减色夜空，横向平铺，保留原版可直接跳过"
   },
   "bg.sky_body": {
    "size": [
@@ -123,16 +123,16 @@
   },
   "char.player.cast": {
    "size": [
-    224,
+    336,
     56
    ],
    "frame": [
     56,
     56
    ],
-   "cols": 4,
-   "count": 4,
-   "fps": 12,
+   "cols": 6,
+   "count": 6,
+   "fps": 18,
    "loop": false,
    "anchor_px": [
     28,
@@ -143,34 +143,10 @@
     28
    ],
    "direction": "right",
-   "event_frame": 2,
-   "note": "第 3 帧出手"
+   "event_frame": 3,
+   "note": "收势、蓄势、前推、回收，第 4 帧出手"
   },
   "char.player.fall": {
-   "size": [
-    112,
-    56
-   ],
-   "frame": [
-    56,
-    56
-   ],
-   "cols": 2,
-   "count": 2,
-   "fps": 8,
-   "loop": true,
-   "anchor_px": [
-    28,
-    56
-   ],
-   "body_center_px": [
-    28,
-    28
-   ],
-   "direction": "right",
-   "note": "右向，水平翻转"
-  },
-  "char.player.fly": {
    "size": [
     224,
     56
@@ -181,7 +157,7 @@
    ],
    "cols": 4,
    "count": 4,
-   "fps": 10,
+   "fps": 9,
    "loop": true,
    "anchor_px": [
     28,
@@ -192,9 +168,81 @@
     28
    ],
    "direction": "right",
-   "note": "右向，水平翻转"
+   "note": "张袖减速，衣摆上扬"
+  },
+  "char.player.fly": {
+   "size": [
+    448,
+    56
+   ],
+   "frame": [
+    56,
+    56
+   ],
+   "cols": 8,
+   "count": 8,
+   "fps": 12,
+   "loop": true,
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "direction": "right",
+   "note": "前倾悬飞，腿与衣带跟随"
   },
   "char.player.fly_fast": {
+   "size": [
+    336,
+    56
+   ],
+   "frame": [
+    56,
+    56
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 16,
+   "loop": true,
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "direction": "right",
+   "note": "侧身破风，双脚错开"
+  },
+  "char.player.idle": {
+   "size": [
+    448,
+    56
+   ],
+   "frame": [
+    56,
+    56
+   ],
+   "cols": 8,
+   "count": 8,
+   "fps": 7,
+   "loop": true,
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "direction": "right",
+   "note": "站立呼吸，腰带与发尾错相"
+  },
+  "char.player.jump": {
    "size": [
     224,
     56
@@ -206,54 +254,6 @@
    "cols": 4,
    "count": 4,
    "fps": 14,
-   "loop": true,
-   "anchor_px": [
-    28,
-    56
-   ],
-   "body_center_px": [
-    28,
-    28
-   ],
-   "direction": "right",
-   "note": "右向，水平翻转"
-  },
-  "char.player.idle": {
-   "size": [
-    224,
-    56
-   ],
-   "frame": [
-    56,
-    56
-   ],
-   "cols": 4,
-   "count": 4,
-   "fps": 6,
-   "loop": true,
-   "anchor_px": [
-    28,
-    56
-   ],
-   "body_center_px": [
-    28,
-    28
-   ],
-   "direction": "right",
-   "note": "右向，水平翻转"
-  },
-  "char.player.jump": {
-   "size": [
-    112,
-    56
-   ],
-   "frame": [
-    56,
-    56
-   ],
-   "cols": 2,
-   "count": 2,
-   "fps": 8,
    "loop": false,
    "anchor_px": [
     28,
@@ -264,20 +264,20 @@
     28
    ],
    "direction": "right",
-   "note": "右向，水平翻转"
+   "note": "蹬地后提膝，最后一帧保持"
   },
   "char.player.lift": {
    "size": [
-    224,
+    448,
     56
    ],
    "frame": [
     56,
     56
    ],
-   "cols": 4,
-   "count": 4,
-   "fps": 8,
+   "cols": 8,
+   "count": 8,
+   "fps": 9,
    "loop": true,
    "anchor_px": [
     28,
@@ -288,7 +288,7 @@
     28
    ],
    "direction": "right",
-   "note": "右向，水平翻转"
+   "note": "双掌承托，屈膝稳身"
   },
   "char.player.run": {
    "size": [
@@ -312,7 +312,22 @@
     28
    ],
    "direction": "right",
-   "note": "右向，水平翻转"
+   "note": "双步，接地、缓冲、过脚、腾空"
+  },
+  "fx.charge": {
+   "size": [
+    192,
+    32
+   ],
+   "frame": [
+    32,
+    32
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 24,
+   "loop": false,
+   "note": "收束至光标，0.2 秒时按进度取帧"
   },
   "fx.debris": {
    "size": [
@@ -359,6 +374,36 @@
    "loop": false,
    "note": "索引由暗到亮 5/6/7/8，最后一帧后隐藏"
   },
+  "fx.ember": {
+   "size": [
+    16,
+    4
+   ],
+   "frame": [
+    4,
+    4
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 10,
+   "loop": true,
+   "note": "余烬；由粒子寿命控制移除"
+  },
+  "fx.flight_trail": {
+   "size": [
+    64,
+    8
+   ],
+   "frame": [
+    16,
+    8
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 12,
+   "loop": true,
+   "note": "右端接角色，向左衰减"
+  },
   "fx.force_field": {
    "size": [
     192,
@@ -380,20 +425,50 @@
    ],
    "note": "先裁帧再九宫格，四边 16，中心留空"
   },
+  "fx.rank_guard": {
+   "size": [
+    512,
+    64
+   ],
+   "frame": [
+    64,
+    64
+   ],
+   "cols": 8,
+   "count": 8,
+   "fps": 16,
+   "loop": false,
+   "note": "右侧来袭，按来袭方向翻转；身体中心对齐"
+  },
   "fx.rank_null": {
    "size": [
-    192,
+    384,
+    48
+   ],
+   "frame": [
+    48,
+    48
+   ],
+   "cols": 8,
+   "count": 8,
+   "fps": 16,
+   "loop": false,
+   "note": "攻击被更高位格挡下，对齐命中点，末帧后隐藏"
+  },
+  "fx.scorch": {
+   "size": [
+    128,
     32
    ],
    "frame": [
     32,
     32
    ],
-   "cols": 6,
-   "count": 6,
-   "fps": 16,
+   "cols": 4,
+   "count": 4,
+   "fps": 0,
    "loop": false,
-   "note": ""
+   "note": "四种焦痕，固定随机取一个"
   },
   "fx.shockwave": {
    "size": [
@@ -424,6 +499,21 @@
    "fps": 20,
    "loop": false,
    "note": ""
+  },
+  "fx.sonic_boom": {
+   "size": [
+    288,
+    48
+   ],
+   "frame": [
+    48,
+    48
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 20,
+   "loop": false,
+   "note": "向右突破，锥体开口朝左"
   },
   "tile.dense_basalt": {
    "size": [
@@ -468,7 +558,7 @@
    "count": 24,
    "fps": 0,
    "loop": false,
-   "note": "上右下左 1/2/4/8，15–23 内部变体"
+   "note": "二阶封岩，0–15 四向掩码，15–23 随机内部格"
   },
   "tile.lingshi_vein.low": {
    "size": [
@@ -575,6 +665,21 @@
    "loop": false,
    "note": "背景墙，四向掩码"
   },
+  "ui.crush_mark": {
+   "size": [
+    32,
+    16
+   ],
+   "frame": [
+    16,
+    16
+   ],
+   "cols": 2,
+   "count": 2,
+   "fps": 4,
+   "loop": true,
+   "note": "托举放回时将碾碎的格子"
+  },
   "ui.cursor": {
    "size": [
     16,
@@ -593,6 +698,51 @@
     1
    ],
    "note": "热点 (1,1)"
+  },
+  "ui.power_tier": {
+   "size": [
+    32,
+    16
+   ],
+   "frame": [
+    16,
+    16
+   ],
+   "cols": 2,
+   "count": 2,
+   "fps": 0,
+   "loop": false,
+   "note": "收敛 / 全力，按状态取帧"
+  },
+  "ui.power_tier_frame": {
+   "size": [
+    40,
+    20
+   ],
+   "frame": [
+    20,
+    20
+   ],
+   "cols": 2,
+   "count": 2,
+   "fps": 3,
+   "loop": true,
+   "note": "相对图标左上偏移 (-2,-2)"
+  },
+  "ui.range_preview": {
+   "size": [
+    64,
+    16
+   ],
+   "frame": [
+    16,
+    16
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 4,
+   "loop": true,
+   "note": "0–1 可出手，2–3 超距；状态内交替，禁止跨组循环"
   },
   "ui.tile_select": {
    "size": [

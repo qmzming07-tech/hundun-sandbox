@@ -8,6 +8,11 @@ extends Node2D
 ## 坐标一律为像素（可视坐标，不取模）。
 
 const MAX_FX := 1600
+## 背景墙上的焦痕贴花最多保留多少个（只在本次运行中保留，不进存档）
+const MAX_DECALS := 96
+const SCORCH_ID := "fx.scorch"
+const CHARGE_ID := "fx.charge"
+const GUARD_ID := "fx.rank_guard"
 const GRAVITY_PX := 900.0
 const TILE := 16.0
 ## 程序画法用的调色板颜色：灰白尘、封纹紫、灵光
@@ -28,6 +33,8 @@ class Fx extends RefCounted:
 	var fps := 12.0
 	var frames := 1
 	var fixed_frame := -1
+	var loop := false
+	var flip := false
 	var gravity := 0.0
 	var drag := 0.0
 	var scale := 1.0
@@ -45,6 +52,9 @@ var charge_progress := -1.0
 var charge_radius_px := 0.0
 
 var _fx: Array[Fx] = []
+## 焦痕贴花：[左上角像素, 第几种]，画在背景墙与前景之间（见 _decal_node）
+var _decals: Array = []
+var _decal_node: Node2D
 var _ramps: Dictionary = {}      # 方块序号 -> PackedColorArray（亮度升序）
 var _recolored: Dictionary = {}  # "序号|素材 id" -> Texture2D
 var _rng := RandomNumberGenerator.new()
@@ -53,6 +63,11 @@ var _time := 0.0
 
 func _ready() -> void:
 	_rng.seed = 20261218
+	# 焦痕要盖在背景墙上、被前景方块挡住：背景墙层 z_index 为 -2（ChunkView），这里用 -1
+	_decal_node = Node2D.new()
+	_decal_node.z_index = -1
+	_decal_node.draw.connect(_draw_decals)
+	add_child(_decal_node)
 
 
 func count() -> int:
@@ -61,7 +76,14 @@ func count() -> int:
 
 func clear() -> void:
 	_fx.clear()
+	_decals.clear()
 	queue_redraw()
+	if _decal_node != null:
+		_decal_node.queue_redraw()
+
+
+func decal_count() -> int:
+	return _decals.size()
 
 
 # ---- 生成 ----
@@ -83,19 +105,47 @@ func dissolve(cell: Vector2i, tile: int, from: Vector2, heavy: bool) -> void:
 			_debris(center, dir * speed, tile)
 	if _rng.randf() < (0.2 if heavy else 0.12):
 		_dust(center, away * _rng.randf_range(10.0, 50.0), tile)
+	if heavy and _rng.randf() < 0.08:
+		_ember(center, (away + Vector2(0, -1.2)).normalized() * _rng.randf_range(80.0, 220.0))
 
 
-## 位格不足：作用打在方块上被弹开。附近已经有一个同类特效时不重复放。
+## 位格不足：我方作用打在高位格上被挡下（出手方照样消耗灵机）。附近已经有一个同类特效时不重复放。
 func resisted(cell: Vector2i, _tile: int) -> void:
 	var c := (Vector2(cell) + Vector2.ONE * 0.5) * TILE
 	for f in _fx:
 		if f.art_id == "fx.rank_null" or (f.shape == 2 and f.color == NULL_COLOR):
-			if f.pos.distance_squared_to(c) < 48.0 * 48.0:
+			if _center_of(f).distance_squared_to(c) < 48.0 * 48.0:
 				return
-	var a := _anim("fx.rank_null", c - Vector2(16, 16), 0)
+	var a := _anim_centered("fx.rank_null", c)
 	if a == null:
 		a = _ring(c, NULL_COLOR, 14.0, 0.35)
 	_push(a)
+
+
+## 位格抵挡：攻击打在角色身上，被其位格挡下（防守方不消耗灵机）。center 为身体中心（像素），
+## from_x 为来袭方的 x：素材按右侧来袭画，从左边来时水平翻转。阶段 3 有敌人后接入。
+func guarded(center: Vector2, from_x: float) -> void:
+	var a := _anim_centered(GUARD_ID, center)
+	if a == null:
+		a = _ring(center, CHARGE_COLOR, 22.0, 0.4)
+	a.flip = from_x < center.x
+	_push(a)
+
+
+## 背景墙上留一块焦痕（全力一击化尘后、该格还有背景墙时由 PowerController 调用）。cell 为格坐标。
+func scorch(cell: Vector2i) -> void:
+	if art == null or not art.has(SCORCH_ID):
+		return
+	var fs := Vector2(art.frame_size(SCORCH_ID))
+	var tl := (Vector2(cell) + Vector2.ONE * 0.5) * TILE - fs * 0.5
+	for d: Array in _decals:
+		if (d[0] as Vector2).distance_squared_to(tl) < fs.x * fs.x * 0.36:
+			return   # 附近已有焦痕，避免叠成一片
+	_decals.append([tl, _rng.randi_range(0, art.frame_count(SCORCH_ID) - 1)])
+	if _decals.size() > MAX_DECALS:
+		_decals.pop_front()
+	if _decal_node != null:
+		_decal_node.queue_redraw()
 
 
 ## 冲击波，center 为像素坐标。
@@ -154,9 +204,16 @@ func _draw() -> void:
 	for f in _fx:
 		match f.shape:
 			0:
-				var i := f.fixed_frame if f.fixed_frame >= 0 else mini(int(f.age * f.fps), f.frames - 1)
+				var i := f.fixed_frame
+				if i < 0:
+					i = int(f.age * f.fps) % f.frames if f.loop else mini(int(f.age * f.fps), f.frames - 1)
 				var src := art.frame_rect(f.art_id, i)
-				draw_texture_rect_region(f.tex, Rect2(f.pos, src.size * f.scale), src)
+				var size := src.size * f.scale
+				if f.flip:
+					draw_set_transform(Vector2(f.pos.x * 2.0 + size.x, 0.0), 0.0, Vector2(-1, 1))
+				draw_texture_rect_region(f.tex, Rect2(f.pos, size), src)
+				if f.flip:
+					draw_set_transform(Vector2.ZERO)
 			1:
 				var k := 1.0 - f.age / f.life
 				var s := TILE * f.scale * k
@@ -168,7 +225,26 @@ func _draw() -> void:
 		var k := clampf(charge_progress, 0.0, 1.0)
 		var r := lerpf(charge_radius_px, TILE * 0.8, k)
 		draw_arc(charge_center, r, 0.0, TAU, 64, Color(CHARGE_COLOR, 0.35 + 0.5 * k), 1.5 + 2.0 * k)
-		draw_arc(charge_center, TILE * (0.5 + 0.5 * sin(_time * 30.0)), 0.0, TAU, 24, Color(CHARGE_COLOR, k), 2.0)
+		if art != null and art.has(CHARGE_ID):
+			# 蓄力的帧按进度取，保证蓄力结束时最后一帧（凝光）一定出现
+			var i := charge_frame(k, art.frame_count(CHARGE_ID))
+			var src := art.frame_rect(CHARGE_ID, i)
+			draw_texture_rect_region(art.texture(CHARGE_ID), Rect2(charge_center - src.size * 0.5, src.size), src)
+		else:
+			draw_arc(charge_center, TILE * (0.5 + 0.5 * sin(_time * 30.0)), 0.0, TAU, 24, Color(CHARGE_COLOR, k), 2.0)
+
+
+static func charge_frame(progress: float, frames: int) -> int:
+	return mini(frames - 1, floori(clampf(progress, 0.0, 1.0) * frames))
+
+
+func _draw_decals() -> void:
+	if _decals.is_empty():
+		return
+	var tex := art.texture(SCORCH_ID)
+	for d: Array in _decals:
+		var src := art.frame_rect(SCORCH_ID, int(d[1]))
+		_decal_node.draw_texture_rect_region(tex, Rect2(d[0], src.size), src)
 
 
 # ---- 内部 ----
@@ -189,6 +265,18 @@ func _debris(center: Vector2, vel: Vector2, tile: int) -> void:
 	f.gravity = GRAVITY_PX
 	f.drag = 0.4
 	f.life = _rng.randf_range(0.6, 1.1)
+	_push(f)
+
+
+func _ember(center: Vector2, vel: Vector2) -> void:
+	var f := _anim("fx.ember", center - Vector2(2, 2), 0)
+	if f == null:
+		return
+	f.loop = true
+	f.vel = vel
+	f.gravity = GRAVITY_PX * 0.45
+	f.drag = 0.8
+	f.life = _rng.randf_range(0.6, 1.4)
 	_push(f)
 
 
@@ -213,6 +301,19 @@ func _anim(id: String, top_left: Vector2, tile: int) -> Fx:
 	f.fps = maxf(1.0, art.fps(id))
 	f.life = float(f.frames) / f.fps
 	return f
+
+
+## 以中心点放置的帧动画（按登记的帧尺寸取半帧偏移）。
+func _anim_centered(id: String, center: Vector2) -> Fx:
+	if art == null or not art.has(id):
+		return null
+	return _anim(id, center - Vector2(art.frame_size(id)) * 0.5, 0)
+
+
+func _center_of(f: Fx) -> Vector2:
+	if f.shape != 0:
+		return f.pos
+	return f.pos + Vector2(art.frame_size(f.art_id)) * 0.5
 
 
 func _block(center: Vector2, color: Color, life: float) -> Fx:

@@ -23,6 +23,8 @@ func _init(art: TileArt) -> void:
 	_art = art
 	_wall = _make_layer(art.wall_set)
 	_fg = _make_layer(art.fg_set)
+	# 背景墙在最底（z -2），焦痕贴花（FxLayer，z -1）盖在墙上、被前景挡住
+	_wall.z_index = -2
 	add_child(_wall)
 	add_child(_fg)
 
