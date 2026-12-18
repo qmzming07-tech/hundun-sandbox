@@ -10,7 +10,9 @@ extends RefCounted
 ## - 全免命中（伤害为 0）不改任何计时。
 ## 本类只管数值与计时，不做位格判定：调用方先用 DefensePath 算出各层实际抵消量。
 
-const RULE_VERSION := 1
+const RULE_VERSION := 2
+## 浮点比较容差：护体余量与伤害理论相等时（恢复累加带来的残差）按相等处理（审查 0008 F2）。
+const EPSILON := 1.0e-6
 
 var guard_params: Dictionary = {}
 var body_params: Dictionary = {}
@@ -64,7 +66,7 @@ func apply(guard_loss: float, body_loss: float) -> bool:
 	if guard_loss > 0.0 and not rebuilding():
 		guard = maxf(0.0, guard - guard_loss)
 		guard_since_hurt = 0.0
-		if guard <= 0.0:
+		if guard <= EPSILON:
 			guard = 0.0
 			rebuild_left = float(guard_params.get("rebuild_s", 5.0))
 	if body_loss > 0.0:
@@ -83,15 +85,20 @@ func take(damage: float) -> bool:
 func step(dt: float) -> void:
 	if dt <= 0.0:
 		return
+	var guard_dt := dt
 	if rebuilding():
-		rebuild_left -= dt
-		if rebuild_left <= 0.0:
+		if rebuild_left - dt > EPSILON:
+			rebuild_left -= dt
+			guard_dt = 0.0
+		else:
+			# 重构在本步内完成：完成瞬间回上限的 rebuild_ratio，余下的时间按常态恢复（审查 0008 F5，结果与步长无关）
+			guard_dt = maxf(0.0, dt - rebuild_left)
 			rebuild_left = -1.0
 			guard = max_guard() * float(guard_params.get("rebuild_ratio", 0.3))
 			guard_since_hurt = 1.0e9
-	else:
-		guard = minf(max_guard(), guard + _regen(guard_params, guard_since_hurt, float(guard_params.get("hurt_delay", 2.0)), dt))
-		guard_since_hurt += dt
+	if guard_dt > 0.0:
+		guard = minf(max_guard(), guard + _regen(guard_params, guard_since_hurt, float(guard_params.get("hurt_delay", 2.0)), guard_dt))
+		guard_since_hurt += guard_dt
 	vitality = minf(max_vitality(), vitality + _regen(body_params, body_since_hurt, float(body_params.get("regen_delay", 4.0)), dt))
 	body_since_hurt += dt
 
@@ -104,5 +111,36 @@ static func _regen(p: Dictionary, since: float, delay: float, dt: float) -> floa
 	return hurt_rate * slow + rate * (dt - slow)
 
 
+func guard_delay() -> float:
+	return float(guard_params.get("hurt_delay", 2.0))
+
+
+func body_delay() -> float:
+	return float(body_params.get("regen_delay", 4.0))
+
+
+## 存档用：数值与三项计时。计时存“剩余秒数”（有界、有限），不存“距受损秒数”。
+## guard_slow_left：护体降速还剩几秒（0 = 常态）；body_slow_left：体魄同理；rebuild_left：重构剩余（-1 = 不在重构）。
 func to_dict() -> Dictionary:
-	return {"guard": guard, "vitality": vitality}
+	return {"guard": guard, "vitality": vitality,
+		"guard_slow_left": maxf(0.0, guard_delay() - guard_since_hurt),
+		"body_slow_left": maxf(0.0, body_delay() - body_since_hurt),
+		"rebuild_left": rebuild_left if rebuilding() else -1.0}
+
+
+## 从存档恢复计时（数值由调用方写入）。缺字段按常态；类型错或非有限数返回错误；越界截到合法范围。
+## 返回错误信息，空字符串表示成功。
+func apply_timers(d: Dictionary) -> String:
+	for k: String in ["guard_slow_left", "body_slow_left", "rebuild_left"]:
+		if d.has(k) and not (typeof(d[k]) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(d[k]))):
+			return "护体计时 %s 不是有限数" % k
+	var gs := clampf(float(d.get("guard_slow_left", 0.0)), 0.0, guard_delay())
+	var bs := clampf(float(d.get("body_slow_left", 0.0)), 0.0, body_delay())
+	guard_since_hurt = guard_delay() - gs if gs > 0.0 else 1.0e9
+	body_since_hurt = body_delay() - bs if bs > 0.0 else 1.0e9
+	rebuild_left = -1.0
+	var rl := float(d.get("rebuild_left", -1.0))
+	if rl >= 0.0 and max_guard() > 0.0:
+		rebuild_left = minf(rl, float(guard_params.get("rebuild_s", 5.0)))
+		guard = 0.0
+	return ""

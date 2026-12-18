@@ -356,8 +356,10 @@ func knockout() -> float:
 # ---- 存档 ----
 
 func to_dict() -> Dictionary:
-	return {"realm": str(realm.get("id", "")), "conversion": conversion, "lingji": lingji, "vitality": vitality,
-		"guard": guard, "items": items.duplicate()}
+	var d := {"realm": str(realm.get("id", "")), "conversion": conversion, "lingji": lingji, "items": items.duplicate()}
+	# 护体、体魄与三项计时（guard_slow_left / body_slow_left / rebuild_left，审查 0008 F3）
+	d.merge(vitals.to_dict())
+	return d
 
 
 ## 从存档恢复。返回错误信息，空字符串表示成功。
@@ -380,8 +382,12 @@ func apply_dict(d: Variant) -> String:
 	vitals.reset()
 	vitality = clampf(v, 1.0, max_vitality())
 	guard = clampf(g, 0.0, max_guard())
-	if guard <= 0.0 and max_guard() > 0.0:
-		# 存档时护体正在重构：读档后重新开始重构（读档不能刷掉重构）
+	# 受伤计时随档恢复，读档不能跳过降速或重构（审查 0008 F3）
+	var terr := vitals.apply_timers(d)
+	if terr != "":
+		return terr
+	if guard <= 0.0 and max_guard() > 0.0 and not vitals.rebuilding():
+		# 旧档（角色档 v3 及更早）没有 rebuild_left：护体为 0 时重新开始重构
 		vitals.rebuild_left = float(vitals.guard_params.get("rebuild_s", 5.0))
 	items = {}
 	var it: Variant = d.get("items", {})

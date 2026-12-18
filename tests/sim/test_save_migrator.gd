@@ -84,7 +84,7 @@ func test_character_v1_migrates_to_starting_cultivation() -> void:
 	assert_eq(LinkSave.apply_motion(r.legacy_motion, b, SimFixture.small_shape()), "")
 	assert_eq(b.position, Vector2(12.5, 30.0))
 	var doc := CharacterSave.serialize("c_1", r.name, cult, BehaviorLog.new())
-	assert_eq(doc["version"], 3)
+	assert_eq(doc["version"], CharacterSave.FORMAT_VERSION)
 	assert_false(doc.has("position"), "位置不再存在角色档里")
 
 
@@ -117,3 +117,23 @@ func test_world_v1_gets_id_fields() -> void:
 	assert_true(r.ok, r.error)
 	assert_eq(r.spawn_x, null)
 	assert_eq(r.world_time, 0.0)
+
+
+## 审查 0008 F3：A1 的 v3 角色档（有 guard、没有计时）迁移到 v4 能读出；没有 guard 的按满护体。
+func test_character_v3_with_guard_migrates_to_v4() -> void:
+	var v3 := {"kind": "character", "version": 3, "id": "c_1", "name": "甲", "difficulty": "default",
+		"start_rewards_granted": true,
+		"cultivation": {"realm": "realm.tuifan", "conversion": 0.6, "lingji": 10, "vitality": 70, "guard": 0, "items": {}},
+		"behavior": {}}
+	var cult := SimFixture.cultivation()
+	var r := CharacterSave.apply(v3, cult, BehaviorLog.new())
+	assert_eq(r.error, "")
+	assert_eq(cult.vitality, 70.0)
+	assert_true(cult.vitals.rebuilding(), "v3 存档护体为 0：读档重新开始重构")
+	(v3["cultivation"] as Dictionary).erase("guard")
+	var cult2 := SimFixture.cultivation()
+	assert_eq(CharacterSave.apply(v3, cult2, BehaviorLog.new()).error, "")
+	assert_eq(cult2.guard, cult2.max_guard(), "v3 存档没有护体：按满护体")
+	var doc := CharacterSave.serialize("c_1", "甲", cult, BehaviorLog.new())
+	assert_eq(doc["version"], 4)
+	assert_true((doc["cultivation"] as Dictionary).has("rebuild_left"))

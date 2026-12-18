@@ -2,18 +2,24 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 3）：
-## {"kind": "character", "version": 3, "id": "c_…", "name": str, "difficulty": "default",
+## 文档结构（version 4）：
+## {"kind": "character", "version": 4, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
-##  "cultivation": {"realm", "conversion", "lingji", "vitality", "items"},
+##  "cultivation": {"realm", "conversion", "lingji", "items",
+##                  "guard", "vitality",                          # 护体、体魄当前值
+##                  "guard_slow_left", "body_slow_left",          # 受损降速还剩几秒，0 = 常态
+##                  "rebuild_left"},                              # 护体重构剩余秒数，-1 = 不在重构
+##  (计时都是有界的有限数；类型错或非有限数拒绝读档，越界截到合法范围。缺 guard 按满护体。)
 ##  "behavior": {...}}                             # BehaviorLog，一点真的原料
 ## 位置、速度、重生点属于“角色 × 世界”，在关联档（LinkSave）里。
 ##
 ## 旧版本：v1（阶段 1–2）只有位置与运动；v2（阶段 3a）加了 cultivation。二者都把位置存在角色档里，
 ## 迁移到 v3 时位置移到 legacy_motion 字段，由旧档导入（LegacyImport）转成关联档。
+## v3（A1 前后）的 cultivation 可能带 guard、不带计时；迁移到 v4 时补两项降速计时为 0（常态），
+## 不补 rebuild_left：读档时护体为 0 就重新开始重构（Cultivation.apply_dict）。缺 guard 读档时按满护体。
 
 const KIND := "character"
-const FORMAT_VERSION := 3
+const FORMAT_VERSION := 4
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -33,6 +39,7 @@ static func migrator() -> SaveMigrator:
 	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
 	m.register(1, _v1_to_v2)
 	m.register(2, _v2_to_v3)
+	m.register(3, _v3_to_v4)
 	return m
 
 
@@ -53,6 +60,19 @@ static func _v2_to_v3(doc: Dictionary) -> Dictionary:
 			"position": doc.get("position"), "velocity": doc.get("velocity", [0, 0]), "flying": doc.get("flying", false)},
 	}
 	return out
+
+
+static func _v3_to_v4(doc: Dictionary) -> Dictionary:
+	doc["version"] = 4
+	var cd: Variant = doc.get("cultivation", {})
+	if typeof(cd) == TYPE_DICTIONARY and not (cd as Dictionary).is_empty():
+		var c: Dictionary = cd
+		if not c.has("guard_slow_left"):
+			c["guard_slow_left"] = 0.0
+		if not c.has("body_slow_left"):
+			c["body_slow_left"] = 0.0
+		doc["cultivation"] = c
+	return doc
 
 
 static func serialize(id: String, name: String, cultivation: Cultivation, behavior: BehaviorLog,

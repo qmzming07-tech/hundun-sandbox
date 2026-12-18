@@ -16,8 +16,11 @@ class Hit extends RefCounted:
 	var result: CombatRule.Result
 	## 主角出手生效但灵机不够付超凡目标的消耗：这一下没有打出去
 	var starved := false
-	## 主角被这一下打成重伤
+	## 主角被这一下打成重伤：只有体魄从正值降到零的那一下为 true（审查 0008 F1）
 	var knocked_out := false
+	## 敌人打主角：这一下实际作用到了主角（凡俗秒杀，或护体/体魄有实际损失）。表现层只看它决定
+	## 受伤反馈与击退；位格允许作用但零效（如 attack_damage = 0）时为 false（审查 0008 F4）
+	var affected := false
 	## 敌人打主角：沿“护体 → 体魄”路径的结算（DefensePath）；没打到主角时为 null
 	var path: DefensePath.Result
 	var killed := false
@@ -99,14 +102,18 @@ func spawn_at(id: String, feet: Vector2) -> Creature:
 func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivation) -> Array[Hit]:
 	var out: Array[Hit] = []
 	var target := Rect2(player.position, player.size)
+	# 本步主角已被打成重伤：后续命中不再结算、不出报告（会话层只执行一次重伤，审查 0008 F1）
+	var down := false
 	var i := 0
 	while i < creatures.size():
 		var c := creatures[i]
 		if c.finished() or _too_far(c, player) or not _chunk_loaded(c.body.center()):
 			creatures.remove_at(i)
 			continue
-		if c.step(dt, target, grid, _rng):
-			out.append(_attack_player(c, player, player_rank, cultivation))
+		if c.step(dt, target, grid, _rng) and not down:
+			var h := _attack_player(c, player, player_rank, cultivation)
+			out.append(h)
+			down = h.knocked_out
 		i += 1
 	if enabled:
 		_spawn_left -= dt
@@ -123,11 +130,14 @@ func _attack_player(c: Creature, player: Body, player_rank: RankValue, cultivati
 	if h.result.guarded():
 		guarded += 1
 	elif h.result.takes_effect() and cultivation != null and not player_invulnerable:
+		var was_up := cultivation.vitality > 0.0
 		if h.result.kill:
-			h.knocked_out = cultivation.take_hit(1000000)
+			cultivation.take_hit(1000000)
+			h.affected = true
 		else:
 			h.path = cultivation.take_attack(c.rank, float(c.def.get("attack_damage", 1)))
-			h.knocked_out = cultivation.vitality <= 0.0
+			h.affected = h.path.any_effect()
+		h.knocked_out = was_up and cultivation.vitality <= 0.0
 	return h
 
 

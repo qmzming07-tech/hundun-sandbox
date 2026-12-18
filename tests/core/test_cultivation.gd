@@ -122,7 +122,7 @@ func test_vitality_hit_knockout_regen() -> void:
 	c.regen(1.0)
 	assert_true(c.vitality > 70.0 and c.vitality < 71.0, "体魄受伤仍恢复，只是很慢")
 	c.regen(5.0)
-	assert_true(absf(c.guard - g * 0.3) < 0.001, "重构 5 秒后回 30%")
+	assert_true(absf(c.guard - (g * 0.3 + 6.0)) < 0.001, "重构 5 秒完成回 30%，余下 1 秒按常态恢复（审查 0008 F5）")
 	assert_true(c.take_hit(1000))
 	var lost := c.knockout()
 	assert_true(absf(lost - l * (1.0 - float(c.params["knockout"]["lingji_keep"]))) < 0.001)
@@ -166,3 +166,41 @@ func test_save_round_trip() -> void:
 	assert_eq(c2.apply_dict({"conversion": 5.0, "lingji": -3}), "")
 	assert_eq(c2.conversion, 0.9, "越界转化率夹到上限")
 	assert_eq(c2.lingji, 0.0)
+
+
+## 审查 0008 F3：存读后推进与连续推进一致（正常受伤、破盾中、重构将结束三种状态）。
+func _reload(src: Cultivation) -> Cultivation:
+	var d: Variant = JSON.parse_string(JSON.stringify(src.to_dict()))
+	var c2 := Cultivation.from_data(data, "cultivation.tuifan", RankValue.new(1, 1))
+	assert_eq(c2.apply_dict(d), "")
+	return c2
+
+
+func _same_after(setup: Callable, before_save: float, after: float, label: String) -> void:
+	var a := Cultivation.from_data(data, "cultivation.tuifan", RankValue.new(1, 1))
+	setup.call(a)
+	a.regen(before_save)
+	var b := _reload(a)
+	a.regen(after)
+	b.regen(after)
+	assert_true(absf(a.guard - b.guard) < 1e-6, "%s 护体：连续 %f，存读 %f" % [label, a.guard, b.guard])
+	assert_true(absf(a.vitality - b.vitality) < 1e-6, "%s 体魄：连续 %f，存读 %f" % [label, a.vitality, b.vitality])
+	assert_eq(a.vitals.rebuilding(), b.vitals.rebuilding(), "%s 重构状态" % label)
+
+
+func test_vitals_timers_survive_save() -> void:
+	_same_after(func(x: Cultivation) -> void: x.take_hit(30), 1.0, 1.0, "正常受伤")
+	_same_after(func(x: Cultivation) -> void: x.take_hit(90), 1.0, 1.0, "破盾中")
+	_same_after(func(x: Cultivation) -> void: x.take_hit(90), 4.9, 0.5, "重构将结束")
+
+
+func test_v3_save_without_timers_keeps_old_behavior() -> void:
+	var d := c.to_dict()
+	for k: String in ["guard_slow_left", "body_slow_left", "rebuild_left"]:
+		d.erase(k)
+	d["guard"] = 0.0
+	assert_eq(c.apply_dict(d), "")
+	assert_true(c.vitals.rebuilding(), "旧档护体为 0：重新开始重构")
+	d.erase("guard")
+	assert_eq(c.apply_dict(d), "")
+	assert_eq(c.guard, c.max_guard(), "旧档没有护体：按满护体")

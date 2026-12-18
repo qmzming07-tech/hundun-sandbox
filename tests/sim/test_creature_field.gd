@@ -167,3 +167,64 @@ func test_beast_spawns_near_veins() -> void:
 		t += 1.0 / 30.0
 	assert_true(field.alive_count("creature.spirit_beast") > 0)
 	assert_true(field.count_veins(Vector2i(100, GROUND), 6) > 10)
+
+
+## 审查 0008 F4：Hit.affected 是实际受击标志（零伤害、仅损护体、全免三组）。
+func _beast_with_damage(dmg: int) -> Creature:
+	var c := field.spawn_at("creature.spirit_beast", Vector2(101.2, GROUND))
+	c.def = c.def.duplicate(true)
+	c.def["attack_damage"] = dmg
+	c.attack_cd = 0.0
+	return c
+
+
+func _first_hit(seconds: float = 3.0) -> CreatureField.Hit:
+	var hits := _run(seconds)
+	return hits[0] if not hits.is_empty() else null
+
+
+func test_zero_damage_hit_is_not_affected() -> void:
+	field.enabled = false
+	_beast_with_damage(0)
+	var h := _first_hit()
+	assert_true(h != null)
+	assert_true(h.result.takes_effect(), "同阶：位格允许作用")
+	assert_false(h.affected, "零伤害：没有实际受击")
+	assert_eq(cult.guard, cult.max_guard())
+	assert_eq(cult.vitality, cult.max_vitality())
+
+
+func test_guard_only_hit_is_affected() -> void:
+	field.enabled = false
+	_beast_with_damage(9)
+	var h := _first_hit()
+	assert_true(h != null and h.affected, "只伤护体也是实际受击")
+	assert_true(cult.guard < cult.max_guard())
+	assert_eq(cult.vitality, cult.max_vitality(), "护体未破，体魄无损")
+
+
+func test_immune_hit_is_not_affected() -> void:
+	field.enabled = false
+	rank = RankValue.new(2, 1)
+	_beast_with_damage(9)
+	var h := _first_hit()
+	assert_true(h != null)
+	assert_true(h.result.guarded())
+	assert_false(h.affected)
+
+
+## 审查 0008 F1：两只敌人同一步命中，只有体魄从正值降到零的那一下算重伤，之后的命中不再结算。
+func test_two_hits_same_step_knock_out_once() -> void:
+	field.enabled = false
+	_beast_with_damage(9)
+	_beast_with_damage(9)
+	cult.vitals.guard = 0.0
+	cult.vitals.rebuild_left = 5.0
+	cult.vitality = 1.0
+	var hits := field.step(1.0 / 60.0, player, rank, cult)
+	var downs := 0
+	for h: CreatureField.Hit in hits:
+		if h.knocked_out:
+			downs += 1
+	assert_eq(hits.size(), 1, "首个致命命中后本步不再结算后续命中")
+	assert_eq(downs, 1)
