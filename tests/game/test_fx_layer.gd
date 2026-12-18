@@ -25,3 +25,59 @@ func test_fx_cap() -> void:
 	fx.advance(5.0)
 	assert_eq(fx.count(), 0, "全部播完后清空")
 	fx.free()
+
+
+func test_charge_frame_reaches_last() -> void:
+	assert_eq(FxLayer.charge_frame(0.0, 6), 0)
+	assert_eq(FxLayer.charge_frame(0.5, 6), 3)
+	assert_eq(FxLayer.charge_frame(0.99, 6), 5)
+	assert_eq(FxLayer.charge_frame(1.0, 6), 5, "进度满时停在末帧凝光")
+	assert_eq(FxLayer.charge_frame(2.0, 6), 5)
+	assert_eq(FxLayer.charge_frame(-1.0, 6), 0)
+
+
+func test_rank_null_centered_on_cell() -> void:
+	var fx := FxLayer.new()
+	fx.art = ArtManifest.load_default()
+	fx.resisted(Vector2i(10, 4), 0)
+	assert_eq(fx.count(), 1)
+	var f: FxLayer.Fx = fx._fx[0]
+	var fs := Vector2(fx.art.frame_size("fx.rank_null"))
+	assert_eq(fs, Vector2(48, 48), "第二批 rank_null 为 48×48 帧")
+	assert_eq(f.pos + fs * 0.5, Vector2(10.5, 4.5) * 16.0, "按半帧居中到格子中心")
+	fx.resisted(Vector2i(11, 4), 0)
+	assert_eq(fx.count(), 1, "附近已有同类特效时不重复")
+	fx.resisted(Vector2i(20, 4), 0)
+	assert_eq(fx.count(), 2)
+	fx.free()
+
+
+func test_guarded_flips_by_side() -> void:
+	var fx := FxLayer.new()
+	fx.art = ArtManifest.load_default()
+	fx.guarded(Vector2(100, 100), 200.0)
+	fx.guarded(Vector2(100, 100), 0.0)
+	assert_eq(fx.count(), 2)
+	var right: FxLayer.Fx = fx._fx[0]
+	var left: FxLayer.Fx = fx._fx[1]
+	assert_eq(right.art_id, "fx.rank_guard")
+	assert_false(right.flip, "右侧来袭用原图")
+	assert_true(left.flip, "左侧来袭水平翻转")
+	assert_eq(right.pos, Vector2(100, 100) - Vector2(32, 32), "身体中心减半帧")
+	fx.advance(0.6)
+	assert_eq(fx.count(), 0, "0.5 秒播完即清除")
+	fx.free()
+
+
+func test_scorch_dedupe_and_cap() -> void:
+	var fx := FxLayer.new()
+	fx.art = ArtManifest.load_default()
+	fx.scorch(Vector2i(0, 0))
+	fx.scorch(Vector2i(0, 0))
+	assert_eq(fx.decal_count(), 1, "同一处不叠焦痕")
+	for i in FxLayer.MAX_DECALS + 20:
+		fx.scorch(Vector2i(i * 4, 0))
+	assert_eq(fx.decal_count(), FxLayer.MAX_DECALS, "超过上限时丢掉最早的")
+	fx.clear()
+	assert_eq(fx.decal_count(), 0)
+	fx.free()

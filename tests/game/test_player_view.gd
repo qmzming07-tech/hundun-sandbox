@@ -73,3 +73,29 @@ func test_ground_anchor_puts_feet_on_box_bottom() -> void:
 	var anchor := pv.art.vec2("char.player.idle", "anchor_px", Vector2.ZERO)
 	assert_eq(o.y + anchor.y, pv.size_px.y, "脚底基准应落在碰撞盒底边")
 	assert_eq(o.x + anchor.x, pv.size_px.x * 0.5, "水平居中")
+
+
+func test_sonic_boom_once_on_entering_fast_flight() -> void:
+	pv.flying = true
+	pv.velocity = Vector2(30, 0)
+	pv._advance(0.1)
+	assert_false(pv.boom_active())
+	pv.velocity = Vector2(100, 0)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "fly_fast")
+	assert_true(pv.boom_active(), "进入高速时触发音爆")
+	assert_eq(pv.boom_facing, 1)
+	pv._advance(0.35)
+	assert_false(pv.boom_active(), "6 帧 20 FPS 播完即消失")
+	# 立刻掉回普通再进高速：间隔不足不连发
+	pv.velocity = Vector2(30, 0)
+	pv._advance(0.016)
+	pv.velocity = Vector2(-100, 0)
+	pv._advance(0.016)
+	assert_false(pv.boom_active(), "两次音爆至少相隔 BOOM_MIN_GAP")
+	pv.velocity = Vector2(-30, 0)
+	pv._advance(0.7)
+	pv.velocity = Vector2(-100, 0)
+	pv._advance(0.016)
+	assert_true(pv.boom_active())
+	assert_eq(pv.boom_facing, -1, "向左飞时翻转")

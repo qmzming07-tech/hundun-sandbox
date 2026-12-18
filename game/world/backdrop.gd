@@ -68,7 +68,8 @@ func _draw() -> void:
 	if sky != null:
 		var h := sky.get_height() * s
 		draw_rect(Rect2(0, 0, w, maxf(0.0, sky_top)), _edge_color("bg.sky", true))
-		draw_texture_rect(sky, Rect2(0, sky_top, w, h), false)
+		# 按像素放大横向平铺（第二批天空带抖动像素，整张拉伸会变成竖条纹）
+		_draw_tiled(sky, Rect2(0, sky_top, w, h), 0.0, Vector2.ZERO, s)
 		draw_rect(Rect2(0, sky_top + h, w, maxf(0.0, view_size.y - sky_top - h)), _edge_color("bg.sky", false))
 	# 星海：只铺在天际线以上
 	var stars := art.texture("bg.stars")

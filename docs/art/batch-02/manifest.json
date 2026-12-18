@@ -1,0 +1,821 @@
+{
+  "tile.dimai_seal_rock": {
+    "size": [
+      64,
+      96
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 4,
+    "count": 24,
+    "fps": 0,
+    "loop": false,
+    "note": "二阶封岩，0–15 四向掩码，15–23 随机内部格",
+    "colors": [
+      "#100e1b",
+      "#20172c",
+      "#39264c",
+      "#4f325f",
+      "#704685",
+      "#965caa",
+      "#e0a8ff"
+    ],
+    "file": "png/tile.dimai_seal_rock.png",
+    "sha256": "a415ccc612c0ba2840246e240bda36fe61f8639080375f8d7b264eb359951801"
+  },
+  "ui.power_tier": {
+    "size": [
+      32,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 0,
+    "loop": false,
+    "note": "收敛 / 全力，按状态取帧",
+    "colors": [
+      "#2c6f6a",
+      "#3fa596",
+      "#8a786b",
+      "#8ce0c8",
+      "#c07a4a",
+      "#c8a26b",
+      "#c9bba9",
+      "#e8d9a8",
+      "#e8ddcc",
+      "#ffe6a0"
+    ],
+    "file": "png/ui.power_tier.png",
+    "sha256": "339dcff178bcb32e61dfc0e9192bc5189524f9d07149fbe92d2977bb48689041"
+  },
+  "ui.power_tier_frame": {
+    "size": [
+      40,
+      20
+    ],
+    "frame": [
+      20,
+      20
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 3,
+    "loop": true,
+    "note": "相对图标左上偏移 (-2,-2)",
+    "colors": [
+      "#2c6f6a",
+      "#3fa596",
+      "#8ce0c8",
+      "#e8ddcc"
+    ],
+    "file": "png/ui.power_tier_frame.png",
+    "sha256": "bf003823ba4f36bc1934a31dbedf3c07f89198a87add33740930fb0311ae4896"
+  },
+  "ui.crush_mark": {
+    "size": [
+      32,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 4,
+    "loop": true,
+    "note": "托举放回时将碾碎的格子",
+    "colors": [
+      "#9c5636",
+      "#b83a1e"
+    ],
+    "file": "png/ui.crush_mark.png",
+    "sha256": "464e958fcc4e2eea104439a98fa2ccb3e5cee7293ad8fa301debdb8c7217e8b8"
+  },
+  "ui.range_preview": {
+    "size": [
+      64,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 4,
+    "loop": true,
+    "note": "0–1 可出手，2–3 超距；状态内交替，禁止跨组循环",
+    "colors": [
+      "#8ce0c8",
+      "#b83a1e"
+    ],
+    "file": "png/ui.range_preview.png",
+    "sha256": "3a341580930614b5bde3022bfa3f0d43e4b77f84263271e38b05ca7d18d7202c",
+    "clips": {
+      "valid": [
+        0,
+        1
+      ],
+      "far": [
+        2,
+        3
+      ]
+    }
+  },
+  "fx.rank_null": {
+    "size": [
+      384,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 16,
+    "loop": false,
+    "note": "攻击被更高位格挡下，对齐命中点，末帧后隐藏",
+    "colors": [
+      "#4b2f5c",
+      "#7d4d93",
+      "#c49be0"
+    ],
+    "file": "png/fx.rank_null.png",
+    "sha256": "434b836da66a0d7dbd8b32244890dc9f40948c6f5c36f6d6daaef8a9bcdca420"
+  },
+  "fx.rank_guard": {
+    "size": [
+      512,
+      64
+    ],
+    "frame": [
+      64,
+      64
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 16,
+    "loop": false,
+    "note": "右侧来袭，按来袭方向翻转；身体中心对齐",
+    "colors": [
+      "#2c6f6a",
+      "#3fa596",
+      "#8ce0c8",
+      "#ffe6a0"
+    ],
+    "file": "png/fx.rank_guard.png",
+    "sha256": "72ef67c3132015afa4cd7d8fc15e4e68ca618d5fd7d67718c7dab82aab029294"
+  },
+  "fx.charge": {
+    "size": [
+      192,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 24,
+    "loop": false,
+    "note": "收束至光标，0.2 秒时按进度取帧",
+    "colors": [
+      "#2c6f6a",
+      "#3fa596",
+      "#8ce0c8",
+      "#c9bba9",
+      "#ffe6a0"
+    ],
+    "file": "png/fx.charge.png",
+    "sha256": "5cd48f8ea8451fc2e545a65ab3dbe99d759c45bc01c99d53acdf77e71e72d0b9"
+  },
+  "fx.scorch": {
+    "size": [
+      128,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 0,
+    "loop": false,
+    "note": "四种焦痕，固定随机取一个",
+    "colors": [
+      "#0e0b0a",
+      "#1f1a18",
+      "#2b2421",
+      "#3d3430"
+    ],
+    "file": "png/fx.scorch.png",
+    "sha256": "735e216a512eb77a9f0b6ee4ccb71f5a09e4cfd16ab49e44f44a8661bbc9214e"
+  },
+  "fx.ember": {
+    "size": [
+      16,
+      4
+    ],
+    "frame": [
+      4,
+      4
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 10,
+    "loop": true,
+    "note": "余烬；由粒子寿命控制移除",
+    "colors": [
+      "#b83a1e",
+      "#c07a4a",
+      "#f08a2c"
+    ],
+    "file": "png/fx.ember.png",
+    "sha256": "0294a8395d2c175da8ab8eda922bf2c29aab3aec76ad9ed7c5ce4f78173c6169"
+  },
+  "fx.flight_trail": {
+    "size": [
+      64,
+      8
+    ],
+    "frame": [
+      16,
+      8
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 12,
+    "loop": true,
+    "note": "右端接角色，向左衰减",
+    "colors": [
+      "#a8978a",
+      "#c9bba9",
+      "#e8ddcc"
+    ],
+    "file": "png/fx.flight_trail.png",
+    "sha256": "70246cf62a76559dc9422599565e196bd2aa6d02805a7cc614bc7a43abb869cc"
+  },
+  "fx.sonic_boom": {
+    "size": [
+      288,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 20,
+    "loop": false,
+    "note": "向右突破，锥体开口朝左",
+    "colors": [
+      "#a8978a",
+      "#c9bba9",
+      "#e8ddcc"
+    ],
+    "file": "png/fx.sonic_boom.png",
+    "sha256": "84d88f57cbe8c8c07dd69d88a5fb76205a3822473e85d8a7795bd92dd6e0be7e"
+  },
+  "bg.sky": {
+    "size": [
+      16,
+      360
+    ],
+    "frame": [
+      16,
+      360
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "note": "可选减色夜空，横向平铺，保留原版可直接跳过",
+    "colors": [
+      "#10142c",
+      "#141834",
+      "#18203c",
+      "#1c2448",
+      "#242c54",
+      "#2c3c60",
+      "#34446c",
+      "#40547c",
+      "#4c5c80",
+      "#606484",
+      "#746c8c",
+      "#805450",
+      "#887490",
+      "#906458",
+      "#987c90",
+      "#a47868",
+      "#b4888c",
+      "#bc8c74",
+      "#cc9488",
+      "#cc9c7c",
+      "#e0ac88",
+      "#e8a484",
+      "#ecb08c",
+      "#f4c094"
+    ],
+    "file": "png/bg.sky.png",
+    "sha256": "92809dd1c8b1153a7732a033787c080d016b01209f9676714c7bbe2f54bb375c"
+  },
+  "char.player.idle": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 7,
+    "loop": true,
+    "note": "站立呼吸，腰带与发尾错相",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.idle.png",
+    "sha256": "73036a0a48e5609d7907c3cf246e6378edfc287f3a43e8084b3351b53dc4c594",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  },
+  "char.player.run": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 12,
+    "loop": true,
+    "note": "双步，接地、缓冲、过脚、腾空",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.run.png",
+    "sha256": "577bd0769c4af1e50beeb2a2697b189fe887514e56f6338710383ce0d75a21ff",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  },
+  "char.player.jump": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 14,
+    "loop": false,
+    "note": "蹬地后提膝，最后一帧保持",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.jump.png",
+    "sha256": "99c24a5b68a08b1c41e47098c6d99ff26e234707288cee7fa3dcfcb003a6a59f",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  },
+  "char.player.fall": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 9,
+    "loop": true,
+    "note": "张袖减速，衣摆上扬",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.fall.png",
+    "sha256": "ec59a11811c370295c19b90d0b3e83852a91b02613b76b23d4a255d07eefd27c",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  },
+  "char.player.fly": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 12,
+    "loop": true,
+    "note": "前倾悬飞，腿与衣带跟随",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.fly.png",
+    "sha256": "12a5549002467de41f6dc80977505d6ce0c1f4ccfc20682c46ee316ba7764f51",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  },
+  "char.player.fly_fast": {
+    "size": [
+      336,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 16,
+    "loop": true,
+    "note": "侧身破风，双脚错开",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.fly_fast.png",
+    "sha256": "b6e43faca2053b86300b0767b737b27fa3525e1c93ef2315c425e052780dede7",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  },
+  "char.player.cast": {
+    "size": [
+      336,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 18,
+    "loop": false,
+    "note": "收势、蓄势、前推、回收，第 4 帧出手",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.cast.png",
+    "sha256": "f5d84f15b5b094e4abaa189ef4d75a46c4c810fb3ed8e8ee426c584d7e1a2208",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right",
+    "event_frame": 3
+  },
+  "char.player.lift": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 9,
+    "loop": true,
+    "note": "双掌承托，屈膝稳身",
+    "colors": [
+      "#0c0c18",
+      "#100f1d",
+      "#171928",
+      "#171929",
+      "#242838",
+      "#252837",
+      "#302333",
+      "#383b49",
+      "#383e51",
+      "#515262",
+      "#542e29",
+      "#62202a",
+      "#6c3940",
+      "#80675e",
+      "#836040",
+      "#a82f27",
+      "#ad3129",
+      "#b7634d",
+      "#b89a81",
+      "#b97452",
+      "#e0996b",
+      "#e3502d",
+      "#e68c62",
+      "#e7ceb3",
+      "#ed9436",
+      "#f0b35b",
+      "#ffb780",
+      "#ffc488",
+      "#ffcf97",
+      "#ffd36e",
+      "#ffead1",
+      "#fff1db",
+      "#fff7db"
+    ],
+    "file": "png/char.player.lift.png",
+    "sha256": "a2c9eda914d0c700e7385929df60ab5f7610887b140cac6f9f5feaf8a85ce46d",
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "right"
+  }
+}
