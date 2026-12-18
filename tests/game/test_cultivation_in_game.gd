@@ -105,14 +105,14 @@ func test_crawler_attack_guarded_without_cost() -> void:
 	_cleanup()
 
 
-func test_knockout_returns_to_spawn_and_keeps_half() -> void:
+func test_knockout_returns_to_spawn_and_keeps_most() -> void:
 	var c: Cultivation = main.cultivation
 	var b: Body = main.body
 	c.lingji = 100.0
 	var spawn := b.position
 	b.position.x += 30.0
 	main._knockout("creature.spirit_beast")
-	assert_eq(c.lingji, 50.0)
+	assert_eq(c.lingji, 75.0, "前期重伤只丢四分之一（阶段 3 试玩反馈）")
 	assert_eq(c.vitality, c.max_vitality())
 	assert_true(absf(b.position.x - spawn.x) < 0.01, "回到出生点")
 	assert_eq(main.knockouts, 1)
@@ -133,4 +133,79 @@ func test_save_and_load_keeps_cultivation() -> void:
 	assert_true(absf(c.conversion - 0.72) < 1e-6)
 	assert_eq(c.lingji, 150.0)
 	assert_eq(c.item_count("item.lingshi.low"), 7)
+	_cleanup()
+
+
+func test_holding_on_seal_rock_charges_once() -> void:
+	# 阶段 3 试玩反馈 bug 1：收敛档按住左键停在一格封岩上，每帧都算一次新的出手
+	var c: Cultivation = main.cultivation
+	var cell := _underground(2, 3)
+	(main.grid as WorldGrid).set_cell(cell.x, cell.y, Cell.pack(_tile("tile.dimai_seal_rock"), 0))
+	c.lingji = 100.0
+	main._hover_cell = cell
+	main._break_stroke.press_at(cell)
+	Input.action_press("break_block")
+	for i in 60:
+		main._handle_edit_input()
+		main.power.queue.flush()
+	Input.action_release("break_block")
+	main._handle_edit_input()
+	assert_eq(main.power.queue.resisted, 1, "按住一秒只算一次出手")
+	assert_eq(c.lingji, 99.0, "只扣一次")
+	_cleanup()
+
+
+func test_holding_on_spirit_beast_hits_once() -> void:
+	var f: CreatureField = main.creatures
+	f.enabled = false
+	var b: Body = main.body
+	var beast := f.spawn_at("creature.spirit_beast", b.feet() + Vector2(4, 0))
+	var cell := Vector2i(beast.body.center().floor())
+	main._hover_cell = cell
+	main._break_stroke.press_at(cell)
+	Input.action_press("break_block")
+	for i in 60:
+		main._handle_edit_input()
+	Input.action_release("break_block")
+	main._handle_edit_input()
+	assert_eq(beast.hp, beast.max_hp - PowerTier.of(PowerTier.Tier.RESTRAINED).hit_damage, "按住不动只打一下")
+	_cleanup()
+
+
+func test_breakthrough_message_not_overwritten() -> void:
+	# 阶段 3 试玩反馈 bug 2：按住 X 越过 90% 时，突破提示马上被“已到上限”盖掉
+	var c: Cultivation = main.cultivation
+	var b: Body = main.body
+	c.set_conversion(0.899)
+	c.lingji = c.capacity()
+	b.velocity = Vector2.ZERO
+	b.on_floor = true
+	Input.action_press("cultivate")
+	for i in 240:
+		main._update_cultivation(1.0 / 60.0)
+		main._message_lock = maxf(0.0, main._message_lock - 1.0 / 60.0)
+	Input.action_release("cultivate")
+	assert_eq(main.player_rank.sub_rank, 2)
+	assert_true(str(main._message).begins_with("突破"), "实际提示：%s" % main._message)
+	assert_true(main._cult_hud.banner_left > 0.0, "屏幕中央的大字")
+	assert_eq(main.activity, "")
+	# 松开再按：才提示已到上限
+	main._update_cultivation(1.0 / 60.0)
+	main._message_lock = 0.0
+	Input.action_press("cultivate")
+	main._update_cultivation(1.0 / 60.0)
+	Input.action_release("cultivate")
+	assert_true(str(main._message).contains("上限"))
+	_cleanup()
+
+
+func test_first_contest_hit_explains_once() -> void:
+	var f: CreatureField = main.creatures
+	f.enabled = false
+	var b: Body = main.body
+	f.spawn_at("creature.spirit_beast", b.feet() + Vector2(2.5, 0))
+	for i in 300:
+		main._physics_process(1.0 / 60.0)
+	assert_true(main.player_hurt >= 1)
+	assert_true(main._contest_hint_shown)
 	_cleanup()

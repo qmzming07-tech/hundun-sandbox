@@ -32,8 +32,15 @@ var refine_progress := 0.0
 ## 刚扣了灵机时让灵机条闪一下（秒）
 var flash_left := 0.0
 
+## 屏幕中央的大字（突破等），淡出前保留多久
+const BANNER_FADE := 0.8
+const BANNER_SIZE := 44
+
+var banner_left := 0.0
+var _banner_total := 0.0
 var _canvas: Control
 var _label: Label
+var _banner: Label
 var _last_text := ""
 
 
@@ -49,11 +56,38 @@ func _ready() -> void:
 	_label.add_theme_color_override("font_color", TEXT)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
+	_banner = Label.new()
+	var ls := LabelSettings.new()
+	ls.font_size = BANNER_SIZE
+	ls.font_color = GOLD
+	ls.outline_size = 8
+	ls.outline_color = BG
+	_banner.label_settings = ls
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.visible = false
+	add_child(_banner)
+
+
+## 屏幕中央显示一行大字，seconds 秒后淡出。
+func banner(text: String, seconds: float) -> void:
+	_banner.text = text
+	banner_left = seconds
+	_banner_total = seconds
+	_banner.visible = true
 
 
 func refresh(delta: float) -> void:
 	flash_left = maxf(0.0, flash_left - delta)
 	var vp := _canvas.get_viewport_rect().size
+	if banner_left > 0.0:
+		banner_left = maxf(0.0, banner_left - delta)
+		_banner.visible = banner_left > 0.0
+		_banner.size = Vector2(vp.x, BANNER_SIZE * 1.6)
+		# 由大到正常的一下“落定”，最后 BANNER_FADE 秒淡出
+		var age := _banner_total - banner_left
+		_banner.modulate.a = clampf(banner_left / BANNER_FADE, 0.0, 1.0) * clampf(age / 0.15, 0.0, 1.0)
+		_banner.position = Vector2(0, vp.y * 0.32)
 	var act: String = {"absorb": "纳灵中", "refine": "炼化中", "convert": "修炼中"}.get(activity, "")
 	var text := "%s   转化率 %.1f%%%s\n灵机 %d / %d\n体魄 %d / %d\n下品灵石 %d   %s" % [
 		rank_text, conversion * 100.0, "（阶段上限）" if conversion >= stage_cap - 1e-6 else "",
