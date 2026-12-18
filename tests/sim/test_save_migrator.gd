@@ -73,14 +73,47 @@ func test_real_migrators_are_at_current_version() -> void:
 
 
 func test_character_v1_migrates_to_starting_cultivation() -> void:
-	# 阶段 1–2 的角色档没有修行状态：读出来是开局状态，位置照旧
+	# 阶段 1–2 的角色档没有修行状态：读出来是开局状态；位置移到 legacy_motion，由旧档导入转成关联档
 	var v1 := {"kind": "character", "version": 1, "position": [12.5, 30.0], "velocity": [0, 0], "flying": true}
-	var b := Body.new()
 	var cult := SimFixture.cultivation()
 	cult.set_conversion(0.8)
-	assert_eq(CharacterSave.apply(v1, b, SimFixture.small_shape(), cult), "")
-	assert_eq(b.position, Vector2(12.5, 30.0))
+	var r := CharacterSave.apply(v1, cult, BehaviorLog.new())
+	assert_eq(r.error, "")
 	assert_eq(cult.conversion, 0.5, "旧档回到开局转化率")
-	var doc := CharacterSave.serialize(b, cult)
-	assert_eq(doc["version"], 2)
-	assert_true(doc.has("cultivation"))
+	var b := Body.new()
+	assert_eq(LinkSave.apply_motion(r.legacy_motion, b, SimFixture.small_shape()), "")
+	assert_eq(b.position, Vector2(12.5, 30.0))
+	var doc := CharacterSave.serialize("c_1", r.name, cult, BehaviorLog.new())
+	assert_eq(doc["version"], 3)
+	assert_false(doc.has("position"), "位置不再存在角色档里")
+
+
+func test_character_v2_keeps_cultivation_and_marks_history_migrated() -> void:
+	var v2 := {"kind": "character", "version": 2, "position": [1, 2], "velocity": [0, 0], "flying": false,
+		"cultivation": {"conversion": 0.7, "lingji": 50, "vitality": 80, "items": {"item.lingshi.low": 3}}}
+	var cult := SimFixture.cultivation()
+	var log := BehaviorLog.new()
+	var r := CharacterSave.apply(v2, cult, log)
+	assert_eq(r.error, "")
+	assert_true(absf(cult.conversion - 0.7) < 1e-6)
+	assert_eq(cult.item_count("item.lingshi.low"), 3)
+	assert_eq(log.since, "migrated", "迁移来的角色从迁移那天起记行为历史")
+
+
+func test_unknown_realm_is_refused_not_truncated() -> void:
+	var cult := SimFixture.cultivation()
+	var d := cult.to_dict()
+	d["realm"] = "realm.ningzhen"
+	assert_ne(cult.apply_dict(d), "", "凝真存档在只支持蜕凡的版本里读档：拒绝，而不是截回蜕凡")
+
+
+func test_world_v1_gets_id_fields() -> void:
+	var g := SimFixture.terrain_grid(5)
+	var doc := WorldSave.serialize(g)
+	doc["version"] = 1
+	for k: String in ["id", "name", "spawn_x", "world_time"]:
+		doc.erase(k)
+	var r := WorldSave.deserialize(JSON.parse_string(JSON.stringify(doc)), SimFixture.registry(), SimFixture.make_terrain)
+	assert_true(r.ok, r.error)
+	assert_eq(r.spawn_x, null)
+	assert_eq(r.world_time, 0.0)

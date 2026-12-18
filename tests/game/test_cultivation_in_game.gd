@@ -1,4 +1,6 @@
 extends TestCase
+
+const STORE_ROOT := "user://test_store_game"
 ## 主场景里的阶段 3 链路：灵机池接进出手、灵石脉收取与炼化、修炼突破、敌人攻击被位格挡下、重伤、存读档。不跑帧，直接调用。
 
 const MainScene := preload("res://game/main.tscn")
@@ -11,7 +13,8 @@ func before_each() -> void:
 	slot = SaveSlot.new("test_cultivation", "user://test_saves")
 	slot.remove()
 	main = MainScene.instantiate()
-	main.slot = slot
+	main.store = SaveStore.new(STORE_ROOT)
+	main.store.remove_all()
 	(Engine.get_main_loop() as SceneTree).root.add_child(main)
 
 
@@ -19,6 +22,7 @@ func _cleanup() -> void:
 	main.queue_free()
 	(Engine.get_main_loop() as SceneTree).root.remove_child(main)
 	slot.remove()
+	main.store.remove_all()
 
 
 func _underground(dx: int, depth: int) -> Vector2i:

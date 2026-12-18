@@ -110,6 +110,8 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 	if grid == null:
 		return
 	world_time += dt
+	for a in actors:
+		a.behavior.advance(dt)
 	if frozen:
 		return
 	for a in actors:
@@ -137,6 +139,7 @@ func update_activities(dt: float, intents: Dictionary, allowed: Dictionary = {})
 ## （日常死亡的完整处理与死亡掉落在第 2c 步做，审查 0004 F12。）
 func knockout(a: Actor, by_id: String) -> float:
 	knocking_out.emit(a)
+	a.behavior.record("knockout.%s" % by_id)
 	var lost := a.cultivation.knockout()
 	a.stop_activity()
 	put_at_spawn(a)

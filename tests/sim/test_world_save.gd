@@ -160,13 +160,14 @@ func test_character_round_trip() -> void:
 	b.position = Vector2(255.5, 40.25)
 	b.velocity = Vector2(3, -2)
 	b.flying = true
-	var doc: Variant = _json_round_trip(CharacterSave.serialize(b))
+	# 位置属于“角色 × 世界”，在关联档里（角色档 v3 起）
+	var doc: Variant = _json_round_trip(LinkSave.serialize("c_1", "w_1", b))
 	var b2 := Body.new()
-	assert_eq(CharacterSave.apply(doc, b2, shape), "")
+	assert_eq(LinkSave.apply(doc, b2, shape), "")
 	assert_eq(b2.position, b.position)
 	assert_eq(b2.velocity, b.velocity)
 	assert_true(b2.flying)
-	assert_ne(CharacterSave.apply({"kind": "character", "version": 1, "position": "x"}, b2, shape), "")
+	assert_ne(LinkSave.apply({"kind": "link", "version": 1, "position": "x"}, b2, shape), "")
 
 
 func test_save_slot_files() -> void:
@@ -175,13 +176,13 @@ func test_save_slot_files() -> void:
 	assert_false(slot.exists())
 	var g := SimFixture.terrain_grid(31)
 	g.set_cell(0, 90, Cell.pack(shale))
-	var b := Body.new()
-	b.position = Vector2(1, 2)
-	assert_eq(slot.write(WorldSave.serialize(g), CharacterSave.serialize(b)), "")
+	# 旧版存档槽只剩导入用途：写任意两份文档
+	var cdoc := {"kind": "character", "version": 1, "position": [1, 2]}
+	assert_eq(slot.write(WorldSave.serialize(g), cdoc), "")
 	assert_true(slot.exists())
 	# 再写一次覆盖旧档
 	g.set_cell(1, 90, Cell.pack(shale))
-	assert_eq(slot.write(WorldSave.serialize(g), CharacterSave.serialize(b)), "")
+	assert_eq(slot.write(WorldSave.serialize(g), cdoc), "")
 	var docs := slot.read()
 	assert_eq(docs["error"], "")
 	var r := _load(docs["world"])

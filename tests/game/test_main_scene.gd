@@ -1,4 +1,6 @@
 extends TestCase
+
+const STORE_ROOT := "user://test_store_game"
 ## 主场景的组装：新世界、接缝处破坏后 F5 存档 / F9 读档的完整链路（不跑帧，直接调用）。
 
 const MainScene := preload("res://game/main.tscn")
@@ -11,7 +13,8 @@ func before_each() -> void:
 	slot = SaveSlot.new("test_main", "user://test_saves")
 	slot.remove()
 	main = MainScene.instantiate()
-	main.slot = slot
+	main.store = SaveStore.new(STORE_ROOT)
+	main.store.remove_all()
 	(Engine.get_main_loop() as SceneTree).root.add_child(main)
 
 
@@ -19,6 +22,7 @@ func _cleanup() -> void:
 	main.queue_free()
 	(Engine.get_main_loop() as SceneTree).root.remove_child(main)
 	slot.remove()
+	main.store.remove_all()
 
 
 func test_new_world_spawns_on_ground_near_seam() -> void:
@@ -43,7 +47,7 @@ func test_seam_edit_save_load_through_game() -> void:
 		spots.append(Vector2i(x, y))
 	main.body.position = Vector2(w - 0.5, 100.0)
 	main._save_game()
-	assert_true(slot.exists())
+	assert_eq(main.store.generation(), 1, "存档库发布了第一代清单")
 	var snapshot: Dictionary = {}
 	for cx: int in [grid.shape.width_chunks - 1, 0]:
 		for cy in grid.shape.height_chunks:

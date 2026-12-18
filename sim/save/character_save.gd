@@ -1,19 +1,38 @@
 class_name CharacterSave
 extends RefCounted
-## 角色档：与世界档分开存放。主角的位置、运动状态与修行状态。
+## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 2）：
-## {"kind": "character", "version": 2, "position": [x, y], "velocity": [x, y], "flying": bool,
-##  "cultivation": {"conversion": float, "lingji": float, "vitality": float, "items": {物品 id: 数量}}}
-## version 1（阶段 1–2）没有 cultivation，迁移时补空字典：读出来是开局的修行状态。
+## 文档结构（version 3）：
+## {"kind": "character", "version": 3, "id": "c_…", "name": str, "difficulty": "default",
+##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
+##  "cultivation": {"realm", "conversion", "lingji", "vitality", "items"},
+##  "behavior": {...}}                             # BehaviorLog，一点真的原料
+## 位置、速度、重生点属于“角色 × 世界”，在关联档（LinkSave）里。
+##
+## 旧版本：v1（阶段 1–2）只有位置与运动；v2（阶段 3a）加了 cultivation。二者都把位置存在角色档里，
+## 迁移到 v3 时位置移到 legacy_motion 字段，由旧档导入（LegacyImport）转成关联档。
 
 const KIND := "character"
-const FORMAT_VERSION := 2
+const FORMAT_VERSION := 3
+const DEFAULT_NAME := "无名散修"
+const DEFAULT_DIFFICULTY := "default"
+
+
+## apply() 的结果。
+class Result extends RefCounted:
+	var error := ""
+	var id := ""
+	var name := ""
+	var difficulty := DEFAULT_DIFFICULTY
+	var start_rewards_granted := true
+	## 只有从 v1/v2 迁移来的文档才有：{"position": [x, y], "velocity": [x, y], "flying": bool}
+	var legacy_motion: Dictionary = {}
 
 
 static func migrator() -> SaveMigrator:
 	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
 	m.register(1, _v1_to_v2)
+	m.register(2, _v2_to_v3)
 	return m
 
 
@@ -23,38 +42,57 @@ static func _v1_to_v2(doc: Dictionary) -> Dictionary:
 	return doc
 
 
-static func serialize(body: Body, cultivation: Cultivation = null) -> Dictionary:
+static func _v2_to_v3(doc: Dictionary) -> Dictionary:
+	var out := {
+		"kind": KIND, "version": 3, "id": "", "name": DEFAULT_NAME, "difficulty": DEFAULT_DIFFICULTY,
+		# 旧角色当初已经领过开局状态
+		"start_rewards_granted": true,
+		"cultivation": doc.get("cultivation", {}),
+		"behavior": {"version": BehaviorLog.VERSION, "since": "migrated"},
+		"legacy_motion": {
+			"position": doc.get("position"), "velocity": doc.get("velocity", [0, 0]), "flying": doc.get("flying", false)},
+	}
+	return out
+
+
+static func serialize(id: String, name: String, cultivation: Cultivation, behavior: BehaviorLog,
+		difficulty: String = DEFAULT_DIFFICULTY) -> Dictionary:
 	return {
 		"kind": KIND,
 		"version": FORMAT_VERSION,
-		"position": [body.position.x, body.position.y],
-		"velocity": [body.velocity.x, body.velocity.y],
-		"flying": body.flying,
-		"cultivation": cultivation.to_dict() if cultivation != null else {},
+		"id": id,
+		"name": name,
+		"difficulty": difficulty,
+		"start_rewards_granted": true,
+		"cultivation": cultivation.to_dict(),
+		"behavior": behavior.to_dict() if behavior != null else {},
 	}
 
 
-## 把文档写入 body（与 cultivation，若给出）。返回错误信息，空字符串表示成功。
-## 出错时 body 可能已被部分写入、cultivation 不变；调用方应先写进临时对象（main 用 probe）。
-static func apply(doc: Variant, body: Body, shape: WorldShape, cultivation: Cultivation = null) -> String:
+## 把文档写进 cultivation 与 behavior（都可为 null）。出错时二者可能已被部分写入：调用方应先写进临时对象。
+## 空的 cultivation 字典（v1 迁移来的）表示开局修行状态。
+static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
+	var r := Result.new()
 	var mig := migrator().migrate(doc)
 	if not mig.ok:
-		return mig.error
+		r.error = mig.error
+		return r
 	var d := mig.doc
-	var p: Variant = d.get("position")
-	var v: Variant = d.get("velocity", [0, 0])
-	if typeof(p) != TYPE_ARRAY or p.size() != 2 or typeof(v) != TYPE_ARRAY or v.size() != 2:
-		return "角色档的位置或速度格式错误"
-	var pos := Vector2(float(p[0]), float(p[1]))
-	if not (is_finite(pos.x) and is_finite(pos.y)):
-		return "角色档的位置不是有限数"
-	body.position = Vector2(shape.wrap_xf(pos.x), clampf(pos.y, -64.0, float(shape.height_cells)))
-	body.velocity = Vector2(float(v[0]), float(v[1]))
-	body.flying = bool(d.get("flying", false))
+	r.id = str(d.get("id", ""))
+	r.name = str(d.get("name", DEFAULT_NAME))
+	r.difficulty = str(d.get("difficulty", DEFAULT_DIFFICULTY))
+	r.start_rewards_granted = bool(d.get("start_rewards_granted", true))
+	var lm: Variant = d.get("legacy_motion", {})
+	if typeof(lm) == TYPE_DICTIONARY:
+		r.legacy_motion = lm
 	if cultivation != null:
 		var cd: Variant = d.get("cultivation", {})
 		if typeof(cd) == TYPE_DICTIONARY and (cd as Dictionary).is_empty():
 			cultivation.reset()
-			return ""
-		return cultivation.apply_dict(cd)
-	return ""
+		else:
+			r.error = cultivation.apply_dict(cd)
+			if r.error != "":
+				return r
+	if behavior != null:
+		r.error = behavior.apply_dict(d.get("behavior", {}))
+	return r
