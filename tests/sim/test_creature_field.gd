@@ -61,7 +61,9 @@ func test_spirit_beast_contest_hurts() -> void:
 	field.spawn_at("creature.spirit_beast", Vector2(105, GROUND))
 	var hits := _run(4.0)
 	assert_true(hits.size() >= 1)
-	assert_true(cult.vitality < cult.max_vitality(), "同阶的灵化兽能伤到蜕凡初期")
+	assert_true(cult.guard < cult.max_guard() or cult.vitality < cult.max_vitality(), "同阶的灵化兽能伤到蜕凡初期（先伤护体）")
+	for h: CreatureField.Hit in hits:
+		assert_true(h.path != null and h.path.any_effect(), "生效的攻击沿护体 → 体魄结算")
 
 
 func test_invulnerable_player_takes_no_damage() -> void:
@@ -70,6 +72,7 @@ func test_invulnerable_player_takes_no_damage() -> void:
 	field.spawn_at("creature.spirit_beast", Vector2(105, GROUND))
 	_run(4.0)
 	assert_eq(cult.vitality, cult.max_vitality())
+	assert_eq(cult.guard, cult.max_guard())
 
 
 func test_player_dissolves_crawler_for_free() -> void:

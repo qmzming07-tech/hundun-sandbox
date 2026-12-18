@@ -7,6 +7,7 @@ extends RefCounted
 ## - 离主角太远、或脚下 chunk 被卸载的敌人直接移除；敌人不进存档（阶段 3 第一段，ADR 0008）。
 ## - 敌人打主角、主角打敌人都先过 CombatRule：低位格的攻击被位格挡下，防守方不消耗灵机；
 ##   主角打在更高位格上被挡下：这一次出手的目标全部被挡下时扣一次 blocked_cost（汇总账见 ActionLedger）。
+## - 敌人打主角生效时沿“护体 → 体魄”按多层防御方案 A 结算（Cultivation.take_attack），超凡打凡俗秒杀照旧。
 ##   给了 action 时由调用方在登记完全部目标后 seal。
 
 ## 一次攻击的结算报告（表现层据此放特效、震屏、提示）
@@ -17,6 +18,8 @@ class Hit extends RefCounted:
 	var starved := false
 	## 主角被这一下打成重伤
 	var knocked_out := false
+	## 敌人打主角：沿“护体 → 体魄”路径的结算（DefensePath）；没打到主角时为 null
+	var path: DefensePath.Result
 	var killed := false
 	## 击杀后收取的物品：物品 id -> 数量
 	var drops: Dictionary = {}
@@ -120,7 +123,11 @@ func _attack_player(c: Creature, player: Body, player_rank: RankValue, cultivati
 	if h.result.guarded():
 		guarded += 1
 	elif h.result.takes_effect() and cultivation != null and not player_invulnerable:
-		h.knocked_out = cultivation.take_hit(h.result.damage if not h.result.kill else 1000000)
+		if h.result.kill:
+			h.knocked_out = cultivation.take_hit(1000000)
+		else:
+			h.path = cultivation.take_attack(c.rank, float(c.def.get("attack_damage", 1)))
+			h.knocked_out = cultivation.vitality <= 0.0
 	return h
 
 
@@ -155,6 +162,8 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			continue
 		if cultivation != null:
 			cultivation.action_report(action, ActionLedger.Kind.EFFECTIVE)
+		if not h.result.kill and h.result.damage <= 0:
+			continue  # 零效目标不触发受伤（T03）
 		var dead := true
 		if h.result.kill:
 			c.kill()

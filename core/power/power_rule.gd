@@ -10,7 +10,7 @@ extends RefCounted
 ## 3. 目标是超凡材质且判定生效（高阶压制或同阶）：每格消耗该档位的 supra_cost。
 ##    同阶（CONTEST）阶段 2 仍按生效处理，数值层在阶段 3 接入（与 ADR 0005 一致）。
 
-const RULE_VERSION := 2
+const RULE_VERSION := 3
 const ACTIONS := ["dissolve", "lift"]
 
 

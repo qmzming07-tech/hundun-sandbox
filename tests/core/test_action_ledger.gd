@@ -69,3 +69,28 @@ func test_many_open_actions_are_not_evicted() -> void:
 		total += l.report(a, K.BLOCKED, 1.0, true)
 	assert_eq(total, 1000.0)
 	assert_eq(l.open_count(), 0)
+
+
+func test_blocked_fee_does_not_grow_with_hit_count() -> void:
+	# T03：同一出手扫过 1 个与 100 个完全阻挡物（方块与生物混合），阻挡费相同
+	for n: int in [1, 100]:
+		var l := ActionLedger.new()
+		l.expect(5, (n + 1) / 2)   # 方块经化尘队列登记，生物直接报告
+		var due := 0.0
+		for i in n:
+			if i % 2 == 0:
+				due += l.report(5, K.BLOCKED, 3.0, true)   # 化尘队列里的方块
+			else:
+				due += l.report(5, K.BLOCKED, 3.0)         # 直接命中的生物
+		due += l.seal(5)
+		assert_eq(due, 3.0, "%d 个阻挡物" % n)
+
+
+func test_blocked_fee_takes_max_with_base_paid() -> void:
+	var l := ActionLedger.new()
+	l.paid_base(1, 1.0)
+	l.report(1, K.BLOCKED, 3.0)
+	assert_eq(l.seal(1), 2.0, "已付基础费 1，阻挡费 3：只补差额 2")
+	l.paid_base(2, 5.0)
+	l.report(2, K.BLOCKED, 3.0)
+	assert_eq(l.seal(2), 0.0, "已付基础费高于阻挡费：不再收")

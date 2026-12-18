@@ -1,6 +1,6 @@
 {
   "rule": "combat",
-  "rule_version": 2,
+  "rule_version": 3,
   "spec": "docs/rules-draft/combat.md",
   "note": "草案：参数经试玩定下后连同说明一起迁入设定仓库 rules/（需要新的 data 标签）",
   "cases": [
@@ -28,9 +28,9 @@
     {"id": "combat-008", "desc": "低两个小境界：50%，2 × 0.5 = 1",
      "input": {"attacker": {"rank": 1, "sub_rank": 1}, "defender": {"rank": 1, "sub_rank": 3}, "damage": 2},
      "expect": {"outcome": "contest", "sub_rank_delta": -2, "damage": 1}},
-    {"id": "combat-009", "desc": "蜕凡全力打二阶守卫：被位格挡下，没有伤害，这一次出手照样消耗 6（用户 2026-12-18 决定）",
+    {"id": "combat-009", "desc": "蜕凡全力打二阶守卫：被位格挡下，没有伤害，这一次出手照样消耗全力档一次最低出手成本 3（规格书 v0.9 第 2 章）",
      "input": {"attacker": {"rank": 1, "sub_rank": 3}, "defender": {"rank": 2, "sub_rank": 1}, "tier": "full"},
-     "expect": {"outcome": "nullified", "effective": false, "damage": 0, "cost": 0, "blocked_cost": 6}},
+     "expect": {"outcome": "nullified", "effective": false, "damage": 0, "cost": 0, "blocked_cost": 3}},
     {"id": "combat-010", "desc": "蜕凡收敛打二阶：被挡下，消耗 1",
      "input": {"attacker": {"rank": 1, "sub_rank": 1}, "defender": {"rank": 2, "sub_rank": 1}, "tier": "restrained"},
      "expect": {"outcome": "nullified", "blocked_cost": 1}},

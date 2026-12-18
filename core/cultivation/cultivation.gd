@@ -22,7 +22,18 @@ var rank: RankValue
 
 var conversion := 0.5
 var lingji := 0.0
-var vitality := 100.0
+## 护体与体魄（Vitals，规格书 v0.9 第 2 章）。vitality / guard 是它的便捷入口。
+var vitals := Vitals.new()
+var vitality: float:
+	get:
+		return vitals.vitality
+	set(v):
+		vitals.vitality = v
+var guard: float:
+	get:
+		return vitals.guard
+	set(v):
+		vitals.guard = v
 ## 物品 id -> 数量
 var items: Dictionary = {}
 ## 当前这块灵石还要炼化多少秒；< 0 表示没有在炼化
@@ -35,7 +46,6 @@ var spent_total := 0.0
 ## 被更高位格完全挡下的出手累计扣掉的灵机
 var blocked_spent_total := 0.0
 
-var _since_hit := 1.0e9
 ## 出手汇总账：同一次出手打在多格、多个敌人上只结算一次（ActionLedger）
 var actions := ActionLedger.new()
 var _next_action := 1
@@ -48,6 +58,7 @@ static func from_data(data: WorldData, params_id: String = "cultivation.tuifan",
 	c.params = data.entry(params_id)
 	c.realm = data.entry(str(c.params.get("realm", "")))
 	c.rank = p_rank if p_rank != null else RankValue.new()
+	c.vitals = Vitals.from_params(c.params.get("guard", {}), c.params.get("vitality", {}))
 	c.reset()
 	return c
 
@@ -59,7 +70,7 @@ func problems() -> PackedStringArray:
 		out.append("缺少修行参数（draft-data/cultivation.json）")
 	if realm.is_empty():
 		out.append("修行参数指向的境界不存在")
-	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "vitality", "knockout"]:
+	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "guard", "vitality", "knockout"]:
 		if not params.has(k):
 			out.append("修行参数缺少 %s" % k)
 	return out
@@ -68,10 +79,9 @@ func problems() -> PackedStringArray:
 ## 回到开局状态（新角色）。
 func reset() -> void:
 	conversion = float(params.get("start_conversion", 0.5))
-	vitality = max_vitality()
+	vitals.reset()
 	items = {}
 	refine_left = -1.0
-	_since_hit = 1.0e9
 	_update_rank()
 	lingji = minf(float(params.get("start_lingji", 0.0)), capacity())
 
@@ -105,7 +115,11 @@ func capacity() -> float:
 
 
 func max_vitality() -> float:
-	return float(params.get("vitality", {}).get("max", 100))
+	return vitals.max_vitality()
+
+
+func max_guard() -> float:
+	return vitals.max_guard()
 
 
 func stage_cap() -> float:
@@ -306,21 +320,27 @@ func add_item(id: String, n: int = 1) -> void:
 		items[id] = item_count(id) + n
 
 
-# ---- 体魄 ----
+# ---- 护体与体魄 ----
 
-## 受到伤害，返回是否重伤（体魄归零）。
+## 受到一次同位格伤害（系数已算过）：先扣护体，余伤到体魄。返回是否重伤（体魄归零）。
 func take_hit(damage: int) -> bool:
-	_since_hit = 0.0
-	vitality = maxf(0.0, vitality - damage)
-	return vitality <= 0.0
+	return vitals.take(float(damage))
 
 
-## 每帧调用：脱战一段时间后恢复体魄。
+## 受到 source 位格、基础力量 power 的一次攻击：沿“护体 → 体魄”路径按多层防御方案 A 结算（DefensePath）。
+## 护体与体魄都是主角的位格，系数只作用一次。返回路径结果；重伤与否看 vitality。
+## 全免（大位格低于主角）时什么都不改，计时也不动。
+func take_attack(source: RankValue, power: float) -> DefensePath.Result:
+	var layers: Array[DefensePath.Layer] = [DefensePath.Layer.new(rank, vitals.guard_absorb())]
+	var r := DefensePath.resolve(source, power, layers, rank)
+	if r.any_effect():
+		vitals.apply(r.absorbed[0], float(r.damage()) if r.remaining > 0.0 else 0.0)
+	return r
+
+
+## 每帧调用：护体重构与恢复、体魄恢复（各自计时）。
 func regen(dt: float) -> void:
-	_since_hit += dt
-	var v: Dictionary = params.get("vitality", {})
-	if _since_hit >= float(v.get("regen_delay", 4.0)):
-		vitality = minf(max_vitality(), vitality + float(v.get("regen_per_s", 0.0)) * dt)
+	vitals.step(dt)
 
 
 ## 重伤：保留一部分灵机，体魄回满（日常死亡的完整处理随难度模式在阶段 4 做）。返回损失的灵机。
@@ -328,8 +348,7 @@ func knockout() -> float:
 	var keep := float(params.get("knockout", {}).get("lingji_keep", 0.5))
 	var lost := lingji * (1.0 - keep)
 	lingji -= lost
-	vitality = max_vitality()
-	_since_hit = 1.0e9
+	vitals.reset()
 	refine_left = -1.0
 	return lost
 
@@ -338,7 +357,7 @@ func knockout() -> float:
 
 func to_dict() -> Dictionary:
 	return {"realm": str(realm.get("id", "")), "conversion": conversion, "lingji": lingji, "vitality": vitality,
-		"items": items.duplicate()}
+		"guard": guard, "items": items.duplicate()}
 
 
 ## 从存档恢复。返回错误信息，空字符串表示成功。
@@ -352,12 +371,18 @@ func apply_dict(d: Variant) -> String:
 	var c := float(d.get("conversion", params.get("start_conversion", 0.5)))
 	var l := float(d.get("lingji", 0.0))
 	var v := float(d.get("vitality", max_vitality()))
-	if not (is_finite(c) and is_finite(l) and is_finite(v)):
+	var g := float(d.get("guard", max_guard()))
+	if not (is_finite(c) and is_finite(l) and is_finite(v) and is_finite(g)):
 		return "修行状态不是有限数"
 	conversion = clampf(c, float(params.get("start_conversion", 0.5)), stage_cap())
 	_update_rank()
 	lingji = clampf(l, 0.0, capacity())
+	vitals.reset()
 	vitality = clampf(v, 1.0, max_vitality())
+	guard = clampf(g, 0.0, max_guard())
+	if guard <= 0.0 and max_guard() > 0.0:
+		# 存档时护体正在重构：读档后重新开始重构（读档不能刷掉重构）
+		vitals.rebuild_left = float(vitals.guard_params.get("rebuild_s", 5.0))
 	items = {}
 	var it: Variant = d.get("items", {})
 	if typeof(it) == TYPE_DICTIONARY:
