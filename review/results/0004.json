@@ -1,0 +1,202 @@
+{
+  "packet": "0004",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "基于 430a4d4 的静态审查。针对后续实现计划，非要求撤销文档 PR。A6 阻塞存档切换，不阻塞独立规则工作。未执行新性能与断电试验。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "correctness",
+      "file": "core/combat/combat_rule.gd",
+      "line": 47,
+      "issue": "A1 旧倍率双向增减，且零伤害会被抬到 1。",
+      "suggestion": "选 a。保留 RankCheck v1，新增游戏侧系数纯函数及黄金用例。先排除无效输入和大位格阻断，差值 ≥0、−1、−2 分别 100/90/50%。全链只在末端取整，正伤害可保底 1，零值、吸收完毕和无效攻击不得保底。方块按可作用总量或规模缩减，整格阈值另测，不加随机失效。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "canon",
+      "file": "review/REDLINES.md",
+      "line": 5,
+      "issue": "A2 红线措辞混淆大小位格。总档支持跨大阶壁垒及同阶有抗衡空间，不能据此推出具体百分比。",
+      "suggestion": "更正游戏侧说明。百分比标 game_only。纯澄清不改变规则版本；私有仓库独立提交，按既有标签流程同步固定指针，勿直接修改子模块。"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "category": "correctness",
+      "file": "core/combat/combat_rule.gd",
+      "line": 62,
+      "issue": "A3 MUNDANE 与 OVERWHELM 共用 kill，凝真玩家重返荒星即会触发后者。",
+      "suggestion": "按 P3 分支，测试高血凡俗与低一大阶超凡的区别，检查所有调用端。"
+    },
+    {
+      "id": "F4",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/power/dissolve_queue.gd",
+      "line": 158,
+      "issue": "A4 混合命中时在首个阻挡就扣费。托举和生物命中也独立扣费。仅改化尘会保留顺序依赖。",
+      "suggestion": "按总纲建议以整次出手为单位。统一 actor_id + action_id 汇总，所有有效目标均被位格挡下才扣一次；空挥、缺灵机、取消另判，部分成功仅结算实际生效成本。首个阻挡只记待结算，结束统一扣；若必须即时显示则预判或显示待扣，不能占用后续有效命中的预算。测试异序、跨帧、混合敌人与地形及长队列，完成前不可按固定历史长度淘汰。"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "core/combat/combat_rule.gd",
+      "line": 52,
+      "issue": "A5 当前没有多层防御。固定入口一次判定无法覆盖后续不同位格。",
+      "suggestion": "同位格共用一次削弱，按层抵消；保留每层位格、余量及已应用系数。黄金输入含来源、基础量、层数组；断言中间余量及最终体魄损失，100→90→60→60。跨不同位格策略单列待定。"
+    },
+    {
+      "id": "F6",
+      "severity": "blocker",
+      "category": "architecture",
+      "file": "sim/save/save_slot.gd",
+      "line": 35,
+      "issue": "A6 旧槽先删除旧文件再重命名，连单文件都存在缺失窗口。仅比对三份文件 epoch 既无法恢复，也会误拒跨世界后合法的旧关联。",
+      "suggestion": "同意三类目录和稳定 ID。全局出生点归世界，个人位置与重生选择归 link。使用不可变版本文件和带校验的双份提交清单，清单保留其他角色和世界的最新引用。写完核验后发布新一代清单，读最高完整代，保留上代回退。slot0 备份后幂等迁移为一组三档，验证成功再切换。逐写入点模拟中断，测试两角色两世界、死亡取回、旧档重试、奖励不重发。"
+    },
+    {
+      "id": "F7",
+      "severity": "major",
+      "category": "architecture",
+      "file": "game/main.gd",
+      "line": 615,
+      "issue": "A7 单主角修行、采集、重伤与显示耦合。全局主角并非联机唯一风险。",
+      "suggestion": "先定档案 ID 和接口，再做最小 Actor/WorldSession，随后实施 A6。输入携带 actor_id，规则独立，模拟统一推进，表现消费事件。世界时钟、地形队列归属、多人拾取仲裁需留边界，暂不做网络。"
+    },
+    {
+      "id": "F8",
+      "severity": "major",
+      "category": "performance",
+      "file": "sim/world/terrain_generator.gd",
+      "line": 205,
+      "issue": "B1 宽度增加并不必然拉伸地貌。半径已取 W/2π，单位格采样弧长恒定；全宽预计算、改块常驻和存档仍有成本。",
+      "suggestion": "同意按 32 格向上取整。勿直接倍增噪声频率。检查遗迹密度、接缝和旧种子。旧档只警告版本变化，未改格会重生成；保留旧生成器或明确迁移验证。远端改块做有界差分缓存。"
+    },
+    {
+      "id": "F9",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "sim/world/world_shape.gd",
+      "line": 18,
+      "issue": "B2 旋转 180° 会连水平轴一并反转，与简单半周平移不一致。",
+      "suggestion": "优先做局部过渡。以格为单位 x 平移 W/2 取模，镜像越界深度，保持水平速度、反转纵向速度，屏幕朝向固定，下方仍朝核。处理碰撞体余量与重复触发。563 列时半周偏移含半块区，不能按整 chunk 取整。"
+    },
+    {
+      "id": "F10",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/entity/player_motor.gd",
+      "line": 33,
+      "issue": "B3 两档均渐变加速且未扣飞行消耗。",
+      "suggestion": "采用世界基准值加局部来源，矿脉仅一种。锁定初期基准常规净零，按同一步净额结算，测空池、满池、跨帧率及高速施法。首次凝真验收含即时操控。"
+    },
+    {
+      "id": "F11",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "core/cultivation/cultivation.gd",
+      "line": 300,
+      "issue": "B4 现有体魄脱战恢复无法表达两套独立计时。",
+      "suggestion": "拆出防御状态。护体实际受损后 2 秒内扣固定速率，重复只续时，确保仍可恢复。体魄另计。破碎余伤穿透，重构不重置，完成一次恢复上限 30%。"
+    },
+    {
+      "id": "F12",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 740,
+      "issue": "B5 当前重伤保留 75% 灵机，尚无掉落一致性保障。",
+      "suggestion": "同一事务提交原始背包扣除、世界掉落及重生位置。拾取也同理。事件 ID 幂等。惩罚比例仍待定。"
+    },
+    {
+      "id": "F13",
+      "severity": "major",
+      "category": "architecture",
+      "file": "core/cultivation/cultivation.gd",
+      "line": 333,
+      "issue": "B6 当前读取时按阶段上限截断，扩大上限不等于支持凝真存档。历史无法事后还原。",
+      "suggestion": "持久化大境界与阶段，避免读档截回蜕凡。角色档存版本化饱和计数、去重里程碑和有限近期摘要，不写候选与阈值。旧档从迁移日起计，保证后续可补。离线存档无法保证防逆推，界面遵守隐藏即可。"
+    },
+    {
+      "id": "F14",
+      "severity": "major",
+      "category": "tests",
+      "file": "core/cultivation/cultivation.gd",
+      "line": 221,
+      "issue": "B7 当前炼化缺少通用位格与资源守恒校验。",
+      "suggestion": "无外部输入时，自身灵机＋储能＋各品级数量乘固定能值，任意操作后不得增加。凝聚成本≥能值≥最高实际回收，含加成、跨品级、整数舍入与容量溢出。用随机操作序列测试，并先判位格。"
+    },
+    {
+      "id": "F15",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 537,
+      "issue": "B8 放置绕过材料与位格。",
+      "suggestion": "统一建造入口，place 复用位格判断但独立验证库存、覆盖与保护权限。实际成功才扣材料，批量失败可回滚。"
+    },
+    {
+      "id": "F16",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "core/power/power_tier.gd",
+      "issue": "C1 档位耦合总量与范围。",
+      "suggestion": "保留旧 ID 映射两套预设，参数独立，旧输入回归一致。"
+    },
+    {
+      "id": "F17",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "core/cultivation/cultivation.gd",
+      "issue": "C2 物品字典缺少容器归属。",
+      "suggestion": "Actor 独立 Inventory，主包、装备、随身空间以类型与 ID 区分，死亡只遍历主包直属灵石，不递归。"
+    },
+    {
+      "id": "F18",
+      "severity": "minor",
+      "category": "tests",
+      "file": "docs/playtest/stage3a.md",
+      "issue": "C4 实测、推算与调试应逐项区分。",
+      "suggestion": "逐项附版本、种子、指令、来源、耗时。调试记录写会话报告即可，不强制污染角色档。"
+    },
+    {
+      "id": "F19",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "sim/world/terrain_generator.gd",
+      "issue": "C5 尺寸和生成器尚未定型。",
+      "suggestion": "先保留草稿与版本化参数，稳定后迁移。区分世界生成配置与原著资料。"
+    },
+    {
+      "id": "F20",
+      "severity": "minor",
+      "category": "canon",
+      "file": "docs/audit/2026-12-18-gdd-v1-gap.md",
+      "issue": "P1 99% 入后期，圆满同位格，可选打磨与设定相容。永久奖励可能让可选变成必刷。",
+      "suggestion": "99% 且寻得一点真即可突破。打磨可后置，仅作蜕凡基础能力上限，不绑定永久收益，不预设高阶同构。"
+    },
+    {
+      "id": "F21",
+      "severity": "major",
+      "category": "performance",
+      "file": "sim/world/chunk_streamer.gd",
+      "line": 63,
+      "issue": "P2 30/100 格每秒与 18016/36032 格可作候选。三成仅近似新增列速率。跨区时遍历已加载块，调试 HUD 获取改块列表，保存重生成各修改块，不能推断总负担。",
+      "suggestion": "保留小图全圈，新增中图 60 秒和接缝往返，另做大图周期全圈。测核显窗口、峰值内存、长帧、重改存读档与空洞。增量快照分帧，载入可用进度界面。"
+    },
+    {
+      "id": "F22",
+      "severity": "minor",
+      "category": "canon",
+      "file": "core/combat/combat_rule.gd",
+      "line": 52,
+      "issue": "P3 同意超凡对凡俗直接击杀，跨大阶对低阶超凡仅 100% 基础作用。",
+      "suggestion": "荒星战斗 Boss 建议均为蜕凡，不给凡俗 Boss 偷加免死。具体名单待作者定。C3 已按 P1–P3 分列。"
+    }
+  ]
+}
+
