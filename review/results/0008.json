@@ -1,0 +1,44 @@
+{
+  "packet": "0008",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #18 已合并。核对 main 418dffc（实现 320b3c5，包 2a3fb85，world-data 7e597a7），合并未改变送审实现。隔离运行 tools/run_tests.sh 通过，Godot 4.8 共 273 例零失败，绕星完成且无脚本错误。方案 A 的 60/40/40 算例、阻挡费取高及全免计时基础用例通过。额外运行 WorldSession 和规则边界用例后发现同帧重复重伤扣费，建议先修复再接入 A2 的物品损失。未发现设定红线违规。未做全程手玩、真实断电或低配实测。",
+  "findings": [
+    {
+      "id": "F1", "severity": "blocker", "category": "correctness",
+      "file": "sim/entity/creature_field.gd", "line": 130,
+      "issue": "同一物理步可以对一次倒地执行多次重伤扣费。第 109 行先批量生成命中，130 行把体魄已经为零也标成新重伤。sim/session/world_session.gd:123–126 随后遍历旧报告逐次 knockout，第一次清空敌人不能清除已生成的报告。实测平地放两只灵化兽在玩家身边，冷却为零，玩家护体破碎、体魄 1、灵机 100，推进一次 1/60 秒，重伤信号两次，灵机剩 56.25，按当前保留率 0.75 应剩 75。此批处理风险在旧逻辑中已有，A1 新受击入口仍可触发。",
+      "suggestion": "只把体魄从正值降到零的跃迁标记为重伤。首个致命命中后停止本步该角色的后续结算和表现事件，在会话层确保只执行一次扣费、行为记录与重生。增加两只敌人同帧命中的 WorldSession 回归测试，断言重伤信号一次、灵机 75、重生位置和速度不被旧命中改变。"
+    },
+    {
+      "id": "F2", "severity": "major", "category": "correctness",
+      "file": "core/combat/defense_path.gd", "line": 76,
+      "issue": "护体与来袭力量理论相等时，浮点残差会被放大成真实伤害或漏掉破盾。实测初期满护体承受 79 后剩 1，按 1/60 秒恢复 140 步，应为 9，实际少约 3.02e-14。同阶攻击 9 后，damage() 将正残差保底为 1，体魄误扣并刷新受伤计时。反向例为从 1 恢复 350 步后承受 30，护体残留约 1.42e-13，未进入重构。",
+      "suggestion": "在比较抵消量和应用护体扣减时统一处理数值误差，理论相等时双方余量都归零。不要把全部真实小额伤害抹掉。两例均应护体为零、开始重构、体魄无损且计时不变，再加一例真实小额穿透仍保底 1。"
+    },
+    {
+      "id": "F3", "severity": "major", "category": "correctness",
+      "file": "core/cultivation/cultivation.gd", "line": 380,
+      "issue": "存档只保存护体、体魄数值，读档执行 vitals.reset() 清掉两条受伤计时，允许读档提前恢复常态。实测满状态受击 90，推进 1 秒保存，再推进 1 秒，连续运行体魄 91，读档路径为 94.5。重构剩余也从应有的 3 秒变为 4 秒。重启重构虽在 combat.md:56 有说明，但不能防止恢复降幅被跳过。角色档仍为 v3，字段说明及旧档回归也未覆盖 guard。",
+      "suggestion": "按角色档版本约定补齐数据说明和旧档兼容，保存两项剩余减速时间与重构剩余值，校验类型、有限值和范围。旧档无护体时按满护体迁移。对正常受伤、破盾中、重构将结束三种状态比较连续推进与存读后推进，明确重构重启策略若保留时的预期差异。"
+    },
+    {
+      "id": "F4", "severity": "major", "category": "correctness",
+      "file": "game/main.gd", "line": 764,
+      "issue": "受击表现仍只看 h.result.takes_effect()，该值表示位格允许作用。构造同阶 attack_damage=0，实测 takes_effect() 为 true 而 h.path.any_effect() 为 false。表现层仍会累计 player_hurt、闪红、震屏并直接写 body.velocity，零效命中能击退玩家。当前两种默认敌人的基础伤害均为正。",
+      "suggestion": "由模拟层在 Hit 上统一提供实际受击标志，兼顾凡俗秒杀与护体单独受损。保留位格免疫提示，零效命中不得产生受伤反馈或改变速度。增加零伤害、仅损护体和全免三组接入测试。"
+    },
+    {
+      "id": "F5", "severity": "minor", "category": "correctness",
+      "file": "core/combat/vitals.gd", "line": 87,
+      "issue": "推进跨过重构完成点时丢弃余下时间。破盾后 step(6) 实测护体 24，step(5) 再 step(1) 为 30。tests/core/test_vitals.gd:62 将跨过 0.1 秒仍为 24 固定为预期，导致相同模拟时长的结果依赖步长。",
+      "suggestion": "区分完成瞬间和完成后的时间。到第 5 秒先回 24，再按常态恢复剩余时间。验证第 5、5.1、6 秒分别为 24、24.6、30，单步和拆步一致。"
+    },
+    {
+      "id": "F6", "severity": "minor", "category": "correctness",
+      "file": "core/combat/defense_path.gd", "line": 67,
+      "issue": "系数为零时终止层和本体两个分支均未更新 m，导致首层即免疫时返回的最终最低系数仍为 1。另一个边界是前层已全额吸收后继续遍历，会把没有余量到达的后层标成位格阻断。伤害虽为零，路径元数据会误导后续阻挡费与战报。",
+      "suggestion": "对实际到达的零系数层记录 coefficient=0；余量耗尽时立即结束，未经过的层补零且不改变 stopped_at。补首层全免、目标全免、前层吸尽后接高阶盾的黄金用例，同时断言 coefficient、stopped_at 和 absorbed。"
+    }
+  ]
+}
