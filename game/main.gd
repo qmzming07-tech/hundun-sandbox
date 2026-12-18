@@ -738,7 +738,7 @@ func _update_cultivation(delta: float) -> void:
 			"no_lingji":
 				_say("没有灵机可以投入转化")
 			"refined":
-				_say("炼化一块%s，得灵机 %d（有限炼化，只取其中一半）" % [data.text(STONE_ID), roundi(float(e["amount"]))])
+				_say("炼化一块%s，得灵机 %d" % [data.text(STONE_ID), roundi(float(e["amount"]))])
 			"rank":
 				_say("这块灵石的位格高于你，炼化不了")
 			"condensed":

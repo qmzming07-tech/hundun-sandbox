@@ -109,8 +109,8 @@ func test_condense_needs_bag_space_and_cancel_costs_nothing() -> void:
 func test_refine_does_not_start_when_gain_does_not_fit() -> void:
 	var item := data.entry(STONE)
 	c.inventory.add(STONE, 1)
-	c.lingji = c.capacity() - 5.0
-	assert_eq(c.refine_block_reason(item), "lingji_full", "所得 10 接不住时不炼，不能炼掉一块只收 5")
+	c.lingji = c.capacity() - c.refine_gain(item) + 5.0
+	assert_eq(c.refine_block_reason(item), "lingji_full", "整块所得接不住时不炼，不能炼掉一块只收一部分")
 	assert_eq(_run_refine(item), 0.0)
 	assert_eq(c.item_count(STONE), 1)
 
@@ -121,11 +121,13 @@ func test_refined_lingji_fills_self_then_sinks() -> void:
 	pool.cap = 50.0
 	c.lingji_sinks.append(pool)
 	c.inventory.add(STONE, 1)
+	var g := c.refine_gain(item)
+	pool.cap = g
 	c.lingji = c.capacity() - 4.0
-	assert_eq(c.refine_block_reason(item), "", "自身 4 + 容器 50 接得住")
-	assert_eq(_run_refine(item), 10.0)
+	assert_eq(c.refine_block_reason(item), "", "自身 4 + 容器接得住")
+	assert_eq(_run_refine(item), g)
 	assert_eq(c.lingji, c.capacity(), "先补满自身")
-	assert_eq(pool.value, 6.0, "余下进容器")
+	assert_eq(pool.value, g - 4.0, "余下进容器")
 	pool.value = pool.cap
 	c.inventory.add(STONE, 1)
 	assert_eq(c.refine_block_reason(item), "lingji_full", "全满暂停")

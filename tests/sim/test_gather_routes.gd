@@ -94,11 +94,12 @@ func test_refine_preset_with_full_lingji_keeps_block() -> void:
 	q.flush()
 	assert_eq(grid.get_fg(c.x, c.y), vein, "灵机全满：要炼化的保留原块")
 	assert_eq(q.refine_full, 1)
-	cult.lingji = cult.capacity() - 20.0
+	var g := cult.refine_gain(data.entry(STONE))
+	cult.lingji = cult.capacity() - g - 5.0
 	q.strike(c, low)
 	q.flush()
 	assert_eq(grid.get_fg(c.x, c.y), TileRegistry.AIR)
-	assert_eq(cult.lingji, cult.capacity() - 20.0 - low.supra_cost + cult.refine_gain(data.entry(STONE)), "扣出手费，炼化所得入账")
+	assert_eq(cult.lingji, cult.capacity() - 5.0 - low.supra_cost, "扣出手费，炼化所得入账")
 	assert_eq(cult.item_count(STONE), stones, "炼掉了，没入包")
 
 

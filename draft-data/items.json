@@ -12,10 +12,10 @@
       "rank": {"rank": 1, "sub_rank": 1},
       "is_mundane": false,
       "from_tile": "tile.lingshi_vein.low",
-      "refine_yield": 20,
+      "refine_yield": 160,
       "refine_cap": 80,
       "condense": {"cost": 100, "seconds": 2.0},
-      "note": "化尘下品灵石脉时自动收取；炼化得灵机。refine_yield 与 tiles.json 中灵石脉一致。B1：凝聚（自凝）花 100 灵机、炼回上限 refine_cap 80（规格书第 3 章能量守恒试算单位）；自凝与天然同品同规。"
+      "note": "化尘下品灵石脉时自动收取；炼化得灵机。B1：作者定（2026-12-18）炼化直接回到上限 80（refine_yield 160 × 效率 0.5）；凝聚（自凝）花 100 灵机、炼回上限 refine_cap 80（规格书第 3 章能量守恒试算单位）；自凝与天然同品同规。"
     },
     {
       "id": "item.lingshi.mid",
@@ -25,10 +25,10 @@
       "stack": 99,
       "rank": {"rank": 1, "sub_rank": 2},
       "is_mundane": false,
-      "refine_yield": 80,
+      "refine_yield": 680,
       "refine_cap": 340,
       "condense": {"cost": 400, "seconds": 4.0},
-      "note": "中品灵石。B1：凝聚 400、炼回上限 340（规格书第 3 章试算）；refine_yield 为 Claude 试算值。只有中期及以上可以凝聚。"
+      "note": "中品灵石。B1：凝聚 400、炼回上限 340（规格书第 3 章试算）；炼化回到上限 340（与下品同规，作者 2026-12-18 定下品回 80）。只有中期及以上可以凝聚。"
     },
     {
       "id": "item.lingshi.high",
@@ -38,10 +38,10 @@
       "stack": 99,
       "rank": {"rank": 1, "sub_rank": 3},
       "is_mundane": false,
-      "refine_yield": 320,
+      "refine_yield": 2880,
       "refine_cap": 1440,
       "condense": {"cost": 1600, "seconds": 8.0},
-      "note": "上品灵石。B1：凝聚 1600、炼回上限 1440（规格书第 3 章试算）；refine_yield 为 Claude 试算值。只有后期及以上可以凝聚。"
+      "note": "上品灵石。B1：凝聚 1600、炼回上限 1440（规格书第 3 章试算）；炼化回到上限 1440（同上）。只有后期及以上可以凝聚。"
     },
     {
       "id": "item.weathered_sand",
