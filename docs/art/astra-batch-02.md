@@ -32,7 +32,7 @@
 - 阶段 2 现状：`stage2/full-strike.png`、`stage2/lift.png`、`stage2/hud.png`，以及仓库 `docs/playtest/stage2/` 里的试玩截图（05 是封岩问题）。
 - 色板：`art/palettes/core.gpl`（核心 32 色）、`terrain.gpl`、`character.gpl`、`backdrop.gpl`（第一批扩充的色组）。
 - 主角脸部基准：`docs/art/mockups/08/face-base.png`（14×10）。
-- 第一批原图：`assets/source/` 里的同名文件（返工、追加动作时对照）。
+- 第一批原图：仓库 `assets/source/`，项目文件夹里有副本 `art/batch-01-source/`（返工、追加动作时对照）。
 
 ---
 
