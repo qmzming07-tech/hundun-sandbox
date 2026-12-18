@@ -15,7 +15,7 @@
       "refine": {"efficiency": 0.5, "seconds": 1.2},
       "convert": {"lingji_per_s": 8, "cost_per_percent": {"at": [0.5, 0.9], "value": [30, 90]}},
       "vitality": {"max": 100, "regen_per_s": 3, "regen_delay": 4},
-      "knockout": {"lingji_keep": 0.5},
+      "knockout": {"lingji_keep": 0.75},
       "note": "全部为暂定参数。转化率 50%→90% 共需约 2400 灵机；荒星纳灵极慢（原作：灵机匮乏），主要靠炼化灵石。stage_cap 为阶段 3 上限，90% 以后（至 99% 与一点真）在阶段 4 开放。"
     }
   ]

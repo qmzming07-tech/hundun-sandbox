@@ -122,7 +122,7 @@ func test_vitality_hit_knockout_regen() -> void:
 	assert_true(c.vitality > 70.0)
 	assert_true(c.take_hit(1000))
 	var lost := c.knockout()
-	assert_true(absf(lost - l * 0.5) < 0.001)
+	assert_true(absf(lost - l * (1.0 - float(c.params["knockout"]["lingji_keep"]))) < 0.001)
 	assert_eq(c.vitality, c.max_vitality())
 
 

@@ -22,8 +22,14 @@ const VEIN_SCAN_INTERVAL := 0.5
 const PLAYER_HIT_SHAKE := 0.3
 const PLAYER_KNOCKBACK := Vector2(14.0, -10.0)
 const PLAYER_HURT_FLASH := 0.25
-## 突破到新的小境界时的演出
-const BREAKTHROUGH_SHAKE := 0.6
+## 突破到新的小境界时的演出：震屏、顿帧、镜头拉远、屏幕中央大字（阶段 3 试玩反馈：要比全力一击更有分量）
+const BREAKTHROUGH_SHAKE := 0.8
+const BREAKTHROUGH_HITSTOP := 0.18
+const BREAKTHROUGH_ZOOM := 0.6
+const BREAKTHROUGH_ZOOM_HOLD := 0.9
+const BREAKTHROUGH_BANNER := 3.0
+## 重要提示（突破、第一次同阶受伤）至少保留多久不被别的提示盖掉（秒）
+const IMPORTANT_MESSAGE_HOLD := 3.0
 ## 调试键 F6 一次给多少灵机、多少块灵石
 const DEBUG_LINGJI := 200.0
 const DEBUG_STONES := 5
@@ -87,6 +93,12 @@ var _vein_scan_left := 0.0
 var _hurt_flash := 0.0
 var _spawn_x := 0.0
 var _last_guard_msg_ms := -10000
+## 重要提示还要保留多久（秒）；期间普通提示只打印、不覆盖
+var _message_lock := 0.0
+## 自动停下的修行（转化率到上限、灵石炼完）：按键松开前不再重新开始，也不再提示
+var _auto_stopped := ""
+## 本次运行是否已经提示过“同阶相争会受伤”
+var _contest_hint_shown := false
 ## 敌人打中主角的累计统计（HUD 与测试用）
 var player_guarded := 0
 var player_hurt := 0
@@ -424,6 +436,7 @@ func _process(delta: float) -> void:
 			autopilot.record_frame(frame_ms, _work_usec / 1000.0, _renderer.visible_unpainted(), st.pending)
 	_work_usec = 0
 	_message_time -= delta
+	_message_lock = maxf(0.0, _message_lock - delta)
 	_hud.refresh(delta, _hud_lines(st))
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
@@ -602,6 +615,8 @@ func _is_still() -> bool:
 func _update_cultivation(delta: float) -> void:
 	cultivation.regen(delta)
 	var want := ""
+	if _auto_stopped != "" and not Input.is_action_pressed(_action_of(_auto_stopped)):
+		_auto_stopped = ""
 	if not autopilot.active and not power.lift.holding():
 		if Input.is_action_pressed("cultivate"):
 			want = "convert"
@@ -609,6 +624,8 @@ func _update_cultivation(delta: float) -> void:
 			want = "refine"
 		elif Input.is_action_pressed("absorb"):
 			want = "absorb"
+	if want != "" and want == _auto_stopped:
+		want = ""  # 刚自动停下：等松开按键，别立刻又提示“已到上限”盖掉突破提示
 	if want != "" and not _is_still():
 		if activity == "" or Input.is_action_just_pressed(_action_of(want)):
 			_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
@@ -631,9 +648,11 @@ func _update_cultivation(delta: float) -> void:
 			if got > 0.0:
 				_say("炼化一块%s，得灵机 %d（有限炼化，只取其中一半）" % [data.text(STONE_ID), roundi(got)])
 			elif cultivation.refine_left < 0.0:
+				_auto_stopped = activity
 				activity = ""
 		"convert":
-			if cultivation.convert_step(delta) <= 0.0:
+			if cultivation.convert_step(delta) <= 0.0 or cultivation.at_cap():
+				_auto_stopped = activity
 				activity = ""
 
 
@@ -678,10 +697,15 @@ func _rank_text() -> String:
 
 
 func _on_sub_rank_changed(_old: int, _new: int) -> void:
-	_say("突破：%s！转化率 %d%%" % [_rank_text(), roundi(cultivation.conversion * 100.0)])
+	_say("突破：%s！转化率 %d%%" % [_rank_text(), roundi(cultivation.conversion * 100.0)], IMPORTANT_MESSAGE_HOLD)
 	feel.shake(BREAKTHROUGH_SHAKE)
+	feel.hitstop(BREAKTHROUGH_HITSTOP)
+	feel.punch_zoom(BREAKTHROUGH_ZOOM, BREAKTHROUGH_ZOOM_HOLD)
+	if _cult_hud != null:
+		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER)
 	if _fx != null:
-		_fx.shockwave(body.center() * TileSetFactory.TILE_PX, true)
+		var c := body.center() * TileSetFactory.TILE_PX
+		_fx.shockwave(c, true)
 
 
 ## 敌人打主角：被位格挡下（不耗灵机）或同阶伤到体魄。
@@ -701,6 +725,9 @@ func _on_player_attacked(h: CreatureField.Hit) -> void:
 	if not h.result.takes_effect() or creatures.player_invulnerable:
 		return
 	player_hurt += 1
+	if not _contest_hint_shown:
+		_contest_hint_shown = true
+		_say("同阶相争：%s与你同为一阶，它的攻击会伤到体魄（只有凡俗的攻击才会被位格挡下）" % data.text(h.creature.id), IMPORTANT_MESSAGE_HOLD)
 	_hurt_flash = PLAYER_HURT_FLASH
 	feel.shake(PLAYER_HIT_SHAKE)
 	var away := signf(me_px.x - from_px)
@@ -720,7 +747,7 @@ func _knockout(by_id: String) -> void:
 	body.flying = false
 	creatures.clear()
 	_after_teleport()
-	_say("被%s打成重伤，失去 %d 灵机，回到出生点" % [data.text(by_id), roundi(lost)])
+	_say("被%s打成重伤，失去 %d 灵机，回到出生点" % [data.text(by_id), roundi(lost)], IMPORTANT_MESSAGE_HOLD)
 
 
 ## 出手打到敌人：被挡下放位格无效特效，击杀放化尘。
@@ -884,10 +911,14 @@ func _update_backdrop(render_pos: Vector2) -> void:
 	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size)
 
 
-func _say(text: String) -> void:
-	_message = text
-	_message_time = 4.0
+## 在调试面板最后一行显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示只打印、不覆盖。
+func _say(text: String, hold: float = 0.0) -> void:
 	print(text)
+	if _message_lock > 0.0 and hold <= 0.0:
+		return
+	_message = text
+	_message_time = maxf(4.0, hold)
+	_message_lock = hold
 
 
 func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:

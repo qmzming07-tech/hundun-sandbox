@@ -4,14 +4,20 @@ extends RefCounted
 ##
 ## - 点击在输入事件里登记（press_at），即使按下与松开落在同一帧也不会丢。
 ## - 按住拖动时，每帧把上一帧光标所在格到本帧所在格之间经过的格子全部补上（cells_between）。
+## - 同一笔画里同一格只交出一次（阶段 3 试玩反馈 bug 1）：按住不动、或拖动时上一帧的终点，
+##   都不会再交出，否则打不动的封岩、敌人会每帧算一次新的出手、每帧扣灵机。松开或重新按下开始新的笔画。
 ## 格坐标都是可视坐标（未取模），交给 WorldGrid 时由它取模。
 
 var _clicks: Array[Vector2i] = []
+## 本笔画已经交出过的格子
+var _done: Dictionary = {}
 var _last := Vector2i.ZERO
 var _dragging := false
 
 
 func press_at(cell: Vector2i) -> void:
+	if _clicks.is_empty():
+		_done.clear()  # 新的一次按下：新的笔画
 	_clicks.append(cell)
 
 
@@ -19,23 +25,29 @@ func press_at(cell: Vector2i) -> void:
 func collect(held: bool, cursor: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	for c in _clicks:
-		if not out.has(c):
-			out.append(c)
+		_take(c, out)
 		_last = c
 		_dragging = true
 	_clicks.clear()
 	if held and _dragging:
 		for c in cells_between(_last, cursor):
-			if not out.has(c):
-				out.append(c)
+			_take(c, out)
 		_last = cursor
 	elif held:
-		out.append(cursor)
+		_done.clear()
+		_take(cursor, out)
 		_last = cursor
 		_dragging = true
 	else:
 		_dragging = false
+		_done.clear()
 	return out
+
+
+func _take(c: Vector2i, out: Array[Vector2i]) -> void:
+	if not _done.has(c):
+		_done[c] = true
+		out.append(c)
 
 
 ## 从 a 到 b（含两端）经过的格子，8 连通的 Bresenham 直线。

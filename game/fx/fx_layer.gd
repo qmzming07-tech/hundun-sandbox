@@ -13,6 +13,10 @@ const MAX_DECALS := 96
 const SCORCH_ID := "fx.scorch"
 const CHARGE_ID := "fx.charge"
 const GUARD_ID := "fx.rank_guard"
+## 位格抵挡放大、放慢、提亮（阶段 3 试玩反馈：原尺寸 64 像素、16 帧/秒，混在攻击里很难注意到）
+const GUARD_SCALE := 1.6
+const GUARD_FPS := 9.0
+const GUARD_GLOW := Color(1.35, 1.35, 1.35)
 const GRAVITY_PX := 900.0
 const TILE := 16.0
 ## 程序画法用的调色板颜色：灰白尘、封纹紫、灵光
@@ -128,10 +132,18 @@ func resisted(cell: Vector2i, _tile: int) -> void:
 
 ## 位格抵挡：攻击打在角色身上，被其位格挡下（防守方不消耗灵机）。center 为身体中心（像素），
 ## from_x 为来袭方的 x：素材按右侧来袭画，从左边来时水平翻转。阶段 3 有敌人后接入。
+## 素材按 GUARD_SCALE 放大、按 GUARD_FPS 放慢并提亮，底下再垫一圈灵光环，让“它伤不到我”一眼看得出。
 func guarded(center: Vector2, from_x: float) -> void:
-	var a := _anim_centered(GUARD_ID, center)
+	_push(_ring(center, CHARGE_COLOR, 34.0, 0.5))
+	var a := _anim(GUARD_ID, Vector2.ZERO, 0) if art != null and art.has(GUARD_ID) else null
 	if a == null:
 		a = _ring(center, CHARGE_COLOR, 22.0, 0.4)
+	else:
+		a.scale = GUARD_SCALE
+		a.fps = GUARD_FPS
+		a.life = float(a.frames) / a.fps
+		a.color = GUARD_GLOW
+		a.pos = center - Vector2(art.frame_size(GUARD_ID)) * GUARD_SCALE * 0.5
 	a.flip = from_x < center.x
 	_push(a)
 
@@ -318,7 +330,7 @@ func _anim_centered(id: String, center: Vector2) -> Fx:
 func _center_of(f: Fx) -> Vector2:
 	if f.shape != 0:
 		return f.pos
-	return f.pos + Vector2(art.frame_size(f.art_id)) * 0.5
+	return f.pos + Vector2(art.frame_size(f.art_id)) * f.scale * 0.5
 
 
 func _block(center: Vector2, color: Color, life: float) -> Fx:

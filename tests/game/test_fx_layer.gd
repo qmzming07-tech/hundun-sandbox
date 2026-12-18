@@ -57,15 +57,23 @@ func test_guarded_flips_by_side() -> void:
 	fx.art = ArtManifest.load_default()
 	fx.guarded(Vector2(100, 100), 200.0)
 	fx.guarded(Vector2(100, 100), 0.0)
-	assert_eq(fx.count(), 2)
-	var right: FxLayer.Fx = fx._fx[0]
-	var left: FxLayer.Fx = fx._fx[1]
-	assert_eq(right.art_id, "fx.rank_guard")
+	var guards: Array[FxLayer.Fx] = []
+	for f in fx._fx:
+		if f.art_id == "fx.rank_guard":
+			guards.append(f)
+	assert_eq(guards.size(), 2)
+	assert_eq(fx.count(), 4, "每次另垫一圈灵光环")
+	var right := guards[0]
+	var left := guards[1]
 	assert_false(right.flip, "右侧来袭用原图")
 	assert_true(left.flip, "左侧来袭水平翻转")
-	assert_eq(right.pos, Vector2(100, 100) - Vector2(32, 32), "身体中心减半帧")
-	fx.advance(0.6)
-	assert_eq(fx.count(), 0, "0.5 秒播完即清除")
+	# 阶段 3 试玩反馈：放大、放慢，仍以身体中心为中心
+	assert_eq(right.scale, FxLayer.GUARD_SCALE)
+	assert_eq(right.pos, Vector2(100, 100) - Vector2(32, 32) * FxLayer.GUARD_SCALE, "身体中心减半帧（按放大后）")
+	assert_eq(fx._center_of(right), Vector2(100, 100))
+	assert_true(right.life >= 0.8, "至少显示 0.8 秒（原来 0.5 秒）")
+	fx.advance(right.life + 0.05)
+	assert_eq(fx.count(), 0, "播完即清除")
 	fx.free()
 
 
