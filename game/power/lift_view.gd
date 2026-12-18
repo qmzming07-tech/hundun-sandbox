@@ -12,6 +12,7 @@ const CRUSH_COLOR := Color("#b83a1e")
 
 ## 预计被碾碎的格子上叠的标记（ui.crush_mark，两帧闪烁）
 const CRUSH_ID := "ui.crush_mark"
+const CRUSH_EDGE := Color("#ffe6a0")
 var art: ArtManifest
 ## 会被碾碎的格（相对左上角）
 var blocked: Array[Vector2i] = []
@@ -99,7 +100,10 @@ func _draw_blocked() -> void:
 		var n := art.frame_count(CRUSH_ID)
 		var src := art.frame_rect(CRUSH_ID, int(_time * art.fps(CRUSH_ID)) % maxi(1, n))
 		for l in blocked:
-			_overlay.draw_texture_rect_region(tex, Rect2(Vector2(l * TILE), src.size), src)
+			var r := Rect2(Vector2(l * TILE), src.size)
+			_overlay.draw_texture_rect_region(tex, r, src)
+			# 红标记叠在赤褐页岩上对比低，外加一圈亮边
+			_overlay.draw_rect(r.grow(-0.5), CRUSH_EDGE, false, 1.0)
 		return
 	var a := 0.45 + 0.2 * sin(_time * 10.0)
 	for l in blocked:

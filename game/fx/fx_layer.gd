@@ -22,6 +22,9 @@ const WAVE_COLOR := Color("#e8ddcc")
 const CHARGE_COLOR := Color("#8ce0c8")
 ## 地火：超出距离等“出手失败”的提示
 const DENY_COLOR := Color("#b83a1e")
+## 余烬：轻微上浮（负重力），颜色提亮（调制值大于 1 会把熔光推向黄白）
+const EMBER_LIFT := -60.0
+const EMBER_GLOW := Color(1.5, 1.35, 1.0)
 
 class Fx extends RefCounted:
 	var art_id := ""
@@ -106,7 +109,8 @@ func dissolve(cell: Vector2i, tile: int, from: Vector2, heavy: bool) -> void:
 	if _rng.randf() < (0.2 if heavy else 0.12):
 		_dust(center, away * _rng.randf_range(10.0, 50.0), tile)
 	if heavy and _rng.randf() < 0.08:
-		_ember(center, (away + Vector2(0, -1.2)).normalized() * _rng.randf_range(80.0, 220.0))
+		# 余烬往上飘、比碎石亮，和往下掉的橙褐碎石分开
+		_ember(center, Vector2(away.x * _rng.randf_range(20.0, 60.0), -_rng.randf_range(40.0, 110.0)))
 
 
 ## 位格不足：我方作用打在高位格上被挡下（出手方照样消耗灵机）。附近已经有一个同类特效时不重复放。
@@ -211,7 +215,7 @@ func _draw() -> void:
 				var size := src.size * f.scale
 				if f.flip:
 					draw_set_transform(Vector2(f.pos.x * 2.0 + size.x, 0.0), 0.0, Vector2(-1, 1))
-				draw_texture_rect_region(f.tex, Rect2(f.pos, size), src)
+				draw_texture_rect_region(f.tex, Rect2(f.pos, size), src, f.color)
 				if f.flip:
 					draw_set_transform(Vector2.ZERO)
 			1:
@@ -274,9 +278,10 @@ func _ember(center: Vector2, vel: Vector2) -> void:
 		return
 	f.loop = true
 	f.vel = vel
-	f.gravity = GRAVITY_PX * 0.45
-	f.drag = 0.8
-	f.life = _rng.randf_range(0.6, 1.4)
+	f.gravity = EMBER_LIFT
+	f.drag = 0.6
+	f.color = EMBER_GLOW
+	f.life = _rng.randf_range(0.9, 1.8)
 	_push(f)
 
 

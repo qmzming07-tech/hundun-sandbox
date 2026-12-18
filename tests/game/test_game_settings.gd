@@ -11,7 +11,7 @@ func before_each() -> void:
 func test_defaults_are_moderate() -> void:
 	var s := GameSettings.new(PATH)
 	s.load_file()
-	assert_eq(s.shake, 0.5, "默认震屏强度减半（试玩反馈：太强）")
+	assert_eq(s.shake, 0.75, "默认震屏 75%（阶段 2 试玩嫌 100% 太强，第二批美术试玩认为 50% 不够明显）")
 	assert_true(s.hitstop)
 	assert_true(s.camera_zoom)
 
@@ -21,13 +21,13 @@ func test_cycle_and_persist() -> void:
 	var seen: Array[float] = []
 	for i in GameSettings.SHAKE_STEPS.size():
 		seen.append(s.cycle_shake())
-	assert_eq(seen, [0.75, 1.0, 0.0, 0.25, 0.5] as Array[float], "从 50% 起依次切换，到头后回到 0")
+	assert_eq(seen, [1.0, 0.0, 0.25, 0.5, 0.75] as Array[float], "从 75% 起依次切换，到头后回到 0")
 	s.cycle_shake()
 	s.hitstop = false
 	assert_eq(s.save_file(), OK)
 	var t := GameSettings.new(PATH)
 	t.load_file()
-	assert_eq(t.shake, 0.75)
+	assert_eq(t.shake, 1.0)
 	assert_false(t.hitstop)
 
 

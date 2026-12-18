@@ -20,6 +20,20 @@ const TRAIL_ID := "fx.flight_trail"
 const BOOM_ID := "fx.sonic_boom"
 ## 两次音爆至少相隔多少秒（来回切换高速时不连发）
 const BOOM_MIN_GAP := 0.6
+## 音爆放大倍数、播放速度（素材 20 FPS 约 0.3 秒，放慢到约 0.5 秒）、前几帧跟着主角走的时长
+const BOOM_SCALE := 2.0
+const BOOM_FPS := 12.0
+const BOOM_FOLLOW := 0.1
+## 尾迹：几段 16 像素素材首尾相接（约 64 像素），越往后越淡
+const TRAIL_SEGMENTS := 4
+const TRAIL_TINT := Color(1.1, 1.5, 1.4)   # 调制值大于 1：提亮并偏灵光青
+## 跑步：素材里着地脚每帧后移约 9 像素。动画按跑速播放，让脚踩住地面不打滑
+const RUN_STRIDE_PX := 9.0
+const RUN_RATE_MIN := 0.5
+const RUN_RATE_MAX := 2.5
+
+## 进入高速飞行、音爆出现时发出（main 接到镜头冲击上）
+signal boomed
 
 var size_px := Vector2(20, 44)
 var shape: WorldShape
@@ -69,7 +83,7 @@ func _process(delta: float) -> void:
 func _advance(delta: float) -> void:
 	if absf(velocity.x) > RUN_SPEED:
 		facing = 1 if velocity.x > 0.0 else -1
-	_anim_time += delta
+	_anim_time += delta * anim_rate()
 	if _one_shot != "" and _finished():
 		_one_shot = ""
 	var was := anim
@@ -84,17 +98,32 @@ func _advance(delta: float) -> void:
 	frame = i % n if art.loops(id) else mini(i, n - 1)
 
 
+## 动画播放倍率：跑步按水平速度播放（满速 14 格/秒约 2 倍），其余动画 1 倍。
+func anim_rate() -> float:
+	if anim != "run" or not has_art():
+		return 1.0
+	var fps := art.fps(ART_PREFIX + "run")
+	if fps <= 0.0:
+		return 1.0
+	var px_per_sec := absf(velocity.x) * TileSetFactory.TILE_PX
+	return clampf(px_per_sec / (RUN_STRIDE_PX * fps), RUN_RATE_MIN, RUN_RATE_MAX)
+
+
 func _advance_boom(delta: float, entered_fast: bool) -> void:
 	_since_boom += delta
 	if _boom_age >= 0.0:
 		_boom_age += delta
-		if art == null or _boom_age * art.fps(BOOM_ID) >= art.frame_count(BOOM_ID):
+		# 前 BOOM_FOLLOW 秒跟着主角，之后留在原地让主角飞出去
+		if _boom_age <= BOOM_FOLLOW:
+			boom_pos = position + size_px * 0.5
+		if art == null or _boom_age * BOOM_FPS >= art.frame_count(BOOM_ID):
 			_boom_age = -1.0
 	if entered_fast and _since_boom >= BOOM_MIN_GAP and art != null and art.has(BOOM_ID):
 		boom_pos = position + size_px * 0.5
 		boom_facing = facing
 		_boom_age = 0.0
 		_since_boom = 0.0
+		boomed.emit()
 
 
 func boom_active() -> bool:
@@ -184,9 +213,12 @@ func _draw_trail(off: float) -> void:
 	var n := maxi(1, art.frame_count(TRAIL_ID))
 	var src := art.frame_rect(TRAIL_ID, int(Time.get_ticks_msec() / 1000.0 * art.fps(TRAIL_ID)) % n)
 	var c := Vector2(off, 0) + size_px * 0.5
-	# 面朝右时尾迹右端接在身体中心偏后，向左衰减；朝左翻转
+	# 面朝右时尾迹右端接在身体中心偏后，几段向左接长、越来越淡；朝左翻转
 	draw_set_transform(c, 0.0, Vector2(facing, 1))
-	draw_texture_rect_region(tex, Rect2(Vector2(-src.size.x - 2.0, -src.size.y * 0.5), src.size), src)
+	for k in TRAIL_SEGMENTS:
+		var x := -2.0 - src.size.x * (k + 1)
+		var a := 1.0 - float(k) / TRAIL_SEGMENTS
+		draw_texture_rect_region(tex, Rect2(Vector2(x, -src.size.y * 0.5), src.size), src, Color(TRAIL_TINT, a))
 	draw_set_transform(Vector2.ZERO)
 
 
@@ -195,9 +227,9 @@ func _draw_boom() -> void:
 	if tex == null:
 		return
 	var n := art.frame_count(BOOM_ID)
-	var src := art.frame_rect(BOOM_ID, mini(n - 1, int(_boom_age * art.fps(BOOM_ID))))
-	# 音爆留在触发处，主角飞出它；素材向右突破、开口朝左，向左飞时翻转
-	draw_set_transform(boom_pos - position, 0.0, Vector2(boom_facing, 1))
+	var src := art.frame_rect(BOOM_ID, mini(n - 1, int(_boom_age * BOOM_FPS)))
+	# 音爆先跟主角一小段再留在原地；素材向右突破、开口朝左，向左飞时翻转；放大 BOOM_SCALE 倍
+	draw_set_transform(boom_pos - position, 0.0, Vector2(boom_facing, 1) * BOOM_SCALE)
 	draw_texture_rect_region(tex, Rect2(-src.size * 0.5, src.size), src)
 	draw_set_transform(Vector2.ZERO)
 

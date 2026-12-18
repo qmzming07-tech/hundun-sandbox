@@ -6,7 +6,8 @@ extends RefCounted
 const DEFAULT_PATH := "user://settings.cfg"
 ## 震屏强度档位（倍率），F4 依次切换
 const SHAKE_STEPS: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
-const DEFAULT_SHAKE := 0.5
+## 默认 75%：第二批美术试玩推算 50% 档全力一击只有约 2 像素，又和镜头拉远同时发生，容易被盖住
+const DEFAULT_SHAKE := 0.75
 
 ## 震屏强度 0–1
 var shake := DEFAULT_SHAKE
