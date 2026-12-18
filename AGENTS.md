@@ -31,7 +31,7 @@ tools/run_tests.sh               # 数据校验 + 分层检查 + 工具测试 + 
 
 1. 先看 `world-data/rules/<rule>.md`。没有说明的规则先写说明和黄金用例（在设定仓库），再写实现。
 2. 实现放 `core/`，提供与黄金用例同格式的 `resolve_dict()` 入口，并在 `tests/core/` 加黄金用例测试。
-3. 任何作用先过 `RankCheck.resolve()`。低于目标位格时结果是无效，不是打折。
+3. 任何作用先过 `RankCheck.resolve()`。**大位格**（阶）低于目标时结果是无效，不是打折；同大境界内的小境界差按位格有效系数结算（`RankCoefficient`，`docs/rules-draft/rank_coefficient.md`，百分比为 `game_only`）。
 
 ## 测试
 

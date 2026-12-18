@@ -6,15 +6,14 @@ extends RefCounted
 ## 1. 位格判定（RankCheck）在任何数值之前。
 ## 2. 攻击被防守方的位格挡下（NULLIFIED）：没有伤害；防守方不消耗灵机。
 ##    攻击方是主角出手（传入档位）时，这一次出手照样消耗该档位的 blocked_cost（用户 2026-12-18 决定）。
-## 3. 防守方是凡俗（MUNDANE）或攻击方高一阶以上（OVERWHELM）：一触即散，直接击杀。
-## 4. 同阶（CONTEST）：基础伤害按小境界差修正，倍率 1 + 0.5 × 差，限制在 0.25–2.5 之间。
+## 3. 防守方是凡俗、攻击方超凡（MUNDANE）：一触即散，直接击杀（作者 2026-12-18 确认“超凡打凡俗秒杀”）。
+## 4. 其余生效情况（OVERWHELM、CONTEST）：伤害 = 基础伤害 × 位格有效系数（RankCoefficient，100/90/50%），
+##    高位格没有额外倍率；跨大阶压制也只是 100%，不再直接击杀（设计总纲第 2 节，审查 0004 F1、F3、F22）。
+##    只在末端取整：结果为正时至少 1，基础伤害为 0 时为 0。
 ## 5. 主角出手生效时按目标计消耗：凡俗目标 0，超凡目标为档位的 supra_cost（与化尘超凡方块一致）。
 ##    敌人的攻击（不传档位）不涉及灵机。
 
-const RULE_VERSION := 1
-const CONTEST_STEP := 0.5
-const CONTEST_MIN := 0.25
-const CONTEST_MAX := 2.5
+const RULE_VERSION := 2
 
 
 class Result extends RefCounted:
@@ -43,11 +42,6 @@ class Result extends RefCounted:
 		return d
 
 
-## 同阶相争的伤害倍率。
-static func contest_multiplier(sub_rank_delta: int) -> float:
-	return clampf(1.0 + CONTEST_STEP * sub_rank_delta, CONTEST_MIN, CONTEST_MAX)
-
-
 ## attacker 攻击 defender，基础伤害 damage。tier 不为 null 表示这是主角的出手（会涉及灵机消耗）。
 static func resolve(attacker: RankValue, defender: RankValue, damage: int, tier: PowerTier = null) -> Result:
 	var r := Result.new()
@@ -59,10 +53,10 @@ static func resolve(attacker: RankValue, defender: RankValue, damage: int, tier:
 			if tier != null and not attacker.is_mundane():
 				r.blocked_cost = tier.blocked_cost
 			return r
-		RankCheck.Outcome.MUNDANE, RankCheck.Outcome.OVERWHELM:
+		RankCheck.Outcome.MUNDANE:
 			r.kill = true
-		RankCheck.Outcome.CONTEST:
-			r.damage = maxi(1, roundi(damage * contest_multiplier(r.rank.sub_rank_delta)))
+		_:
+			r.damage = RankCoefficient.scale(damage, RankCoefficient.of(r.rank))
 	if tier != null and not defender.is_mundane():
 		r.cost = tier.supra_cost
 	return r

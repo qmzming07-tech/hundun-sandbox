@@ -32,10 +32,12 @@ var absorbed_total := 0.0
 var refined_total := 0.0
 var invested_total := 0.0
 var spent_total := 0.0
+## 被更高位格完全挡下的出手累计扣掉的灵机
+var blocked_spent_total := 0.0
 
 var _since_hit := 1.0e9
-## 已经扣过“被挡下”消耗的出手序号（同一次出手打在多格、多个敌人上只扣一次）
-var _charged_actions: Dictionary = {}
+## 出手汇总账：同一次出手打在多格、多个敌人上只结算一次（ActionLedger）
+var actions := ActionLedger.new()
 var _next_action := 1
 
 
@@ -196,17 +198,34 @@ func next_action() -> int:
 	return _next_action
 
 
-## 出手 action 被更高位格挡下：这一次出手扣 cost（只扣一次；灵机不够时扣到 0）。返回实际扣掉的量。
-func charge_blocked(action: int, cost: float) -> float:
-	if cost <= 0.0 or _charged_actions.has(action):
+## ---- 出手汇总（审查 0004 F4：完全挡下才扣 blocked_cost，部分成功只结算实际生效的成本）----
+
+## 登记 action 的 n 个稍后才有结果的目标。
+func action_expect(action: int, n: int) -> void:
+	actions.expect(action, n)
+
+
+## 报告 action 的一个目标的结果；结算时付款。返回此刻实际扣掉的“被挡下”灵机。
+func action_report(action: int, kind: ActionLedger.Kind, blocked_cost: float = 0.0, from_pending: bool = false) -> float:
+	return _settle(actions.report(action, kind, blocked_cost, from_pending))
+
+
+## action 的目标登记完毕；结算时付款。返回此刻实际扣掉的“被挡下”灵机。
+func action_seal(action: int) -> float:
+	return _settle(actions.seal(action))
+
+
+## 取消 action 的 n 个待处理目标，整次出手不再扣“被挡下”的消耗。
+func action_cancel(action: int, n: int = 0) -> void:
+	actions.cancel(action, n)
+
+
+func _settle(due: float) -> float:
+	if due <= 0.0:
 		return 0.0
-	_charged_actions[action] = true
-	if _charged_actions.size() > 256:
-		var keys := _charged_actions.keys()
-		keys.sort()
-		for k: Variant in keys.slice(0, 128):
-			_charged_actions.erase(k)
-	return pay_up_to(cost)
+	var paid := pay_up_to(due)
+	blocked_spent_total += paid
+	return paid
 
 
 ## 纳灵 dt 秒，veins 为附近灵石脉格数。返回实际纳入的灵机。

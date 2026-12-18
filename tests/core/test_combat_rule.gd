@@ -40,7 +40,10 @@ func test_defender_guard_costs_attacker_only() -> void:
 	assert_eq(r.blocked_cost, 0)
 
 
-func test_contest_multiplier_bounds() -> void:
-	assert_eq(CombatRule.contest_multiplier(0), 1.0)
-	assert_eq(CombatRule.contest_multiplier(-5), CombatRule.CONTEST_MIN)
-	assert_eq(CombatRule.contest_multiplier(5), CombatRule.CONTEST_MAX)
+func test_higher_rank_gets_no_bonus() -> void:
+	# 高位格没有额外倍率：任何组合的伤害都不超过基础伤害（v2，设计总纲第 2 节）
+	for a: Array in [[1, 1], [1, 2], [1, 3], [2, 1], [3, 2]]:
+		for d: Array in [[1, 1], [1, 2], [1, 3]]:
+			var r := CombatRule.resolve(RankValue.new(a[0], a[1]), RankValue.new(d[0], d[1]), 40)
+			assert_true(r.damage <= 40, "%s 打 %s 得 %d" % [a, d, r.damage])
+			assert_false(r.kill, "超凡对超凡不直接击杀")
