@@ -5,7 +5,7 @@ extends TestCase
 
 const DIR := "res://tests/fixtures/saves/"
 const CHAR_VERSIONS := [5, 6, 7]
-const WORLD_VERSIONS := [3, 4, 5, 6]
+const WORLD_VERSIONS := [3, 4, 5, 6, 7]
 
 var reg: TileRegistry
 var cat: ItemCatalog
@@ -14,6 +14,10 @@ var cat: ItemCatalog
 func before_each() -> void:
 	reg = SimFixture.registry()
 	cat = ItemCatalog.from_data(SimFixture.data())
+
+
+func _source_kinds() -> Dictionary:
+	return WorldSources.kinds_from_table(SimFixture.data().table("material_sources"), cat.has)[0]
 
 
 func _load(name: String) -> Dictionary:
@@ -119,7 +123,7 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 	for v: int in WORLD_VERSIONS:
 		var doc := _load("world_v%d.json" % v)
 		assert_eq(int(doc.get("version")), v)
-		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat)
+		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat, _source_kinds())
 		assert_true(r.ok, "世界 v%d 样本可读：%s" % [v, r.error])
 		if not r.ok:
 			continue
@@ -151,15 +155,25 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 			assert_eq(r.facilities.at(Vector2i(22, 52)).owner, "c_fixture")
 		else:
 			assert_eq(r.facilities.size(), 0, "v%d 迁移补空设施" % v)
+		if v >= 7:
+			assert_true(r.sources.seeded)
+			assert_eq(r.sources.size(), 2)
+			var g := r.sources.at(Vector2i(40, 70))
+			assert_true(g != null and g.kind == "source.tough_grass" and g.stock == 1 and g.progress == 30.5)
+			assert_eq(r.sources.at(Vector2i(-2, 53)).kind, "source.wind_plume", "跨接缝写法")
+		else:
+			assert_false(r.sources.seeded, "v%d 迁移：进世界时补生成产地" % v)
+			assert_eq(r.sources.size(), 0)
 
 
 func test_world_fixtures_reject_missing_structures() -> void:
 	var required := {3: ["containers"], 4: ["containers", "drops"], 5: ["containers", "drops", "zones"],
-		6: ["containers", "drops", "zones", "facilities"]}
+		6: ["containers", "drops", "zones", "facilities"],
+		7: ["containers", "drops", "zones", "facilities", "sources", "sources_seeded"]}
 	for v: int in required:
 		var good := _load("world_v%d.json" % v)
 		for k: String in required[v]:
 			var d := good.duplicate(true)
 			d.erase(k)
-			var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat)
+			var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat, _source_kinds())
 			assert_false(r.ok, "v%d 缺 %s 拒绝" % [v, k])

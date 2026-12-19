@@ -218,7 +218,7 @@ func test_world_save_v6_round_trip_and_strict_checks() -> void:
 	assert_eq(s.place_item(a, _floor(3), ALTAR, "c_1"), "")
 	s.containers.create(_floor(6), CHEST)
 	var doc: Dictionary = JSON.parse_string(JSON.stringify(WorldSave.serialize(s.grid, "", {}, s.containers, s.world_drops, s.zones, s.facilities)))
-	assert_eq(int(doc["version"]), 6)
+	assert_eq(int(doc["version"]), WorldSave.FORMAT_VERSION)
 	var gen := func(_seed: int, sh: WorldShape) -> ChunkGenerator:
 		return FlatGenerator.new(sh, GROUND, reg.index_of("tile.dense_basalt"))
 	var r := WorldSave.deserialize(doc, reg, gen, cat)

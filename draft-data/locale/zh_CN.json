@@ -56,6 +56,9 @@
     "recipe.r14": "R14 观脉盘",
     "recipe.r15": "R15 储物袋",
     "recipe.r16": "R16 归元丹",
-    "craft.panel": "制作"
+    "craft.panel": "制作",
+    "source.tough_grass": "韧草丛",
+    "source.condensed_dew": "凝露滴处",
+    "source.wind_plume": "风口蜕羽"
   }
 }
