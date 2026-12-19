@@ -56,24 +56,48 @@ func test_guarded_flips_by_side() -> void:
 	var fx := FxLayer.new()
 	fx.art = ArtManifest.load_default()
 	fx.guarded(Vector2(100, 100), 200.0)
+	var right: FxLayer.Fx = fx._fx[0]
+	assert_false(right.flip, "右侧来袭用原图")
 	fx.guarded(Vector2(100, 100), 0.0)
 	var guards: Array[FxLayer.Fx] = []
 	for f in fx._fx:
 		if f.art_id == "fx.rank_guard":
 			guards.append(f)
-	assert_eq(guards.size(), 2)
-	assert_eq(fx.count(), 4, "每次另垫一圈灵光环")
-	var right := guards[0]
-	var left := guards[1]
-	assert_false(right.flip, "右侧来袭用原图")
+	assert_eq(guards.size(), 1, "金纹同屏只留一处（第三批 A 组）")
+	var left := guards[0]
 	assert_true(left.flip, "左侧来袭水平翻转")
-	# 阶段 3 试玩反馈：放大、放慢，仍以身体中心为中心
-	assert_eq(right.scale, FxLayer.GUARD_SCALE)
-	assert_eq(right.pos, Vector2(100, 100) - Vector2(32, 32) * FxLayer.GUARD_SCALE, "身体中心减半帧（按放大后）")
-	assert_eq(fx._center_of(right), Vector2(100, 100))
-	assert_true(right.life >= 0.8, "至少显示 0.8 秒（原来 0.5 秒）")
-	fx.advance(right.life + 0.05)
+	# 第三批定稿：原尺寸、原帧率、身体中心对齐，整数像素
+	assert_eq(left.scale, 1.0)
+	assert_eq(left.fps, fx.art.fps("fx.rank_guard"))
+	assert_eq(left.pos, Vector2(100, 100) - Vector2(32, 32), "锚点 (32,32) 对准身体中心")
+	assert_eq(fx._center_of(left), Vector2(100, 100))
+	assert_true(left.life >= 0.8, "至少显示 0.8 秒（阶段 3 试玩反馈）")
+	fx.advance(left.life + 0.05)
 	assert_eq(fx.count(), 0, "播完即清除")
+	fx.free()
+
+
+func test_defense_layers_and_rebuild_cycle() -> void:
+	var fx := FxLayer.new()
+	fx.art = ArtManifest.load_default()
+	fx.guard_hit(Vector2(50, 50), 100.0)
+	fx.body_hit(Vector2(50, 50), 0.0)
+	fx.heavy_wound(Vector2(50, 80), 100.0)
+	fx.hit_spark(Vector2(10, 10), 0.0)
+	var ids := fx._fx.map(func(f: FxLayer.Fx) -> String: return f.art_id)
+	for id in ["fx.guard_hit", "fx.body_hit", "fx.heavy_wound", "fx.hit_spark"]:
+		assert_true(ids.has(id), "应播放 %s" % id)
+	var wound: FxLayer.Fx = fx._fx[ids.find("fx.heavy_wound")]
+	assert_eq(wound.pos, Vector2(50, 80) - Vector2(56, 28), "扬尘锚点 (56,28) 对准脚底")
+	fx.guard_break(Vector2(50, 50), 100.0)
+	assert_true(fx.rebuilding_fx())
+	for k in 60:
+		fx.advance(0.1)
+		assert_true(fx._rebuild.frame <= 5, "重构期间只循环 0–5")
+	fx.rebuild_done()
+	assert_eq(fx._rebuild.frame, 6)
+	fx.advance(1.0)
+	assert_false(fx.rebuilding_fx(), "收尾 6–7 播完消失")
 	fx.free()
 
 
