@@ -12,6 +12,9 @@ const FRAME_BUDGET_USEC := 3000
 const REACH_CELLS := 14.0
 const SKY_COLOR := Color("#24303f")   # 调色板“夜空蓝”
 const ZOOM_LEVELS: Array[float] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+## 世界逻辑画布 960×540（STYLE v1.2）：视口按 1920×1080 布局，镜头 1 倍时世界 1 像素 = 屏幕 2 像素（整数倍、最近邻）。
+## ZOOM_LEVELS 是相对这个基准的倍数：1 倍看到 960×540 世界像素，0.5 倍看到 1920×1080。
+const WORLD_PX_SCALE := 2.0
 const CULTIVATION_ID := "cultivation.tuifan"
 const STONE_ID := "item.lingshi.low"
 ## 纳灵、修炼时身体要基本静止（格/秒）
@@ -962,7 +965,7 @@ func _finish_autopilot() -> void:
 # ---- 镜头、光标与面板 ----
 
 func _update_camera(pos_cells: Vector2) -> void:
-	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul
+	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul * WORLD_PX_SCALE
 	_camera.position = (pos_cells + body.size * 0.5) * TileSetFactory.TILE_PX
 	_camera.offset = feel.offset / _camera.zoom.x
 
