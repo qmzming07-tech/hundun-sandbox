@@ -329,7 +329,7 @@ const REASONS := {
 	"nothing": "没有要改的格子", "same": "已是同种方块", "container": "有容器", "unbuildable": "蓝图里有不能放置的方块",
 	"space": "随身包放不下", "facility": "有设施", "no_floor": "下面要有实心方块承托",
 	"not_world": "不能放进世界", "nothing_here": "这里没有设施", "not_empty": "岩匣里还有东西，先取出来",
-	"register_failed": "登记失败", "gather": "有产物的方块要先化尘采集", "write_failed": "写入失败", "too_big": "范围太大",
+	"register_failed": "登记失败", "ids_exhausted": "这个世界的设施编号已用尽", "gather": "有产物的方块要先化尘采集", "write_failed": "写入失败", "too_big": "范围太大",
 }
 
 

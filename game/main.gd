@@ -1138,6 +1138,7 @@ const PLACE_FAIL_TEXT := {
 	"facility": "那里已有设施，放不了%s",
 	"no_floor": "%s下面要有实心方块承托",
 	"not_world": "%s不能放进世界",
+	"ids_exhausted": "这个世界的设施编号已用尽，放不了%s",
 	"in_transaction": "正在进行别的库存操作，放不了%s",
 }
 const CRAFT_FAIL_TEXT := {

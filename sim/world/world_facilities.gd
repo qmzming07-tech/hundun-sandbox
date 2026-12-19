@@ -71,6 +71,8 @@ func add_error(anchor: Vector2i, kind: String) -> String:
 		return "%s 不是设施" % kind
 	if _entries.size() >= MAX_FACILITIES:
 		return "设施已达上限 %d" % MAX_FACILITIES
+	if ids_exhausted():
+		return "设施编号已用尽"
 	var sz := catalog.world_footprint(kind)
 	if sz.x > shape.width_cells:
 		return "设施比世界还宽"
@@ -80,6 +82,12 @@ func add_error(anchor: Vector2i, kind: String) -> String:
 		if _by_cell.has(_key(c)):
 			return "与另一个设施重叠"
 	return ""
+
+
+## 下一个要分配的序号已超出合法范围（读到上限序号 MAX_SEQ 的档之后）：不能再登记新设施，否则会写出读不回来的 ID
+## （审查 0022 F1）。分配与读档用同一个范围（_seq）。
+func ids_exhausted() -> bool:
+	return _next > MAX_SEQ
 
 
 ## 登记一个设施。条件不满足时返回 null，不登记、不消耗 ID。
