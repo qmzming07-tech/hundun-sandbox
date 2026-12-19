@@ -1,0 +1,33 @@
+{
+  "packet":"0016",
+  "reviewer":"Codex",
+  "verdict":"changes_requested",
+  "summary":"PR #24 B2a，基线 5a02fb8，实作 085855a，送审头 81868d0ef789d13029bf6ed9cbce1984a6ad82256c012497d4739a76bc11349a，world-data 7e597a7。隔离执行 tools/run_tests.sh 退出 0，Godot 4.8 共 434 例零失败，绕星 3119 帧完成、脚本错误 0。独立按 R01–R16 各备恰好一份材料，位格足够时预览不改库存、提交各产出规定数量。砂岩和岩砖均在 x=-1 放置、x=宽度-1 重放被拒、托举跨缝后化尘回收，总量不变。另用无窗口 Godot 模拟面板输入与事务组合，发现误触制作和外层取消后复制方块。后者仅在嵌套调用中复现，未发现普通逐格点击复制。其余为实例数据及异常配置边界。建议修复后复审。未做长时手玩，未将 B2b 待实现内容列为缺陷。",
+  "findings":[
+    {
+      "id":"F1","severity":"major","category":"correctness","file":"game/ui/craft_panel.gd","line":81,
+      "issue":"配方按钮点击后保留焦点，空格同时绑定 jump 和 Godot 的 ui_accept。实测随身有 2 份砂岩，鼠标点击 R01 并等制作结束，按钮重新启用且仍有焦点。保持面板打开，按空格时 jump 为真，松键时又发出一次 R01 请求。第二次制作后库存从 1 砂岩、1 岩砖变为 2 岩砖，玩家只想跳跃也会消耗材料。",
+      "suggestion":"明确面板与游戏的输入归属。若面板允许边操作边移动，制作、取料和取消按钮可关闭默认键盘焦点，或显式隔离确认键与跳跃键。补真实鼠标点击、等待完成、再按下并释放空格的输入回归，确保只产生一次请求。"
+    },
+    {
+      "id":"F2","severity":"major","category":"architecture","file":"sim/session/world_session.gd","line":268,
+      "issue":"place_item 在内部 InventoryTx 中直接写世界，外层库存事务失败只能恢复物品。实测以 1 岩砖开始，在 InventoryTx.run([inv], ...) 中成功放置后返回 cancel，背包恢复为 1，世界仍有 tile.ruin_brick，化尘拆回后为 2。当前逐格入口没有包这层事务，但 B2b 组合多格操作若直接复用会造成复制，行为记录也已提前提交。",
+      "suggestion":"在提供跨库存与地形的原子操作前，明确禁止并在写入前拒绝被同一库存外层事务包裹的放置，或统一管理库存、地形和行为记录的提交与回滚。补成功放首格、次格失败后取消、跨接缝及拆回总量测试。"
+    },
+    {
+      "id":"F3","severity":"minor","category":"correctness","file":"core/craft/craft_rule.gd","line":41,
+      "issue":"shortfall、in_bags 和 fetch_from_bags 用 count 统计所有叠，remove 只消耗 plain() 叠。实测随身一份带 extra 的砂岩、装备袋中一份普通砂岩，R01 返回 missing 但缺料和袋中可取都为空，取料成功却移动 0。world_session.gd:284 同样让 place_check 返回可放，实际 place_item 返回 no_item。当前可通过带实例数据的物品构造。",
+      "suggestion":"增加可消耗数量查询，按与 remove 相同的 plain 条件统计。随身缺口、袋中可取量、实际取料和放置判定共用该查询。覆盖普通叠与实例叠混放、部分可取和空间不足回滚。"
+    },
+    {
+      "id":"F4","severity":"minor","category":"correctness","file":"sim/session/world_session.gd","line":76,
+      "issue":"构造 drops 时相同 from_tile 被后项覆盖，tools/check_draft_data.py:169 的字典推导也先覆盖再校验。实测让顺序较早的下品灵石也声明 tile.weathered_sand，后面的砂岩条目覆盖它，WorldSession.problems 仍为空。重复声明是否被发现取决于条目顺序。当前正式表未见冲突。",
+      "suggestion":"在运行时与离线检查中先逐条检测重复 from_tile，报出方块和两个物品 id，再检查 place_tile 与产物的一一对应。两种条目顺序都应报错。"
+    },
+    {
+      "id":"F5","severity":"minor","category":"correctness","file":"core/craft/recipe_book.gd","line":91,
+      "issue":"运行时解析缺少 requires 或 requires.rank 的配方时默认成凡俗位格。实测删除 R01 的 requires 后，RecipeBook.problems 为空，要求从一阶初期降为 0。离线检查已要求该字段，运行时行为与之不一致。现有 16 条配方均有声明。",
+      "suggestion":"运行时也检查 requires 为字典且明确含有效 rank，缺失或格式错时拒绝登记并给出配方 id。补缺键、错误类型及显式合法位格测试。"
+    }
+  ]
+}
