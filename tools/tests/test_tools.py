@@ -85,6 +85,23 @@ class CheckDraftDataTest(TmpDir):
         self.assertIn("seconds 必须是正数", errs)
         self.assertIn("必须是它自己", errs)
 
+    def test_duplicate_from_tile_reported_in_either_order(self):
+        for first in (True, False):
+            shutil.rmtree(self.tmp / "proj", ignore_errors=True)
+            root = self._copy_project()
+            ip = root / "draft-data" / "items.json"
+            items = json.loads(ip.read_text(encoding="utf-8"))
+            ids = [e["id"] for e in items["entries"]]
+            other = "item.lingshi.low" if first else "item.guiyuan_pill"
+            self.assertLess(ids.index("item.lingshi.low"), ids.index("item.weathered_sand"))
+            self.assertGreater(ids.index("item.guiyuan_pill"), ids.index("item.weathered_sand"))
+            for e in items["entries"]:
+                if e["id"] == other:
+                    e["from_tile"] = "tile.weathered_sand"
+            ip.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+            errs = "\n".join(check_draft_data.check(root))
+            self.assertIn("一种方块只能有一种产物", errs, f"other={other}")
+
 
 class CheckLayersTest(TmpDir):
     def test_real_project_is_clean(self):

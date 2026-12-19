@@ -88,9 +88,12 @@ func _parse(e: Dictionary, catalog: ItemCatalog) -> Recipe:
 			return null
 		r.inputs[item] = int(i["count"])
 		r.input_order.append(item)
-	var req: Variant = e.get("requires", {})
-	r.requires_rank = RankValue.from_dict((req as Dictionary).get("rank", {"rank": 0, "sub_rank": 0})) \
-		if typeof(req) == TYPE_DICTIONARY else RankValue.new()
+	# 位格要求必须明确写出，缺失不按凡俗处理（审查 0016 F5，与 tools/check_draft_data.py 一致）
+	var req: Variant = e.get("requires")
+	if typeof(req) != TYPE_DICTIONARY or not (req as Dictionary).has("rank") or typeof(req["rank"]) != TYPE_DICTIONARY:
+		_errors.append("配方 %s 缺少 requires.rank" % r.id)
+		return null
+	r.requires_rank = RankValue.from_dict(req["rank"])
 	if not r.requires_rank.is_valid():
 		_errors.append("配方 %s 的位格要求非法：%s" % [r.id, r.requires_rank.validate()])
 		return null

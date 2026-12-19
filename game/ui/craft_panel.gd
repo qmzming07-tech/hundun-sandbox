@@ -3,6 +3,8 @@ extends CanvasLayer
 ## 制作面板（B2 原型，屏幕左下，B 键开关）：列出全部配方、材料与当前能否制作，点击开始制作，可取消、可一键从袋中取料。
 ##
 ## 规格书第 2 章：背包“左下快速制作”；制作 → 用途“普通配方自动可查”；失败按原因分开显示。
+## 输入归属：面板开着时仍可移动、跳跃，所以按钮只接受鼠标，不取键盘焦点（FOCUS_NONE）；
+## 否则点过的按钮留着焦点，空格（跳跃，也是 ui_accept）会再按一次，误耗材料（审查 0016 F1）。
 ## 灰盒画法：正式布局等 B3 背包 V2 一起做。面板只读模拟层结果、发出请求信号，不自己改库存（规则在 CraftRule）。
 ## 文字每 REFRESH 秒按库存重算一次（Label 改字要重新排版，不每帧改）。
 
@@ -59,6 +61,7 @@ func _ready() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(_status)
 	_cancel = Button.new()
+	_cancel.focus_mode = Control.FOCUS_NONE
 	_cancel.text = "取消制作"
 	_cancel.pressed.connect(func() -> void: cancel_requested.emit())
 	h.add_child(_cancel)
@@ -79,12 +82,14 @@ func setup(p_session: WorldSession, p_actor: Actor, p_data: WorldData) -> void:
 	for rid in session.recipes.ids():
 		var row := HBoxContainer.new()
 		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, ROW_H)
 		b.pressed.connect(func() -> void: craft_requested.emit(rid))
 		row.add_child(b)
 		var f := Button.new()
+		f.focus_mode = Control.FOCUS_NONE
 		f.text = "取料"
 		f.tooltip_text = "从已装备的储物袋取回缺的材料"
 		f.pressed.connect(func() -> void: fetch_requested.emit(rid))

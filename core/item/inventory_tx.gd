@@ -61,6 +61,16 @@ func _covers(inv: Inventory) -> bool:
 	return inv.carry != null and _seen.has(inv.carry.get_instance_id())
 
 
+## 是否有进行中的事务覆盖了 inv（随身包或 pending）。库存以外的状态（地形、世界容器、行为记录）不在事务里，
+## 会同时改它们的操作在这种情况下必须拒绝，否则外层退回库存时世界改动留下，造成复制（审查 0016 F2）。
+static func covering(inv: Inventory) -> bool:
+	for tx: Variant in _active:
+		var t := tx as InventoryTx
+		if t._covers(inv) or t._seen.has("p%d" % inv.get_instance_id()):
+			return true
+	return false
+
+
 ## Inventory 改 pending 之前调用：凡是覆盖了它的容器、还没记 pending 的进行中事务，现在补记。
 static func note_pending_change(inv: Inventory) -> void:
 	for tx: Variant in _active:

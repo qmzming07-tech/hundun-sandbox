@@ -27,6 +27,7 @@ const PLACE_OUT_OF_WORLD := "out_of_world"     # 纵向越出世界
 const PLACE_OCCUPIED := "occupied"             # 格子里已有方块
 const PLACE_BODY := "body"                     # 会压进修士身体
 const PLACE_RANK := "rank"                     # 位格不足以放置该方块
+const PLACE_IN_TX := "in_transaction"          # 被外层库存事务包裹（地形不在事务里，退回会复制，审查 0016 F2）
 
 ## 默认的灵气浓度条目（地图数据在阶段 E 接入后由地图指定）
 const DEFAULT_AURA := "aura.barren_star"
@@ -73,6 +74,10 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 	for item: Dictionary in data.table("items"):
 		var t := registry.index_of(str(item.get("from_tile", "")))
 		if t > 0:
+			# 一种方块只能有一种产物：重复声明报错，不按条目顺序覆盖（审查 0016 F4）
+			if drops.has(t):
+				problems.append("方块 %s 同时是 %s 与 %s 的化尘产物来源" % [registry.id_of(t), drops[t], str(item["id"])])
+				continue
 			drops[t] = str(item["id"])
 	recipes = RecipeBook.from_data(data, catalog)
 	problems.append_array(recipes.problems())
@@ -256,7 +261,8 @@ func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 
 
 ## 修士 a 在 cell 放置一件 item_id（规格书第 2 章 G 建造，逐格）：地形修改的统一入口。
-## 先判全部条件、再扣一件、再落块，任何一步不成都不动库存（禁止负库存）。不能放进任何修士的身体里
+## 先判全部条件、再扣一件、再落块，任何一步不成都不动库存（禁止负库存）。不能在外层库存事务里调用
+## （返回 PLACE_IN_TX，什么都不写）：多格建造要等 B2b 的跨库存与地形原子提交。不能放进任何修士的身体里
 ## （按最短路比较，接缝两侧都算）。出手距离由调用方判断。返回原因码（PLACE_*），"" 表示放下。
 ## （耗材去重、线/矩形等工具、自伤保护区与设施放置在 B2b。）
 func place_item(a: Actor, cell: Vector2i, item_id: String) -> String:
@@ -264,6 +270,10 @@ func place_item(a: Actor, cell: Vector2i, item_id: String) -> String:
 	if reason != PLACE_OK:
 		return reason
 	var inv := a.cultivation.inventory
+	# 地形和行为记录不随库存事务退回：外层事务一旦取消，物品回包而方块留下，拆回就多一件（审查 0016 F2）。
+	# 在提供跨库存与地形的原子操作（B2b 多格建造）之前，被包裹时一律拒绝，任何东西都不写。
+	if InventoryTx.covering(inv):
+		return PLACE_IN_TX
 	var tile: int = place_tiles[item_id]
 	var err := InventoryTx.run([inv], func() -> String:
 		if not inv.remove(item_id, 1):
@@ -281,7 +291,7 @@ func place_check(a: Actor, cell: Vector2i, item_id: String) -> String:
 	if not place_tiles.has(item_id):
 		return PLACE_NOT_PLACEABLE
 	var inv := a.cultivation.inventory if a.cultivation != null else null
-	if inv == null or inv.count(item_id) < 1:
+	if inv == null or inv.consumable_count(item_id) < 1:
 		return PLACE_NO_ITEM
 	if not grid.shape.in_bounds_y(cell.y):
 		return PLACE_OUT_OF_WORLD

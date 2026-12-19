@@ -166,7 +166,16 @@ def check_b2(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]
     errors: list[str] = []
     tables = manifest.get("tables", {})
     items = {eid: e for eid, e in ids.items() if e.get("category") in ITEM_CATEGORIES}
-    from_tile = {e["from_tile"]: eid for eid, e in items.items() if "from_tile" in e}
+    # 一种方块只能有一种产物：先逐条查重复声明，报出方块与两个物品，与条目顺序无关（审查 0016 F4）
+    from_tile: dict[str, str] = {}
+    for eid, e in items.items():
+        if "from_tile" not in e:
+            continue
+        t = e["from_tile"]
+        if t in from_tile:
+            errors.append(f"{eid}：方块 {t} 已是 {from_tile[t]} 的化尘产物来源，一种方块只能有一种产物")
+            continue
+        from_tile[t] = eid
     placed: dict[str, str] = {}
     for eid, e in items.items():
         if "place_tile" not in e:

@@ -5,7 +5,8 @@ extends RefCounted
 ## 规格书：“原型制作只查随身包，试行沿用，缺料提示可一键从袋中取回。转移与制作先模拟扣料后空间，整批成功才提交。”
 ## 规则：
 ## 1. 位格：修士位格不低于配方的最早位格（初/中/后 = 一阶 sub_rank 1/2/3）才可制作；这只限制制作动作。
-## 2. 材料：只数随身包里的普通叠（装着东西的袋子、带实例数据的叠不当材料）。
+## 2. 材料：只数随身包里的普通叠（装着东西的袋子、带实例数据的叠不当材料）。缺料、袋中可取、取料与扣料
+##    全部用同一口径 consumable_count（审查 0016 F3）。
 ## 3. 提交：同一个事务里先扣全部材料、再放成品；任何一步不成整体退回（InventoryTx），不会多扣也不会多出成品。
 ##    “先扣料后空间”：扣料腾出的格子可以放成品，所以满包用掉最后一叠材料也能制作。
 ## 4. 预览与提交走同一段代码：预览在事务里试做一遍再强制退回，结论与真正提交一致。
@@ -38,7 +39,7 @@ static func rank_meets(actor: RankValue, need: RankValue) -> bool:
 static func shortfall(r: RecipeBook.Recipe, inv: Inventory) -> Dictionary:
 	var out := {}
 	for id in r.input_order:
-		var short := int(r.inputs[id]) - inv.carry.count(id)
+		var short := int(r.inputs[id]) - inv.carry.consumable_count(id)
 		if short > 0:
 			out[id] = short
 	return out
@@ -51,7 +52,7 @@ static func in_bags(r: RecipeBook.Recipe, inv: Inventory) -> Dictionary:
 	for id: String in short:
 		var have := 0
 		for b in inv.bags():
-			have += b.count(id)
+			have += b.consumable_count(id)
 		if have > 0:
 			out[id] = mini(have, int(short[id]))
 	return out
@@ -118,7 +119,7 @@ static func fetch_from_bags(r: RecipeBook.Recipe, inv: Inventory) -> Dictionary:
 		for id: String in want:
 			var left := int(want[id])
 			for b in inv.bags():
-				var take := mini(left, b.count(id))
+				var take := mini(left, b.consumable_count(id))
 				if take > 0 and b.remove(id, take):
 					left -= take
 				if left <= 0:

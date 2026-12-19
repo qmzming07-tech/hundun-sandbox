@@ -87,6 +87,15 @@ func count(id: String, include_bags: bool = false) -> int:
 	return n
 
 
+## 能当材料消耗的数量（与 remove 同一口径，只数普通叠，审查 0016 F3）；include_bags 时连同已装备袋子里的。
+func consumable_count(id: String, include_bags: bool = false) -> int:
+	var n := carry.consumable_count(id)
+	if include_bags:
+		for b in bags():
+			n += b.consumable_count(id)
+	return n
+
+
 ## 放进随身包，返回放不下的个数（调用方负责处理去向，不能悄悄丢掉；采集的三路去向在 B1）。
 func add(id: String, n: int = 1) -> int:
 	return carry.add(id, n)
