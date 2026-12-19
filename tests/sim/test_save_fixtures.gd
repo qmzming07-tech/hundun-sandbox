@@ -1,0 +1,155 @@
+extends TestCase
+## 历代存档固定样本（审查 0018 F1）：tests/fixtures/saves/ 里每个版本一份真实写出的档，只增不改。
+## 逐个读入核对关键数值；严格版本（v5 起）逐项删除当时的必填修行字段，必须拒绝，且传入的修行状态、
+## 储物、蓝图、行为记录都不变、不发信号。未登记必填表的严格版本不能自动降为宽松解析。
+
+const DIR := "res://tests/fixtures/saves/"
+const CHAR_VERSIONS := [5, 6, 7]
+const WORLD_VERSIONS := [3, 4, 5]
+
+var reg: TileRegistry
+var cat: ItemCatalog
+
+
+func before_each() -> void:
+	reg = SimFixture.registry()
+	cat = ItemCatalog.from_data(SimFixture.data())
+
+
+func _load(name: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string(DIR + name)
+	var d: Variant = JSON.parse_string(text)
+	assert_true(typeof(d) == TYPE_DICTIONARY, "样本 %s 可解析" % name)
+	return d if typeof(d) == TYPE_DICTIONARY else {}
+
+
+## 一个和样本不同的目标修行状态，用来确认失败时没被改动
+func _target() -> Cultivation:
+	var c := SimFixture.cultivation()
+	c.set_conversion_bp(6100)
+	c.lingji = 3.0
+	c.inventory.add("item.rock_brick", 2)
+	return c
+
+
+func _target_book() -> BlueprintBook:
+	var bk := BlueprintBook.new()
+	bk.put(Blueprint.capture("原有", {Vector2i(0, 0): "tile.ruin_brick"}))
+	return bk
+
+
+func test_every_character_fixture_loads_with_its_values() -> void:
+	for v: int in CHAR_VERSIONS:
+		var doc := _load("character_v%d.json" % v)
+		assert_eq(int(doc.get("version")), v, "文件名与版本一致")
+		var c := SimFixture.cultivation()
+		var log := BehaviorLog.new()
+		var bk := BlueprintBook.new()
+		var r := CharacterSave.apply(doc, c, log, bk, reg.has_id)
+		assert_eq(r.error, "", "v%d 样本可读" % v)
+		assert_eq(r.id, "c_fixture")
+		assert_eq(r.name, "样本散修")
+		assert_eq(c.conversion_bp, 8200, "v%d 修为基点" % v)
+		assert_eq(c.lingji, 37.5)
+		assert_eq(c.item_count("item.weathered_sand"), 12)
+		assert_eq(c.item_count("item.rock_brick"), 5)
+		assert_eq(c.item_count("item.lingshi.low"), 3)
+		assert_eq(log.count("dissolve.mundane"), 4)
+		if v >= 6:
+			assert_eq(c.quota.value, 0.25, "v%d 瞬时额度" % v)
+		if v >= 7:
+			assert_eq(bk.size(), 1)
+			assert_eq(bk.items[0].name, "门洞")
+			assert_eq(bk.items[0].cells.size(), 3)
+		else:
+			assert_eq(bk.size(), 0, "v%d 迁移补空蓝图表" % v)
+
+
+func test_strict_fixtures_reject_each_missing_cultivation_key() -> void:
+	for v: int in CHAR_VERSIONS:
+		var good := _load("character_v%d.json" % v)
+		var keys: Variant = CharacterSave.required_cultivation_keys(v)
+		assert_true(keys is Array and not (keys as Array).is_empty(), "v%d 登记了必填表" % v)
+		if not (keys is Array):
+			continue
+		for k: String in keys:
+			assert_true((good["cultivation"] as Dictionary).has(k), "v%d 样本本身带 %s" % [v, k])
+			var d := good.duplicate(true)
+			(d["cultivation"] as Dictionary).erase(k)
+			var c := _target()
+			var before := c.to_dict()
+			var before_inv := c.inventory.to_dict()
+			var log := BehaviorLog.new()
+			log.record("craft", 1)
+			var before_log := log.to_dict()
+			var bk := _target_book()
+			var signals := [0]
+			c.sub_rank_changed.connect(func(_o: int, _n: int) -> void: signals[0] += 1)
+			var err := CharacterSave.apply(d, c, log, bk, reg.has_id).error
+			assert_true(err != "", "v%d 缺 %s 必须拒绝" % [v, k])
+			assert_eq(c.to_dict(), before, "v%d 缺 %s：修行状态不变" % [v, k])
+			assert_eq(c.inventory.to_dict(), before_inv, "储物不变")
+			assert_eq(log.to_dict(), before_log, "行为记录不变")
+			assert_eq(bk.size(), 1, "蓝图不变")
+			assert_eq(bk.items[0].name, "原有")
+			assert_eq(signals[0], 0, "不发信号")
+
+
+func test_v6_keeps_its_own_nine_keys() -> void:
+	# 审查 0018 F1：v6 的必填表固定为当时的九项，不随当前版本的 SAVE_KEYS 变化
+	assert_eq(CharacterSave.required_cultivation_keys(6), ["realm", "conversion_bp", "lingji", "guard", "vitality",
+		"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"])
+	assert_eq(CharacterSave.required_cultivation_keys(5).size(), 8)
+
+
+func test_every_strict_version_is_registered_and_current_matches_save_keys() -> void:
+	for v in range(CharacterSave.STRICT_STRUCTURE_SINCE, CharacterSave.FORMAT_VERSION + 1):
+		assert_true(CharacterSave.required_cultivation_keys(v) is Array,
+			"角色档 v%d 必须登记必填表（升版本时在 _KEYS_BY_VERSION 加一行，并在 fixtures 加一份样本）" % v)
+	assert_eq(CharacterSave.required_cultivation_keys(CharacterSave.FORMAT_VERSION), Cultivation.SAVE_KEYS,
+		"当前版本的必填表与 Cultivation.SAVE_KEYS 一致")
+	assert_eq(CharacterSave.required_cultivation_keys(CharacterSave.FORMAT_VERSION + 1), null, "未登记的严格版本不给表")
+	for v in CHAR_VERSIONS:
+		assert_true(FileAccess.file_exists(DIR + "character_v%d.json" % v))
+	assert_true(FileAccess.file_exists(DIR + "character_v%d.json" % CharacterSave.FORMAT_VERSION), "当前角色档版本有样本")
+	assert_true(FileAccess.file_exists(DIR + "world_v%d.json" % WorldSave.FORMAT_VERSION), "当前世界档版本有样本")
+
+
+func test_every_world_fixture_loads_with_its_values() -> void:
+	for v: int in WORLD_VERSIONS:
+		var doc := _load("world_v%d.json" % v)
+		assert_eq(int(doc.get("version")), v)
+		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat)
+		assert_true(r.ok, "世界 v%d 样本可读：%s" % [v, r.error])
+		if not r.ok:
+			continue
+		assert_eq(r.id, "w_fixture")
+		assert_eq(r.world_time, 12.5)
+		assert_eq(float(r.spawn_x), 30.0)
+		assert_eq(r.grid.shape.width_chunks, 8)
+		assert_eq(r.grid.modified_chunks().size(), 1, "改过的 chunk 原样恢复")
+		assert_eq(r.containers.size(), 1)
+		var chest := r.containers.entries()[0]
+		assert_eq(chest.kind, "item.rock_chest")
+		assert_eq(chest.container.count("item.rock_brick"), 7)
+		if v >= 4:
+			assert_eq(r.drops.size(), 1)
+			assert_eq(r.drops.tally(), {"item.weathered_sand": 9})
+		else:
+			assert_eq(r.drops.size(), 0, "v3 迁移补空掉落")
+		if v >= 5:
+			assert_eq(r.zones.size(), 1)
+			var z: ProtectZones.Zone = r.zones.zones()[0]
+			assert_eq(z.owner, "c_fixture")
+			assert_true(r.zones.protects(Vector2i(0, z.y)), "跨接缝的保护区")
+		else:
+			assert_eq(r.zones.size(), 0, "v%d 迁移补空保护区" % v)
+
+
+func test_world_v5_fixture_rejects_missing_structures() -> void:
+	var good := _load("world_v5.json")
+	for k: String in ["containers", "drops", "zones"]:
+		var d := good.duplicate(true)
+		d.erase(k)
+		var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat)
+		assert_false(r.ok, "v5 缺 %s 拒绝" % k)

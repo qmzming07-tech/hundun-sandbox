@@ -69,27 +69,31 @@ func _rect_error(y0: int, w: int, h: int) -> String:
 
 ## 包含 cell 的第一块保护区（可视坐标，按环绕比较）；没有时为 null。
 func zone_at(cell: Vector2i) -> Zone:
-	var wx := shape.wrap_x(cell.x)
 	for z in _zones:
-		if cell.y < z.y or cell.y >= z.y + z.h:
-			continue
-		var dx := posmod(wx - z.x, shape.width_cells)
-		if dx < z.w:
+		if _contains(z, cell):
 			return z
 	return null
+
+
+func _contains(z: Zone, cell: Vector2i) -> bool:
+	if cell.y < z.y or cell.y >= z.y + z.h:
+		return false
+	return posmod(shape.wrap_x(cell.x) - z.x, shape.width_cells) < z.w
 
 
 func protects(cell: Vector2i) -> bool:
 	return zone_at(cell) != null
 
 
-## 删掉包含 cell 的保护区（只删 owner 自己划的）。返回是否删了。
+## 删掉包含 cell 且属于 owner 的保护区（重叠时删最后划的那块）。返回是否删了。
+## 按“包含 + 所有者”一起找，别人的区域盖在上面也不影响删自己的（审查 0018 F7）。
 func remove_at(cell: Vector2i, owner: String) -> bool:
-	var z := zone_at(cell)
-	if z == null or z.owner != owner:
-		return false
-	_zones.erase(z)
-	return true
+	for i in range(_zones.size() - 1, -1, -1):
+		var z := _zones[i]
+		if z.owner == owner and _contains(z, cell):
+			_zones.remove_at(i)
+			return true
+	return false
 
 
 func to_array() -> Array:

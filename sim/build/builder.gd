@@ -9,7 +9,8 @@ extends RefCounted
 ## 行为记录只在成功后写。被同一角色的外层库存事务包裹时拒绝（审查 0016 F2）。
 ##
 ## 计费：同一格（跨接缝两种写法）只算一次；格子里已有同种块不扣（“去重后的实际落块数”）；
-## 替换时被换掉的方块若有产物，按产物收回随身包（放不下则整批失败），没有产物的普通岩土化尘消散。
+## 替换只换掉没有产物的普通岩土（化尘消散）；有产物的方块跳过并提示先化尘采集，采集一律走 B1 的灵机与额度结算
+## （审查 0018 F2）。refund 字段保留给以后统一采集结算的替换，目前恒为空。
 ## 蓝图只存结构（Blueprint），复用时每格照常扣材料；世界容器所在的格子不能被写、不能被移动，所以蓝图与移动
 ## 都不可能复制容器或其内容。
 
@@ -21,6 +22,7 @@ const UNBUILDABLE := "unbuildable"    # 蓝图里的方块没有对应的可放�
 const SPACE := "space"                # 替换收回的产物放不下
 const WRITE_FAILED := "write_failed"
 const TOO_BIG := "too_big"
+const GATHER := "gather"              # 替换遇到有产物的方块：先化尘采集
 
 var session: WorldSession
 ## 测试用：写到第几格时模拟写入失败（-1 = 不模拟）
@@ -142,14 +144,15 @@ func _plan_items(a: Actor, p: BuildPlan, want: Dictionary, replace: bool) -> voi
 			if not _rank_ok(a, cur):
 				p.skip(k, WorldSession.PLACE_RANK)
 				continue
+			# 有产物的方块（灵石脉、砂、岩砖……）要先化尘采集：替换不收产物，也不替采集付灵机和额度（审查 0018 F2）
+			if session.drops.has(cur):
+				p.skip(k, GATHER)
+				continue
 		if _hits_body(c):
 			p.skip(k, WorldSession.PLACE_BODY)
 			continue
 		p.accept(k, tile)
 		p.cost[item] = int(p.cost.get(item, 0)) + 1
-		var back := str(session.drops.get(cur, "")) if cur != TileRegistry.AIR else ""
-		if back != "":
-			p.refund[back] = int(p.refund.get(back, 0)) + 1
 	_check_materials(a, p)
 
 
@@ -179,13 +182,14 @@ func _plan_move(a: Actor, p: BuildPlan) -> void:
 		var k := _key(c)
 		if src.has(k):
 			continue
-		var t := grid.get_fg(k.x, k.y)
-		if t == TileRegistry.AIR:
-			continue
+		# 世界容器独立于前景存在：先查容器再跳过空格，选区含容器（哪怕前景为空）整批拒绝（审查 0018 F6）
 		if session.containers != null and session.containers.at(k) != null:
 			p.error = CONTAINER
 			p.cell_reasons[k] = CONTAINER
 			return
+		var t := grid.get_fg(k.x, k.y)
+		if t == TileRegistry.AIR:
+			continue
 		if not _rank_ok(a, t):
 			p.error = WorldSession.PLACE_RANK
 			p.cell_reasons[k] = WorldSession.PLACE_RANK

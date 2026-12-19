@@ -37,6 +37,11 @@ var _move_cells: Array[Vector2i] = []
 var _move_from := Vector2i.ZERO
 var _hover := Vector2i.ZERO
 var _px := 16.0
+## 待确认计划实际依据的点（拖动起点与终点、移动的选区两端与目标、蓝图原点）。松开与确认时都按角色
+## 当时的位置重新检查这些点是否都在建造距离内（审查 0018 F4）。
+var _pend_points: Array[Vector2i] = []
+## 整体移动选区的两端（第二步定目标时一起检查）
+var _move_points: Array[Vector2i] = []
 
 
 func setup(p_session: WorldSession, p_actor: Actor, p_data: WorldData, p_items: Array[String], tile_px: float) -> void:
@@ -103,7 +108,17 @@ func cancel() -> void:
 	pending = null
 	_dragging = false
 	_move_cells.clear()
+	_move_points.clear()
+	_pend_points.clear()
 	queue_redraw()
+
+
+## 换世界或读入角色成功后调用：取消所有交互状态（拖动、移动第二步、待确认计划），保护区归属换成当前角色，
+## 蓝图序号回到第一张（旧序号可能指向上一个角色的蓝图表）。只在成功后调用，读档失败保持原状（审查 0018 F5）。
+func rebind(p_owner: String) -> void:
+	cancel()
+	owner_id = p_owner
+	bp_index = 0
 
 
 func _in_reach(c: Vector2i) -> bool:
@@ -123,13 +138,21 @@ func _shape_tool() -> BuildShape.Tool:
 	return BuildShape.Tool.SINGLE
 
 
-## 左键按下。
+## 计划依据的点是否都还在建造距离内（按环形最短距离，接缝两侧都算）。
+func _points_in_reach(points: Array[Vector2i]) -> bool:
+	for c in points:
+		if not _in_reach(c):
+			return false
+	return true
+
+
+## 左键按下。有待确认的计划时，这一下就是确认：点在哪里都只执行那份计划，按计划自己的点检查距离。
 func press(cell: Vector2i) -> void:
-	if not _in_reach(cell):
-		said.emit("太远了（建造距离 %d 格）" % int(REACH))
-		return
 	if pending != null:
 		_confirm()
+		return
+	if not _in_reach(cell):
+		said.emit("太远了（建造距离 %d 格）" % int(REACH))
 		return
 	if tool == T.SINGLE:
 		var why := session.place_item(actor, cell, item())
@@ -149,6 +172,11 @@ func release(cell: Vector2i) -> void:
 	if not _dragging:
 		return
 	_dragging = false
+	if not _in_reach(_anchor):
+		# 拖动途中人走远了：起点已不在建造距离内，整次拖动作废
+		cancel()
+		said.emit("太远了：拖动起点已超出建造距离 %d 格（什么都没做）" % int(REACH))
+		return
 	var end := cell if _in_reach(cell) else _anchor
 	var cells := BuildShape.cells(_shape_tool(), _anchor, end)
 	match tool:
@@ -173,6 +201,7 @@ func release(cell: Vector2i) -> void:
 			pending = null
 			_move_cells = cells
 			_move_from = end
+			_move_points = [_anchor, end]
 			said.emit("已选 %d 格：移动光标定位置，左键确认，右键取消" % cells.size())
 	queue_redraw()
 
@@ -205,6 +234,8 @@ func update(hover: Vector2i) -> void:
 			_update_drag(hover)
 		elif not _move_cells.is_empty():
 			pending = session.builder.plan_move(actor, _move_cells, hover - _move_from)
+			_pend_points = _move_points.duplicate()
+			_pend_points.append(hover)
 		elif tool == T.PASTE:
 			_plan_paste(hover)
 	queue_redraw()
@@ -213,6 +244,7 @@ func update(hover: Vector2i) -> void:
 func _update_drag(cell: Vector2i) -> void:
 	var end := cell if _in_reach(cell) else _anchor
 	var cells := BuildShape.cells(_shape_tool(), _anchor, end)
+	_pend_points = [_anchor, end]
 	match tool:
 		T.CAPTURE, T.ZONE, T.MOVE:
 			pending = null
@@ -229,20 +261,36 @@ var _drag_cells: Array[Vector2i] = []
 func _plan_paste(origin: Vector2i) -> void:
 	var bp := blueprint()
 	pending = session.builder.plan_paste(actor, bp, origin, mirror) if bp != null else null
+	_pend_points = [origin]
 
 
+## 换材料、换蓝图、切镜像后按**当前**选择重算待确认计划，保留选区或原点（审查 0018 F3：不能沿用旧意图）。
 func _refresh_pending() -> void:
-	if pending != null:
-		pending = session.builder._compute(actor, pending.intent())
+	if pending == null:
+		return
+	match pending.kind:
+		"place", "replace":
+			pending = session.builder.plan_place(actor, pending.cells_in, item(), pending.kind == "replace")
+		"paste":
+			_plan_paste(pending.origin)
+		_:
+			pending = session.builder._compute(actor, pending.intent())
+	queue_redraw()
 
 
 func _confirm() -> void:
 	var p := pending
+	if not _points_in_reach(_pend_points):
+		said.emit("太远了：这次建造的范围已超出建造距离 %d 格，走近再确认（什么都没扣）" % int(REACH))
+		queue_redraw()
+		return
 	var err := session.builder.commit(actor, p)
 	if err == "":
 		said.emit("已建造 %d 格，消耗 %s%s" % [p.writes.size(), cost_text(p.cost, data), ("，收回 " + cost_text(p.refund, data)) if not p.refund.is_empty() else ""])
 		pending = null
 		_move_cells.clear()
+		_move_points.clear()
+		_pend_points.clear()
 	else:
 		said.emit("没有建成：%s%s（什么都没扣）" % [reason_text(err), ("，缺 " + cost_text(p.short, data)) if not p.short.is_empty() else ""])
 	queue_redraw()
@@ -261,7 +309,7 @@ const REASONS := {
 	"no_item": "材料不够", "not_placeable": "这种物品不能放置", "out_of_world": "越出世界上下边界",
 	"occupied": "那里已有方块", "body": "会压到人", "rank": "位格不足", "in_transaction": "正在进行别的库存操作",
 	"nothing": "没有要改的格子", "same": "已是同种方块", "container": "有容器", "unbuildable": "蓝图里有不能放置的方块",
-	"space": "随身包放不下换下来的东西", "write_failed": "写入失败", "too_big": "范围太大",
+	"space": "随身包放不下换下来的东西", "gather": "有产物的方块要先化尘采集", "write_failed": "写入失败", "too_big": "范围太大",
 }
 
 

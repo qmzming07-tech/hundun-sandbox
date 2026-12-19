@@ -1,0 +1,15 @@
+# 历代存档回归样本（只增不改）
+
+每次升角色档或世界档版本，都在这里加一份**新版本**的样本；已有文件一律不改、不重新生成（审查 0018 要求）。
+`tests/sim/test_save_fixtures.gd` 逐个读入，核对关键数值，并对严格版本逐项删除必填字段、确认拒绝且目标不变。
+
+| 文件 | 版本 | 来源 |
+|---|---|---|
+| character_v5.json | 角色档 v5（A2） | 由 v7 样本去掉 blueprints 与 cultivation.gather_quota（v5 当时没有这两项） |
+| character_v6.json | 角色档 v6（B1–B2a） | 由 v7 样本去掉 blueprints |
+| character_v7.json | 角色档 v7（B2b） | 2026-12-19 用 B2b 代码写出：修为 8200 基点、灵机 37.5、额度 0.25、砂岩 12、岩砖 5、下品灵石 3、一张蓝图“门洞” |
+| world_v3.json | 世界档 v3（A2） | 由 v5 样本去掉 zones、drops |
+| world_v4.json | 世界档 v4（B1–B2a） | 由 v5 样本去掉 zones |
+| world_v5.json | 世界档 v5（B2b） | 2026-12-19 用 B2b 代码写出：种子 424242、8×6 chunk，改过两格；岩匣（7 岩砖）、世界掉落（9 砂岩，跨接缝）、一块跨接缝保护区 |
+
+更早的版本（角色档 v1–v4、世界档 v1–v2）由 `test_save_migrator.gd`、`test_item_saves.gd` 等用手写文档覆盖。

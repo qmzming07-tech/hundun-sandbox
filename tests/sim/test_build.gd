@@ -1,5 +1,5 @@
 extends TestCase
-## B2b 建造（T10）：库存与地形原子提交、批量失败完整回滚、跨接缝耗材去重、已有同种块不扣、替换收回产物、
+## B2b 建造（T10）：库存与地形原子提交、批量失败完整回滚、跨接缝耗材去重、已有同种块不扣、替换只换无产物岩土、
 ## 整体移动先验证全部源与目标、蓝图只存结构（不复制容器、每格照扣材料）、预览过期后按当前世界重算。
 
 const GROUND := 64
@@ -120,32 +120,23 @@ func test_commit_inside_outer_inventory_tx_is_refused() -> void:
 	assert_eq(_inv().count(BRICK), 2)
 
 
-func test_replace_returns_products_and_fails_whole_when_no_room() -> void:
+func test_replace_swaps_only_productless_rock() -> void:
+	# 审查 0018 F2：有产物的方块（砂、岩砖、灵石脉）要先化尘采集，替换跳过并提示；只有普通岩土被换掉消散
 	var o := _sky()
 	var cells := BuildShape.rect(o, o + Vector2i(2, 0))
-	for c in cells:
-		s.grid.set_cell(c.x, c.y, Cell.pack(sand_tile))
+	var shale := reg.index_of("tile.red_shale")
+	s.grid.set_cell(o.x, o.y, Cell.pack(sand_tile))
+	s.grid.set_cell(o.x + 1, o.y, Cell.pack(shale))
+	s.grid.set_cell(o.x + 2, o.y, Cell.pack(shale))
 	_inv().add(BRICK, 3)
 	var p := b.plan_place(a, cells, BRICK, true)
-	assert_eq(p.cost, {BRICK: 3})
-	assert_eq(p.refund, {SAND: 3}, "换下的砂岩收回")
-	# 随身包只剩 1 格且被占：扣掉 3 砖后腾出这一格，3 砂岩能放下
+	assert_eq(p.cost, {BRICK: 2})
+	assert_eq(p.refund, {}, "替换不收产物")
+	assert_eq(p.cell_reasons.get(o), Builder.GATHER, "砂岩要先采集")
 	assert_eq(b.commit(a, p), "")
-	assert_eq(_inv().carry.tally(), {SAND: 3})
-	# 再换回去，但包里放不下换下来的砖：整批失败，地形不动
-	_inv().carry.slots.resize(1)
-	_inv().carry.slots[0] = null
-	_inv().add(SAND, 3)
-	var before := _snapshot(cells)
-	var tagged := ItemStack.make(_inv().catalog, STONE, 1)
-	_inv().carry.slots.resize(2)
-	_inv().carry.slots[1] = tagged
-	tagged.extra = {"mark": 1}
-	_inv().add(SAND, 96)   # 填满第一格到 99
-	var p2 := b.plan_place(a, cells, SAND, true)
-	assert_eq(b.commit(a, p2), Builder.SPACE)
-	assert_eq(_snapshot(cells), before)
-	assert_eq(_inv().count(SAND), 99)
+	assert_eq(_inv().carry.tally(), {BRICK: 1})
+	assert_eq(Cell.fg(s.grid.get_cell(o.x, o.y)), sand_tile, "砂岩原样保留")
+	assert_eq(Cell.fg(s.grid.get_cell(o.x + 1, o.y)), brick_tile)
 
 
 func test_replace_respects_rank() -> void:
@@ -195,9 +186,7 @@ func test_move_refuses_containers_and_seal_rock() -> void:
 	s.grid.place_cell(o.x, o.y, brick_tile)
 	s.containers.create(o + Vector2i(1, 0), CHEST)
 	var cells := BuildShape.rect(o, o + Vector2i(1, 0))
-	assert_eq(b.plan_move(a, cells, Vector2i(0, -2)).error, "", "容器所在格是空气，不算源格：只移砖")
-	s.grid.place_cell(o.x + 1, o.y, brick_tile)
-	assert_eq(b.plan_move(a, cells, Vector2i(0, -2)).error, Builder.CONTAINER)
+	assert_eq(b.plan_move(a, cells, Vector2i(0, -2)).error, Builder.CONTAINER, "容器前景为空也整批拒绝（审查 0018 F6）")
 	var seal := o + Vector2i(5, 0)
 	s.grid.set_cell(seal.x, seal.y, Cell.pack(reg.index_of("tile.dimai_seal_rock")))
 	assert_eq(b.plan_move(a, [seal] as Array[Vector2i], Vector2i(0, -1)).error, WorldSession.PLACE_RANK)

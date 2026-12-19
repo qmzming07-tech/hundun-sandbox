@@ -1,0 +1,72 @@
+{
+ "kind": "character",
+ "version": 5,
+ "id": "c_fixture",
+ "name": "样本散修",
+ "difficulty": "default",
+ "start_rewards_granted": true,
+ "inventory": {
+  "version": 1,
+  "layout": "inventory.player",
+  "carry": {
+   "slots": 40,
+   "stacks": [
+    {
+     "id": "item.weathered_sand",
+     "count": 12,
+     "slot": 0
+    },
+    {
+     "id": "item.rock_brick",
+     "count": 5,
+     "slot": 1
+    },
+    {
+     "id": "item.lingshi.low",
+     "count": 3,
+     "slot": 2
+    }
+   ]
+  },
+  "equip": {
+   "apparel": {
+    "slots": 4,
+    "stacks": []
+   },
+   "artifact": {
+    "slots": 3,
+    "stacks": []
+   },
+   "storage": {
+    "slots": 1,
+    "stacks": []
+   }
+  },
+  "pending": {}
+ },
+ "cultivation": {
+  "realm": "realm.tuifan",
+  "conversion_bp": 8200,
+  "lingji": 37.5,
+  "guard": 80.0,
+  "vitality": 100.0,
+  "guard_slow_left": 0.0,
+  "body_slow_left": 0.0,
+  "rebuild_left": -1.0
+ },
+ "behavior": {
+  "version": 1,
+  "since": "new",
+  "play_seconds": 0.0,
+  "counters": {
+   "dissolve.mundane": 4
+  },
+  "milestones": [],
+  "recent": [
+   {
+    "t": 0.0,
+    "k": "dissolve.mundane"
+   }
+  ]
+ }
+}

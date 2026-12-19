@@ -46,18 +46,24 @@ class Result extends RefCounted:
 	var legacy_motion: Dictionary = {}
 
 
-## 各源版本的角色档 cultivation 必须带齐的字段（审查 0014 F1）。升版本时在这里加一行：
-## 新版本给 Cultivation.SAVE_KEYS，上一版本改成它当时的字段表，不要用“是否经过迁移”笼统判断。
+## 各源版本的角色档 cultivation 必须带齐的字段（审查 0014 F1、0018 F1）。每个严格版本（STRICT_STRUCTURE_SINCE 起）
+## 都在 _KEYS_BY_VERSION 里**固定**一份当时的字段表，不引用会随版本变化的 Cultivation.SAVE_KEYS；
+## 升版本时为新版本加一行。没登记的严格版本不会降为宽松解析，apply() 直接拒绝。
 ## v4 及更早没有严格字段表（审查 0011 前写的档），缺字段由迁移与 apply_dict 补默认值。
 const _V5_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
 	"guard_slow_left", "body_slow_left", "rebuild_left"]
+const _V6_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
+## v7（B2b）只加了顶层 blueprints，修行字段与 v6 相同
+const _V7_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
+const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: _V7_CULTIVATION_KEYS}
 
 
-static func required_cultivation_keys(source_version: int) -> Array[String]:
-	if source_version >= FORMAT_VERSION:
-		return Cultivation.SAVE_KEYS
-	if source_version == 5:
-		return _V5_CULTIVATION_KEYS
+## 源版本的必填字段表。严格版本没登记时返回 null（调用方拒绝读档，不降为宽松）。
+static func required_cultivation_keys(source_version: int) -> Variant:
+	if source_version >= STRICT_STRUCTURE_SINCE:
+		return _KEYS_BY_VERSION.get(source_version)
 	var none: Array[String] = []
 	return none
 
@@ -241,7 +247,11 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 			cultivation.reset()
 		else:
 			# 按源版本要求带齐字段（审查 0014 F1）；失败时 cultivation 不变（apply_dict 先校验后提交，审查 0011 F3）
-			r.error = cultivation.apply_dict(cd, required_cultivation_keys(source_version))
+			var keys: Variant = required_cultivation_keys(source_version)
+			if keys == null:
+				r.error = "角色档 v%d 没有登记必填字段表（不按宽松规则读）" % source_version
+				return r
+			r.error = cultivation.apply_dict(cd, keys)
 			if r.error != "":
 				return r
 		cultivation.inventory.assign_from(tmp_inv)

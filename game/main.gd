@@ -351,6 +351,8 @@ func _bind_grid() -> void:
 	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
 	_set_backdrop_levels()
+	# 换世界或换角色成功后丢掉一切建造交互状态：旧世界的拖动、移动选区、待确认计划都不能写进新世界（审查 0018 F5）
+	_build.rebind(character_id)
 
 
 func _after_teleport() -> void:
