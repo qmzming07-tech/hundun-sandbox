@@ -353,6 +353,7 @@ func _bind_grid() -> void:
 	_drops_view.shape = grid.shape
 	_facility_view.facilities = session.facilities
 	_facility_view.containers = session.containers
+	_facility_view.sources = session.sources
 	_facility_view.shape = grid.shape
 	_creature_view.field = creatures
 	_creature_view.shape = grid.shape
@@ -385,13 +386,15 @@ func _save_game() -> void:
 		bad = session.facilities.validate()
 	if bad == "":
 		bad = session.facilities.world_error(grid, session.containers)
+	if bad == "":
+		bad = session.sources.validate()
 	if bad != "":
 		_say("存档失败：" + bad)
 		return
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
 			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints), "name": character_name}},
-		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones, session.facilities), "name": world_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones, session.facilities, session.sources), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
 	})
@@ -412,7 +415,7 @@ func _enter(cid: String, wid: String) -> bool:
 	if cdoc == null or wdoc == null:
 		_say("读档失败：存档库里没有这个%s" % ("角色" if cdoc == null else "世界"))
 		return false
-	var r := WorldSave.deserialize(wdoc, registry, session.make_generator, session.catalog)
+	var r := WorldSave.deserialize(wdoc, registry, session.make_generator, session.catalog, session.source_kinds)
 	if not r.ok:
 		_say("读档失败：" + r.error)
 		return false
@@ -441,9 +444,11 @@ func _enter(cid: String, wid: String) -> bool:
 	character_name = cr.name
 	world_id = wid
 	world_name = r.name
-	session.install_grid(r.grid, r.containers, r.drops, r.zones, r.facilities)
+	session.install_grid(r.grid, r.containers, r.drops, r.zones, r.facilities, r.sources)
 	session.world_time = r.world_time
 	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
+	# v6 及更早的世界第一次进来：按地形补生成材料产地（B2c2）
+	session.ensure_sources()
 	_bind_grid()
 	if ldoc != null:
 		body.position = probe.position
@@ -697,6 +702,10 @@ func _handle_edit_input() -> void:
 			continue
 		if _player_view.anim != "cast":
 			_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, c.x + 0.5))))
+		# 产地点（韧草、凝露、风翎）：徒手收取一件，不化尘（B2c2）
+		if session.sources.at(c) != null and not session.source_blocked(c):
+			_harvest(c)
+			continue
 		power.restrained_break(c)
 	var placing := not autopilot.active and not over_ui and not power.lift.holding() and Input.is_action_pressed("place_block")
 	for c in _place_stroke.collect(placing, _hover_cell):
@@ -1149,6 +1158,21 @@ const CRAFT_FAIL_TEXT := {
 	"unknown": "没有这个配方",
 	"no_inventory": "没有储物",
 }
+
+
+func _harvest(c: Vector2i) -> void:
+	var e := session.sources.at(c)
+	var k := session.sources.kind_of(e)
+	var why := session.harvest(player, c)
+	match why:
+		"":
+			_say("收取 %s ×1（此处还剩 %d/%d）" % [data.text(k.item), e.stock, k.stock_max])
+		"empty":
+			_say("%s已采空，留根再生（约 %d 秒补一件）" % [data.text(k.item), ceili(k.regen_seconds - e.progress)])
+		"space":
+			_say("随身包放不下%s" % data.text(k.item))
+		_:
+			_say("收不了：%s" % why)
 
 
 func _say_place_fail(reason: String, item: String) -> void:
