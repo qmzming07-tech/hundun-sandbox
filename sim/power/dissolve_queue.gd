@@ -75,6 +75,7 @@ var refined := 0        ## 产物炼化的个数
 var dropped := 0        ## 产物落成世界掉落的个数
 var discarded := 0      ## 产物明确消散的个数
 var deferred := 0       ## 瞬时额度用尽、按持续速度排队的格数
+var retargeted := 0     ## 登记后格子被换成别的方块（移动、替换、托举放下），作业作废的格数
 
 var _time := 0.0
 ## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号, 是否用了瞬时额度, 登记时 cultivation.load_epoch]，按到时时刻升序
@@ -125,7 +126,7 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 				_sustain_next = maxf(_sustain_next, _time) + cultivation.quota.sustain_interval()
 				at = maxf(at, _sustain_next)
 				deferred += 1
-		_schedule(at, c, tier.tier, action, took)
+		_schedule(at, c, tier.tier, action, took, fg)
 		n += 1
 	if cultivation != null:
 		cultivation.action_expect(action, n)
@@ -270,8 +271,10 @@ func _next_local_action() -> int:
 	return _local_action
 
 
-func _schedule(at: float, c: Vector2i, tier: int, action: int, took_quota: bool = false) -> void:
-	var job := [at, c.x, c.y, tier, action, took_quota, cultivation.load_epoch if cultivation != null else 0]
+## 作业：[到时, x, y, 档位, 动作, 是否占了瞬时额度, 角色读档纪元, 登记时的前景方块]。
+## 登记时的方块决定了额度怎么扣、该不该按持续速度排队；结算时格子若已换成别的方块，作业作废（审查 0019 F1）。
+func _schedule(at: float, c: Vector2i, tier: int, action: int, took_quota: bool = false, fg: int = -1) -> void:
+	var job := [at, c.x, c.y, tier, action, took_quota, cultivation.load_epoch if cultivation != null else 0, fg]
 	# 大多数情况是按时间顺序追加；偶尔两次出手交错，才需要插入
 	if _scheduled.is_empty() or float(_scheduled[-1][0]) <= at:
 		_scheduled.append(job)
@@ -320,6 +323,13 @@ func _process_one(job: Array) -> void:
 	var fg := grid.get_fg(x, y)
 	if fg == TileRegistry.AIR:
 		_refund(job)
+		_report(action, ActionLedger.Kind.VOID)
+		return
+	# 登记后这一格被换成了别的方块（整体移动、替换、托举放下）：旧作业作废，退还额度、按落空结账。
+	# 不能按新方块结算，否则把矿脉移到已排队的玄岩格上就能绕过采集额度与持续速度（审查 0019 F1）。
+	if job.size() > 7 and int(job[7]) >= 0 and int(job[7]) != fg:
+		_refund(job)
+		retargeted += 1
 		_report(action, ActionLedger.Kind.VOID)
 		return
 	var tier: PowerTier = _tiers.get(int(job[3]))

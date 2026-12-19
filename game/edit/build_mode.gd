@@ -107,6 +107,7 @@ func toggle_mirror() -> void:
 func cancel() -> void:
 	pending = null
 	_dragging = false
+	end_far = false
 	_move_cells.clear()
 	_move_points.clear()
 	_pend_points.clear()
@@ -172,12 +173,13 @@ func release(cell: Vector2i) -> void:
 	if not _dragging:
 		return
 	_dragging = false
-	if not _in_reach(_anchor):
-		# 拖动途中人走远了：起点已不在建造距离内，整次拖动作废
+	if not _in_reach(_anchor) or not _in_reach(cell):
+		# 起点或松开处超出建造距离：整次拖动作废，不生成选区、不写入（审查 0018 F4、0019 F2）
 		cancel()
-		said.emit("太远了：拖动起点已超出建造距离 %d 格（什么都没做）" % int(REACH))
+		said.emit("太远了：拖动的%s超出建造距离 %d 格（什么都没做）" % ["起点" if not _in_reach(_anchor) else "终点", int(REACH)])
 		return
-	var end := cell if _in_reach(cell) else _anchor
+	var end := cell
+	end_far = false
 	var cells := BuildShape.cells(_shape_tool(), _anchor, end)
 	match tool:
 		T.SINGLE, T.LINE, T.RECT, T.RECT_OUTLINE, T.CIRCLE, T.REPLACE:
@@ -242,7 +244,9 @@ func update(hover: Vector2i) -> void:
 
 
 func _update_drag(cell: Vector2i) -> void:
-	var end := cell if _in_reach(cell) else _anchor
+	# 拖到建造距离外时预览停在起点并标出“终点太远”，松开会作废（审查 0019 F2）
+	end_far = not _in_reach(cell)
+	var end := _anchor if end_far else cell
 	var cells := BuildShape.cells(_shape_tool(), _anchor, end)
 	_pend_points = [_anchor, end]
 	match tool:
@@ -256,6 +260,8 @@ func _update_drag(cell: Vector2i) -> void:
 
 
 var _drag_cells: Array[Vector2i] = []
+## 拖动中光标超出建造距离（预览显示，松开即作废）
+var end_far := false
 
 
 func _plan_paste(origin: Vector2i) -> void:
@@ -286,13 +292,16 @@ func _confirm() -> void:
 		return
 	var err := session.builder.commit(actor, p)
 	if err == "":
-		said.emit("已建造 %d 格，消耗 %s%s" % [p.writes.size(), cost_text(p.cost, data), ("，收回 " + cost_text(p.refund, data)) if not p.refund.is_empty() else ""])
+		said.emit("已建造 %d 格，消耗 %s%s%s" % [p.writes.size(), cost_text(p.cost, data),
+			("，收回 " + cost_text(p.refund, data)) if not p.refund.is_empty() else "",
+			("，跳过 %d 格%s" % [_skipped_total(p), skipped_text(p)]) if not p.skipped.is_empty() else ""])
 		pending = null
 		_move_cells.clear()
 		_move_points.clear()
 		_pend_points.clear()
 	else:
-		said.emit("没有建成：%s%s（什么都没扣）" % [reason_text(err), ("，缺 " + cost_text(p.short, data)) if not p.short.is_empty() else ""])
+		said.emit("没有建成：%s%s%s（什么都没扣）" % [reason_text(err), ("，缺 " + cost_text(p.short, data)) if not p.short.is_empty() else "",
+			("，跳过 %d 格%s" % [_skipped_total(p), skipped_text(p)]) if not p.skipped.is_empty() else ""])
 	queue_redraw()
 
 
@@ -322,8 +331,11 @@ func summary() -> String:
 	if not visible:
 		return ""
 	var s := "建造：" + _status()
+	if _dragging and end_far:
+		s += "   ✗ 终点超出建造距离 %d 格，松开会作废" % int(REACH)
 	if pending != null:
-		s += "   落块 %d、跳过 %d   消耗 %s" % [pending.writes.size(), _skipped_total(pending), cost_text(pending.cost, data)]
+		s += "   落块 %d、跳过 %d%s   消耗 %s" % [pending.writes.size(), _skipped_total(pending), skipped_text(pending),
+			cost_text(pending.cost, data)]
 		if not pending.refund.is_empty():
 			s += "   收回 %s" % cost_text(pending.refund, data)
 		if pending.error != "":
@@ -331,6 +343,22 @@ func summary() -> String:
 		else:
 			s += "   左键确认 / 右键取消"
 	return s
+
+
+## 按原因列出跳过的格数，如“（有产物的方块要先化尘采集 3、已是同种方块 2）”；没有跳过时为空（审查 0019 F3）。
+static func skipped_text(p: BuildPlan) -> String:
+	if p.skipped.is_empty():
+		return ""
+	var keys := p.skipped.keys()
+	keys.sort()
+	# 需要玩家另做一步的原因排在前面
+	if keys.has(Builder.GATHER):
+		keys.erase(Builder.GATHER)
+		keys.push_front(Builder.GATHER)
+	var parts: PackedStringArray = []
+	for k: String in keys:
+		parts.append("%s %d" % [reason_text(k), int(p.skipped[k])])
+	return "（%s）" % "、".join(parts)
 
 
 static func _skipped_total(p: BuildPlan) -> int:
