@@ -157,6 +157,12 @@ func restrained_break(cell: Vector2i) -> void:
 	_seal(action)
 
 
+## 下一次以 t 档出手会用的边缘起伏种子（只读）。预览与真正出手共用它，所以预览的范围就是实际范围
+## （审查 0014 F4）。全力档每击推进一次；收敛档逐格开采固定用 0。
+func next_strike_seed(t: PowerTier) -> int:
+	return _strike_seed + 1 if t.tier == PowerTier.Tier.FULL else 0
+
+
 ## 全力：开始蓄力。蓄力期间目标跟随光标（update 里传入），蓄满后自动出手。返回是否开始。
 func begin_full(cell: Vector2i) -> bool:
 	if windup_left >= 0.0 or cooldown_left > 0.0:
@@ -173,10 +179,12 @@ func fire_full(cell: Vector2i) -> int:
 	var full := PowerTier.of(PowerTier.Tier.FULL)
 	windup_left = -1.0
 	cooldown_left = full.cooldown
-	_strike_seed += 1
+	# 用预览看到的同一个种子出手，出手后才推进（审查 0014 F4）
+	var seed := next_strike_seed(full)
+	_strike_seed = seed
 	_strike_center_px = (Vector2(cell) + Vector2.ONE * 0.5) * TileSetFactory.TILE_PX
 	var action := _next_action()
-	var n := queue.strike(cell, full, _strike_seed, action)
+	var n := queue.strike(cell, full, seed, action)
 	if creatures != null:
 		var hits := creatures.strike(Vector2(cell) + Vector2.ONE * 0.5, full.dissolve_radius, full, actor_rank, cultivation, action)
 		n += hits.size()
@@ -244,10 +252,26 @@ func lift_top_left() -> Vector2i:
 	return Vector2i((_lift_px / TileSetFactory.TILE_PX).round())
 
 
-## 存档前：把正在化尘的格子全部做完，把托举中的地形放回原处，保证存档里不缺方块。
+## 存档前：只把已经到时的化尘格做完，未到时的留在队列里照常进行（审查 0014 F2：存档不能提前完成采集）；
+## 托举中的地形放回原处，保证存档里不缺方块。存档写的额度要加回 save_quota_refund()。
 func before_save() -> void:
-	queue.flush()
+	queue.process_due()
 	cancel_lift()
+
+
+## 队列里已扣额度、尚未执行的格数：存档按这些作业没发生写（额度退还、原块仍在），读档后不会凭空完成。
+func save_quota_refund() -> float:
+	return float(queue.reserved_quota()) if queue != null else 0.0
+
+
+## 换角色或读档前（新状态都校验通过之后、覆盖当前角色之前）：丢弃队列与托举，额度退给还在的旧角色，
+## 不会退到新读入的角色身上（审查 0014 F3）。
+func discard_pending() -> void:
+	if queue != null:
+		queue.clear()
+	if lift != null:
+		lift.discard()
+	windup_left = -1.0
 
 
 ## 每帧调用。hover 为光标所在格，body 为主角（用于托举距离与碰撞避让）。
@@ -371,12 +395,18 @@ func _on_refine_full(x: int, y: int, tile: int, _t: int = 0) -> void:
 	_say_throttled("starve", "灵机满了：%s要炼化的灵机接不住，原块保留" % (describe.call(id) if describe.is_valid() else id))
 
 
+## 光标处这一档出手的采集预览（DissolveQueue.preview 的字典），用下一击的种子，所以范围与真实出手一致
+## （审查 0014 F4）。托举中或没有队列时为空字典。
+func preview(cell: Vector2i) -> Dictionary:
+	if queue == null or lift.holding():
+		return {}
+	return queue.preview(cell, tier, next_strike_seed(tier))
+
+
 ## 光标处这一档出手的采集预览（B1：分类总量、包内余位、预计灵机与去向），一行文字。
 func preview_text(cell: Vector2i) -> String:
-	if queue == null or lift.holding():
-		return ""
-	var p := queue.preview(cell, tier, _strike_seed)
-	if int(p["cells"]) == 0:
+	var p := preview(cell)
+	if p.is_empty() or int(p["cells"]) == 0:
 		return ""
 	var name := func(id: String) -> String: return describe.call(id) if describe.is_valid() else id
 	var parts: PackedStringArray = []

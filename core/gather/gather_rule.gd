@@ -82,12 +82,14 @@ static func breaks_block(r: Route) -> bool:
 ## products：产物 id → 格数；no_product：没有产物的可化尘格数；blocked：位格挡下的格数；
 ## bag：随身包（carry）的**副本**（预览会往里试放，调用方不要传真身）；refine_room：灵机还能接收多少；
 ## refine_gain(item_id) -> float：一个产物炼化所得；category(item_id) -> String。
+## costs（可省）：产物 id → 每格化尘花费的数组（与 products 的格数对应，缺的按 0）。
 ## 返回 {"keep": {id: n}, "refine": {id: n}, "refine_gain": float, "discard": {id: n}, "dissipate": n,
-##       "world_drop": {id: n}, "keep_block": {id: n}, "blocked": n, "bag_free": 随身包剩余空格数}
+##       "world_drop": {id: n}, "keep_block": {id: n}, "blocked": n, "bag_free": 随身包剩余空格数,
+##       "product_cost": 会真正化掉原块的产物格的花费合计（KEEP_BLOCK 保留原块、不扣费，不计入，审查 0014 F5）}
 static func preview(preset: Dictionary, products: Dictionary, no_product: int, blocked: int, bag: ItemContainer,
-		refine_room: float, refine_gain: Callable, category: Callable) -> Dictionary:
+		refine_room: float, refine_gain: Callable, category: Callable, costs: Dictionary = {}) -> Dictionary:
 	var out := {"keep": {}, "refine": {}, "refine_gain": 0.0, "discard": {}, "dissipate": maxi(0, no_product),
-		"world_drop": {}, "keep_block": {}, "blocked": maxi(0, blocked), "bag_free": 0}
+		"world_drop": {}, "keep_block": {}, "blocked": maxi(0, blocked), "bag_free": 0, "product_cost": 0.0}
 	var room := maxf(0.0, refine_room)
 	var ids := products.keys()
 	ids.sort()
@@ -100,6 +102,10 @@ static func preview(preset: Dictionary, products: Dictionary, no_product: int, b
 			var key: String = ROUTE_IDS[r]
 			if out[key] is Dictionary:
 				out[key][id] = int(out[key].get(id, 0)) + 1
+			if breaks_block(r):
+				var cl: Array = costs.get(id, [])
+				if i < cl.size():
+					out["product_cost"] = float(out["product_cost"]) + float(cl[i])
 			match r:
 				Route.KEEP:
 					bag.add(id, 1)

@@ -115,6 +115,7 @@ func problems() -> PackedStringArray:
 
 ## 回到开局状态（新角色）。
 func reset() -> void:
+	load_epoch += 1
 	conversion_bp = start_bp()
 	vitals.reset()
 	if inventory != null:
@@ -604,7 +605,13 @@ func to_dict() -> Dictionary:
 	return d
 
 
-## 当前版本存档里 cultivation 必须有的字段（审查 0011 F2）
+## 读档或重置（换了一个角色状态）的次数。化尘队列登记作业时记下它，退还瞬时额度前核对：
+## 旧角色的作业不能把额度退给新读入的角色（审查 0014 F3）。不存档。
+var load_epoch := 0
+
+
+## 当前版本存档里 cultivation 必须有的字段（审查 0011 F2）。旧版本各自必须有哪些见
+## CharacterSave.required_cultivation_keys。
 const SAVE_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
 	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
 
@@ -612,15 +619,15 @@ const SAVE_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "
 ## 从存档恢复。返回错误信息，空字符串表示成功。
 ## 先在局部变量与临时 Vitals 里完成全部解析和校验，全部合法才一次性写入自己；失败时什么都不改，
 ## 不发 sub_rank_changed，炼化等瞬态计时也保持原样（审查 0011 F3）。
-## require_all：当前版本的文档（没经过迁移）必须带齐 SAVE_KEYS，缺字段拒绝，不按默认值补（审查 0011 F2）；
-## 从旧版本迁移来的文档才按默认值补缺。
-func apply_dict(d: Variant, require_all: bool = false) -> String:
+## required：文档必须带齐的字段，缺一个就拒绝，不按默认值补（审查 0011 F2）。由调用方按文档的
+## 源版本给出（CharacterSave.required_cultivation_keys）：当前版本给 SAVE_KEYS，v5 给它当时就有的
+## 八项（审查 0014 F1），v4 及更早给空数组、按默认值补缺。
+func apply_dict(d: Variant, required: Array[String] = []) -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return "修行状态格式错误"
-	if require_all:
-		for k: String in SAVE_KEYS:
-			if not (d as Dictionary).has(k):
-				return "修行状态缺少 %s" % k
+	for k: String in required:
+		if not (d as Dictionary).has(k):
+			return "修行状态缺少 %s" % k
 	# 大境界随存档持久化：读到本版本不支持的境界时拒绝，不把它截回蜕凡（审查 0004 F13）
 	var saved_realm := str(d.get("realm", ""))
 	if saved_realm != "" and saved_realm != str(realm.get("id", "")):
@@ -645,7 +652,7 @@ func apply_dict(d: Variant, require_all: bool = false) -> String:
 	var terr := nv.apply_timers(d)
 	if terr != "":
 		return terr
-	# 瞬时额度（v6）：旧档没有这项时按满额（迁移来的文档才允许缺，require_all 已拦住当前版本缺字段）
+	# 瞬时额度（v6）：v5 及更早的档没有这项时按满额（只发生一次；required 已拦住 v6 缺字段）
 	var qv := quota.max_value
 	if d.has("gather_quota"):
 		var qerr := BurstQuota.value_error(d["gather_quota"])
@@ -664,6 +671,7 @@ func apply_dict(d: Variant, require_all: bool = false) -> String:
 	vitals.body_since_hurt = nv.body_since_hurt
 	vitals.rebuild_left = nv.rebuild_left
 	quota.value = qv
+	load_epoch += 1
 	refine_left = -1.0
 	condense_left = -1.0
 	_convert_credit = 0.0

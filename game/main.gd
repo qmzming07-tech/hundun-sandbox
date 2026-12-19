@@ -354,8 +354,8 @@ func _save_game() -> void:
 		_say("存档失败：" + bad)
 		return
 	var err := store.commit({
-		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior),
-			"name": character_name}},
+		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
+			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund()), "name": character_name}},
 		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
@@ -394,6 +394,8 @@ func _enter(cid: String, wid: String) -> bool:
 		if err != "":
 			_say("读档失败：" + err)
 			return false
+	# 全部校验通过：先丢弃旧队列（额度退给旧角色），再覆盖当前角色（审查 0014 F3）
+	power.discard_pending()
 	cultivation.apply_dict(probe_cult.to_dict())
 	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
@@ -434,6 +436,7 @@ func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int)
 		# 新角色：开局状态与行为历史只在这里发一次（换世界不重发）
 		character_id = SaveStore.new_id("c")
 		character_name = new_name
+		power.discard_pending()
 		cultivation.reset()
 		player.behavior.apply_dict({})
 	if wid == "":
@@ -461,6 +464,7 @@ func _load_character_only(cid: String) -> bool:
 	if cr.error != "":
 		_say("读取角色失败：" + cr.error)
 		return false
+	power.discard_pending()
 	cultivation.apply_dict(probe_cult.to_dict())
 	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())

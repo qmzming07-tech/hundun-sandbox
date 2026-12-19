@@ -74,7 +74,7 @@ var discarded := 0      ## 产物明确消散的个数
 var deferred := 0       ## 瞬时额度用尽、按持续速度排队的格数
 
 var _time := 0.0
-## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号, 是否用了瞬时额度]，按到时时刻升序
+## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号, 是否用了瞬时额度, 登记时 cultivation.load_epoch]，按到时时刻升序
 var _scheduled: Array = []
 ## 已到时、等待调度器处理的格子
 var _ready: Array = []
@@ -140,7 +140,26 @@ func pending() -> int:
 	return _scheduled.size() + _ready.size()
 
 
-## 立即处理全部（存档前、测试用），不经过调度器。
+## 立即处理已经到时的格子（存档前），不经过调度器。未到时的格子留在队列里照常等待：
+## 存档不得提前完成未来的采集，否则保存一下就能绕过持续速度（审查 0014 F2）。
+func process_due() -> void:
+	_release_due()
+	while not _ready.is_empty():
+		_process_one(_ready.pop_front())
+	scheduler.cancel(TASK_KEY)
+
+
+## 还在队列里、已经扣了瞬时额度的格数。存档写的是“这些作业都没发生”的状态：额度按退还后写，
+## 原块还在网格里；读档后这些作业不存在（审查 0014 F2）。
+func reserved_quota() -> int:
+	var n := 0
+	for job: Array in _scheduled + _ready:
+		if _owns(job) and bool(job[5]):
+			n += 1
+	return n
+
+
+## 立即处理全部，不管到没到时（只给测试用；存档用 process_due）。
 func flush() -> void:
 	for job: Array in _scheduled:
 		_ready.append(job)
@@ -154,7 +173,8 @@ func flush() -> void:
 func clear() -> void:
 	if cultivation != null:
 		for job: Array in _scheduled + _ready:
-			cultivation.action_cancel(int(job[4]), 1)
+			if _owns(job):
+				cultivation.action_cancel(int(job[4]), 1)
 			_refund(job)
 	_scheduled.clear()
 	_ready.clear()
@@ -180,7 +200,7 @@ func _category(item_id: String) -> String:
 
 ## 预览一次出手（不改任何状态）：范围内可作用对象的分类总量、包内余位、预计灵机与去向。
 ## 返回 GatherRule.preview 的字典，另加 "preset"（预设 id）、"cells"（范围内非空格数）、"cost"（预计灵机花费）、
-## "lingji"（当前灵机）、"instant"（瞬时额度能立刻处理的格数）、"queued"（要按持续速度排队的格数）。
+## "lingji"（当前灵机），"cost" 不含保留原块的格、"instant"（瞬时额度能立刻处理的格数）、"queued"（要按持续速度排队的格数）。
 func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var preset := preset_for(tier)
 	var pat := BlastPattern.disc(tier.dissolve_radius, tier.wave_speed, tier.edge_jitter, seed)
@@ -188,7 +208,8 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var no_product := 0
 	var blocked := 0
 	var cells := 0
-	var cost := 0.0
+	var cost := 0.0          # 没有产物的格：化尘就扣
+	var costs := {}          # 产物 id → 每格花费；按去向决定扣不扣（审查 0014 F5）
 	var with_product := 0
 	for i in pat.size():
 		var c: Vector2i = center + pat.offsets[i]
@@ -202,19 +223,23 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 		if not r.takes_effect():
 			blocked += 1
 			continue
-		cost += r.cost
 		var item := str(drops.get(fg, ""))
 		if item == "":
+			cost += r.cost
 			no_product += 1
 		else:
 			products[item] = int(products.get(item, 0)) + 1
+			if not costs.has(item):
+				costs[item] = []
+			(costs[item] as Array).append(r.cost)
 			with_product += 1
 	var bag: ItemContainer = cultivation.inventory.carry.clone() if cultivation != null and cultivation.inventory != null else null
 	var room := cultivation.lingji_room() if cultivation != null else 0.0
-	var out := GatherRule.preview(preset, products, no_product, blocked, bag, room, _refine_gain, _category)
+	var out := GatherRule.preview(preset, products, no_product, blocked, bag, room, _refine_gain, _category, costs)
 	out["preset"] = str(preset.get("id", ""))
 	out["cells"] = cells
-	out["cost"] = cost
+	# 只计会真正化掉原块的格：保留原块（包满、灵机接不住）的格结算时不扣费（审查 0014 F5）
+	out["cost"] = cost + float(out["product_cost"])
 	out["lingji"] = cultivation.lingji if cultivation != null else 0.0
 	var instant := with_product
 	if not GatherRule.is_destroy(preset) and cultivation != null:
@@ -230,7 +255,7 @@ func _next_local_action() -> int:
 
 
 func _schedule(at: float, c: Vector2i, tier: int, action: int, took_quota: bool = false) -> void:
-	var job := [at, c.x, c.y, tier, action, took_quota]
+	var job := [at, c.x, c.y, tier, action, took_quota, cultivation.load_epoch if cultivation != null else 0]
 	# 大多数情况是按时间顺序追加；偶尔两次出手交错，才需要插入
 	if _scheduled.is_empty() or float(_scheduled[-1][0]) <= at:
 		_scheduled.append(job)
@@ -259,9 +284,15 @@ func _step() -> bool:
 	return _ready.is_empty()
 
 
+## 作业登记之后 cultivation 读过档或重置过，就不再属于当前角色（审查 0014 F3）。
+func _owns(job: Array) -> bool:
+	return cultivation != null and (job.size() <= 6 or int(job[6]) == cultivation.load_epoch)
+
+
 ## 这一格用了瞬时额度却没有处理成（落空、挡下、保留原块、取消）：退还那 1 格额度。
+## 只退给登记作业时的那个角色状态。
 func _refund(job: Array) -> void:
-	if cultivation != null and job.size() > 5 and bool(job[5]):
+	if _owns(job) and job.size() > 5 and bool(job[5]):
 		cultivation.quota.value = minf(cultivation.quota.max_value, cultivation.quota.value + 1.0)
 		job[5] = false
 

@@ -1,6 +1,6 @@
 # 交接：当前状态与下一步（新会话从这里开始）
 
-更新：2026-12-18（Claude，B1 飞行与采集完成，等 Codex 审查 0014 与作者审 PR）。每完成一步就更新本文件。
+更新：2026-12-19（Claude，Codex 审查 0014 五条已修复，等复审 0015；PR #22 暂不合并）。每完成一步就更新本文件。
 
 ## 先读什么
 
@@ -27,6 +27,7 @@
 | A2 二次修复 | Codex 复审 0011 五条全部修复（缺 contents/装备位拒绝、v5 修行字段必填、修行读档先校验后提交、事务覆盖 pending、回滚恢复 extra 引用），答复 `docs/audit/0011-response.md`，复审包 0012（基准 2809ae8，结论放 `review/results/0012.json`） | 续推在 PR #21 分支；PR #20、#21 等复审通过再合并，先合 #21 |
 | A2 三次修复 | Codex 复审 0012 F1：v2–v4 旧角色档的空或缺失 `cultivation` 拒绝读档（只有 v1 迁移按开局），答复 `docs/audit/0012-response.md`，复审 0013 通过 | #21 → #20，2026-12-18 已合并 |
 | B1 | 飞行收支与采集去向（T06、T08）：`FlightRule`（常速最低浓度净零、高速付不起降回常速、施法另扣、不撞穿）、灵气浓度表 `aura.json`、采集预设 `gather.json` 与 `GatherRule`（保留/炼化/明确消散，主动采集满包留原块，全力破坏落地）、HUD 采集预览、瞬时额度 `BurstQuota`、世界掉落 `WorldDrops`（取代 pending 接新产出，靠近拾取）、凝聚（Z）与炼化上限 `refine_cap`、灵机去处 `LingjiSink`；角色档 v6、世界档 v4。规则说明 `docs/rules-draft/flight_gather.md`，ADR 0013，审查包 0014 | 见 ADR 0013 |
+| B1 修复 | Codex 审查 0014 五条全部修复：角色档按源版本校验（v5 原有八项必填、只补 gather_quota）、存档不提前完成未到时的采集（额度按未执行退还写）、读档前先清旧队列且作业带归属、全力预览与出手共用下一击种子、预览花费排除保留原块。答复 `docs/audit/0014-response.md`，复审包 0015（基准 66a5ec3，结论放 `review/results/0015.json`） | 续推在 PR #22 分支 |
 
 设定仓库 PR hundun-lore#2（措辞）要等 hundun-lore#1（CI 修复）合并后再合；合并并打标签后，再更新游戏仓库的子模块指针。
 
@@ -48,6 +49,6 @@ UI 和美术跟着各步做，正式 UI 美术等 2c 布局定下后再画。Ast
 
 - 一个会话只做一步。做完后更新本文件和项目记忆，下一步开新会话。
 - 改动后先只跑相关测试（`--filter=`），提交前再跑一次完整的 `tools/run_tests.sh`。
-- 审查包用 `tools/make_review_packet.py --id <编号>`。编号不要与 `review/results/` 里已有的结论重复（0004 已被占用，第 1a 步用 0005，1b 用 0006，1c 用 0007，A1 用 0008，A1 修复用 0009，A2 用 0010，A2 修复用 0011，A2 二次修复用 0012，A2 三次修复用 0013，B1 用 0014）。
+- 审查包用 `tools/make_review_packet.py --id <编号>`。编号不要与 `review/results/` 里已有的结论重复（0004 已被占用，第 1a 步用 0005，1b 用 0006，1c 用 0007，A1 用 0008，A1 修复用 0009，A2 用 0010，A2 修复用 0011，A2 二次修复用 0012，A2 三次修复用 0013，B1 用 0014，B1 修复用 0015）。
 - 扩展约定（作者要求）：内容走数据表（物品、布局、怪物、境界），系统按注册表/接口挂接，存档带版本号并注册迁移函数，旧档迁移失败时报具体原因、原档不动。
 - 容器里的 Godot：从 github.com/godotengine/godot/releases/download/4.8-stable/ 下载 linux.x86_64.zip，解压后链接到 /usr/local/bin/godot；第一次运行先执行 `godot --headless --path . --import`。
