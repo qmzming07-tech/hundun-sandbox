@@ -186,13 +186,32 @@ func _draw() -> void:
 
 ## 帧的左上角相对碰撞盒左上角的偏移（面朝右时）。
 func frame_offset() -> Vector2:
-	var id := ART_PREFIX + anim
+	return frame_offset_of(anim)
+
+
+func frame_offset_of(name: String) -> Vector2:
+	var id := ART_PREFIX + name
 	var fs := Vector2(art.frame_size(id))
-	if anim in GROUND_ANIMS:
+	if name in GROUND_ANIMS:
 		var a := art.vec2(id, "anchor_px", Vector2(fs.x * 0.5, fs.y))
 		return Vector2(size_px.x * 0.5, size_px.y) - a
 	var c := art.vec2(id, "body_center_px", fs * 0.5)
 	return size_px * 0.5 - c
+
+
+## 动画 name 的帧内点 key（如 hurt 的 hit_px、cast 的 hands_px）在世界中的位置（像素，按当前朝向翻转）。
+## 没有素材或没有登记该点时返回 fallback。
+func art_point(name: String, key: String, fallback: Vector2) -> Vector2:
+	if not _has_anim(name):
+		return fallback
+	var id := ART_PREFIX + name
+	var p := art.vec2(id, key, Vector2(-1, -1))
+	if p.x < 0.0:
+		return fallback
+	var local := frame_offset_of(name) + p   # 相对碰撞盒左上角，面朝右
+	if facing < 0:
+		local.x = size_px.x - local.x
+	return position + local
 
 
 func _draw_sprite(off: float) -> void:

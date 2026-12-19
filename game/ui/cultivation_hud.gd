@@ -43,6 +43,9 @@ var flash_left := 0.0
 const BANNER_FADE := 0.8
 const BANNER_SIZE := 44
 
+## 正式状态区（StatusHud）接管三条、境界环与数值时为 true：本层只保留突破大字与活动提示
+var compact := false
+
 var banner_left := 0.0
 var _banner_total := 0.0
 var _canvas: Control
@@ -100,14 +103,18 @@ func refresh(delta: float) -> void:
 		rank_text, conversion_text if conversion_text != "" else Cultivation.format_bp(Cultivation.bp_from_fraction(conversion)), "（阶段上限）" if conversion >= stage_cap - 1e-6 else "",
 		floori(lingji), roundi(capacity),
 		"重构中" if guard_rebuilding else "%d / %d" % [ceili(guard), roundi(max_guard)], ceili(vitality), roundi(max_vitality), stones, act]
+	if compact:
+		text = act
 	if text != _last_text:
 		_last_text = text
 		_label.text = text
-	_label.position = Vector2(vp.x - WIDTH - MARGIN, MARGIN)
+	_label.position = Vector2(vp.x - WIDTH - MARGIN, MARGIN) if not compact else Vector2(vp.x * 0.5 - 40, vp.y * 0.62)
 	_canvas.queue_redraw()
 
 
 func _draw_bars() -> void:
+	if compact:
+		return
 	var vp := _canvas.get_viewport_rect().size
 	var x := vp.x - WIDTH - MARGIN
 	var line_h := 18.0
