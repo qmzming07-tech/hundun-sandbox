@@ -15,8 +15,13 @@ SUPERNATURAL_COLORS = {"灵石青", "灵光", "封岩紫", "封纹", "超凡金�
 WORLD_PREFIXES = {"tile", "item", "creature"}
 ART_PREFIXES = {"char", "bg", "fx", "ui"}
 WALL_SUFFIX = "@wall"
-## 各类别可用的扩展色组（核心色永远可用）
-PREFIX_GROUP = {"tile": "terrain", "char": "character", "bg": "backdrop"}
+## 地脉等大图案（v1.2）：@macro2 = 2×2 格（32×32），@macro3 = 3×3 格（48×48），每张若干个静态变体横排
+MACRO_SUFFIXES = {"@macro2": 2, "@macro3": 3}
+## 各类别可用的扩展色组（核心色永远可用）。creature 只开放 palette.json 里 creature 组列出的既有凡俗地形色（v1.2）
+PREFIX_GROUP = {"tile": "terrain", "char": "character", "bg": "backdrop", "creature": "creature"}
+## 游戏自有数据表（draft-data/）：物品与生灵的 id 在这里，不在设定仓库
+DRAFT = ROOT / "draft-data"
+DRAFT_TABLES = ("items.json", "creatures.json")
 
 sys.path.insert(0, str(WORLD / "tools"))
 
@@ -40,8 +45,22 @@ def palette_rgb(path: Path = PALETTE) -> dict[tuple[int, int, int], str]:
     return {hex_to_rgb(c["hex"]): c["name"] for c in load_palette(path)}
 
 
+def suffix_of(asset_id: str) -> str:
+    """方块素材的后缀（@wall、@macro2、@macro3），没有返回空串。"""
+    for suf in (WALL_SUFFIX, *MACRO_SUFFIXES):
+        if asset_id.endswith(suf):
+            return suf
+    return ""
+
+
 def parent_id(asset_id: str) -> str:
-    return asset_id[: -len(WALL_SUFFIX)] if asset_id.endswith(WALL_SUFFIX) else asset_id
+    """素材对应的数据 id：方块去掉后缀；生灵动画 creature.<id>.<动作> 取前两段。"""
+    suf = suffix_of(asset_id)
+    if suf:
+        return asset_id[: -len(suf)]
+    if asset_id.startswith("creature."):
+        return ".".join(asset_id.split(".")[:2])
+    return asset_id
 
 
 def group_for(asset_id: str) -> str:
@@ -73,6 +92,8 @@ def allowed_sizes(asset_id: str) -> str | None:
 ## 方块图集：64×96（16 种四邻掩码 + 8 张内部变体）；背景墙 64×64（只有 16 种掩码）
 TILE_ATLAS = (64, 96)
 WALL_ATLAS = (64, 64)
+## 物品图标：v1.2 起正式规格 24×24（28×28 格内四周各留 2）；16、32 为旧规格，仍接受
+ICON_SIZES = {(16, 16), (24, 24), (32, 32)}
 
 
 def size_ok(asset_id: str, w: int, h: int) -> bool:
@@ -83,12 +104,30 @@ def size_ok(asset_id: str, w: int, h: int) -> bool:
     if kind == "tile":
         return (w, h) in {(16, 16), TILE_ATLAS}
     if kind == "icon":
-        return (w, h) in {(16, 16), (32, 32)}
+        return (w, h) in ICON_SIZES
     if kind == "creature":
         return w > 0 and h > 0 and w % 16 == 0 and h % 16 == 0
     return False
 
 
-def world_entries(world: Path = WORLD) -> dict[str, dict]:
+def world_entries(world: Path = WORLD, draft: Path | None = DRAFT) -> dict[str, dict]:
+    """设定仓库条目 + 游戏自有数据表（物品、生灵）。同 id 以设定仓库为准。"""
     from lorelib import iter_entries  # type: ignore
-    return {e.data["id"]: e.data for e in iter_entries(world) if "id" in e.data}
+    out: dict[str, dict] = {}
+    if draft is not None:
+        for name in DRAFT_TABLES:
+            f = draft / name
+            if f.exists():
+                for e in json.loads(f.read_text(encoding="utf-8")).get("entries", []):
+                    if "id" in e:
+                        out[e["id"]] = e
+    out.update({e.data["id"]: e.data for e in iter_entries(world) if "id" in e.data})
+    return out
+
+
+def pending_ids(path: Path = MANIFEST) -> dict[str, dict]:
+    """art/manifest.json 的 pending_ids：数据表还没建、但美术已定稿的 id（如 C1 前的生灵），
+    值至少含 is_mundane，用于超凡色检查。数据表建好后应删除对应条目。"""
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8")).get("pending_ids", {})
