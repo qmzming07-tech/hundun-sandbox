@@ -1,0 +1,44 @@
+{
+  "packet": "0021",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #26 B2c1，基线 a22ca15，实作 6eb55e7，送审头 a8ed067145bc31add7c1cf3e37c84c2a9135b1ea926a0cc601d3e547820b4794。隔离运行 tools/run_tests.sh，510 例零失败，绕星通过。另测 v5 迁移得到空设施表，符合预期。独立规则层测试复现岩匣回滚丢物和 v6 校验缺口，建议修复后复审。未手动验收画面，岩匣事务问题通过公开规则接口复现，存取界面尚未接入。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "blocker",
+      "category": "correctness",
+      "file": "sim/build/facility_placer.gd",
+      "line": 109,
+      "issue": "拆除只检查操作者库存是否处于事务中，漏掉岩匣自身。在有一盏灯的岩匣上执行 InventoryTx.run([box.container], ...)，回调中取走灯、用未被事务覆盖的角色拆箱，再返回错误。实测拆除成功，回滚后角色包里有一个岩匣，世界登记已消失，灯只恢复到脱离世界的容器对象，世界物品账为空。此时存档会丢灯。",
+      "suggestion": "给 InventoryTx 增加按 ItemContainer 查询活动快照的接口。若任一外层事务覆盖目标岩匣，拆除应在发物和注销前返回 in_transaction。补测仅覆盖箱子、另一角色拆箱再回滚，断言登记、内容、角色库存和行为记录均未改变。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 385,
+      "issue": "写档前分别验证容器、掉落和设施，遗漏跨表重叠。通过底层 facilities.add 与 containers.create 在 (30,63) 同格登记灯和岩匣，三项 validate 均返回空串，但序列化结果立即读回就报设施 wf_1 与世界容器 wc_2 重叠。正常放置有防护，底层登记造成的异常状态仍可通过写档前检查。",
+      "suggestion": "将设施与容器占地冲突检查提取为读写共用的校验，在提交存档前调用。补测跨接缝归息台的非锚点与箱子重叠时拒写，原存档保持可读。"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/save/world_save.gd",
+      "line": 265,
+      "issue": "v6 读档遍历设施占地只检查容器，未检查前景。平地生成器地面高度 64，把灯坐标填为 [30,64]，实测读档成功且该格前景为 4（空气为 0）。这使正常放置禁止的实心块与设施共格状态进入世界。",
+      "suggestion": "在地形差分恢复后逐格检查设施占地前景，写档前复用相同检查。覆盖锚点和跨接缝第二格埋入前景的坏档，同时保留下方承托被移除后仍可读档的规则。"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/world/world_facilities.gd",
+      "line": 160,
+      "issue": "v6 设施条目缺少 owner 时第 171 行默认补空串，丢失放置者信息却仍加载成功。ID 后缀只检查 is_valid_int，实测 wf_-1 也被接受，与从 1 开始的生成规则不一致。",
+      "suggestion": "显式检查 owner 存在且为字符串，保留显式空串的兼容性。限定 ID 为规范正整数序号并检查递增边界，补测缺字段、负号、零和越界序号。"
+    }
+  ]
+}
