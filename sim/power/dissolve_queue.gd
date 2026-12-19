@@ -59,6 +59,8 @@ var catalog: ItemCatalog = null
 var presets: Dictionary = {}
 ## 世界掉落；为 null 时破坏动作的产物退回入包（放不下进待领取，测试用）
 var world_drops: WorldDrops = null
+## 自伤保护区（B2b）：范围出手（全力档）跳过保护区内的格子；逐格化尘是主动改建，照常作用。null 表示没有
+var zones: ProtectZones = null
 
 ## 累计统计
 var spent := 0          ## 按格消耗的灵机（被挡下的出手消耗记在 cultivation.blocked_spent_total）
@@ -68,6 +70,7 @@ var starved := 0        ## 灵机不足没化尘的格数
 var bag_full := 0       ## 随身包放不下产物、没化尘的格数
 var refine_full := 0    ## 灵机接不住炼化所得、没化尘的格数
 var collected := 0      ## 产物入包的个数
+var protected := 0      ## 全力出手因自伤保护区跳过的格数
 var refined := 0        ## 产物炼化的个数
 var dropped := 0        ## 产物落成世界掉落的个数
 var discarded := 0      ## 产物明确消散的个数
@@ -109,6 +112,9 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 		var fg := grid.get_fg(c.x, c.y)
 		if fg == TileRegistry.AIR:
 			continue
+		if _shielded(c, tier):
+			protected += 1
+			continue
 		var at := _time + pat.delays[i]
 		var took := false
 		if gather and cultivation != null and str(drops.get(fg, "")) != "" \
@@ -127,6 +133,11 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 			cultivation.action_seal(action)
 	_release_due()
 	return n
+
+
+## 范围出手（全力档）落在自伤保护区里的格子不处理：不排队、不扣额度、不计花费（规格书“免费划定自伤保护区”）。
+func _shielded(c: Vector2i, tier: PowerTier) -> bool:
+	return zones != null and tier.is_area() and zones.protects(c)
 
 
 ## 推进时钟，把到时的格子交给调度器。
@@ -211,12 +222,16 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var cost := 0.0          # 没有产物的格：化尘就扣
 	var costs := {}          # 产物 id → 每格花费；按去向决定扣不扣（审查 0014 F5）
 	var with_product := 0
+	var shielded := 0
 	for i in pat.size():
 		var c: Vector2i = center + pat.offsets[i]
 		if not grid.shape.in_bounds_y(c.y):
 			continue
 		var fg := grid.get_fg(c.x, c.y)
 		if fg == TileRegistry.AIR:
+			continue
+		if _shielded(c, tier):
+			shielded += 1
 			continue
 		cells += 1
 		var r := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve")
@@ -238,6 +253,7 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var out := GatherRule.preview(preset, products, no_product, blocked, bag, room, _refine_gain, _category, costs)
 	out["preset"] = str(preset.get("id", ""))
 	out["cells"] = cells
+	out["protected"] = shielded
 	# 只计会真正化掉原块的格：保留原块（包满、灵机接不住）的格结算时不扣费（审查 0014 F5）
 	out["cost"] = cost + float(out["product_cost"])
 	out["lingji"] = cultivation.lingji if cultivation != null else 0.0

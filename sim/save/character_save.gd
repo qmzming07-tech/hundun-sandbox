@@ -2,8 +2,8 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 6）：
-## {"kind": "character", "version": 6, "id": "c_…", "name": str, "difficulty": "default",
+## 文档结构（version 7）：
+## {"kind": "character", "version": 7, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
 ##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
 ##  "cultivation": {"realm", "conversion_bp", "lingji",           # 转化率为整数基点（v5，规格书 K3）
@@ -12,7 +12,8 @@ extends RefCounted
 ##                  "rebuild_left",                               # 护体重构剩余秒数，-1 = 不在重构
 ##                  "gather_quota"},                              # 瞬时额度当前值（v6，B1）：读档原样恢复，不刷新
 ##  (计时都是有界的有限数；类型错或非有限数拒绝读档，越界截到合法范围。缺 guard 按满护体。)
-##  "behavior": {...}}                             # BehaviorLog，一点真的原料
+##  "behavior": {...},                             # BehaviorLog，一点真的原料
+##  "blueprints": [Blueprint.to_dict(), ...]}      # 自己的蓝图（v7，B2b）：只存结构，不存物品与容器
 ## 位置、速度、重生点属于“角色 × 世界”，在关联档（LinkSave）里。
 ##
 ## 旧版本：v1（阶段 1–2）只有位置与运动；v2（阶段 3a）加了 cultivation。二者都把位置存在角色档里，
@@ -26,9 +27,10 @@ extends RefCounted
 ## v5 档仍必须带齐它当时就有的八项修行字段与 inventory，只有 gather_quota 允许缺；v6 缺任何一项拒绝；
 ## v1–v4 维持原有的宽松迁移规则（required_cultivation_keys）。pending 格式不变：B1 起新产出不再进 pending（改为世界掉落），
 ## 旧档里已有的 pending 照旧自动收回。
+## v6 → v7（B2b）：加 blueprints，迁移补明确的空表；v7 起缺失或格式错拒绝读档，任何一张蓝图不合法也拒绝（原档不动）。
 
 const KIND := "character"
-const FORMAT_VERSION := 6
+const FORMAT_VERSION := 7
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -71,6 +73,7 @@ static func migrator() -> SaveMigrator:
 	m.register(3, _v3_to_v4)
 	m.register(4, _v4_to_v5)
 	m.register(5, _v5_to_v6)
+	m.register(6, _v6_to_v7)
 	return m
 
 
@@ -135,10 +138,17 @@ static func _v5_to_v6(doc: Dictionary) -> Dictionary:
 	return doc
 
 
+## v6（B1–B2a）没有蓝图。
+static func _v6_to_v7(doc: Dictionary) -> Dictionary:
+	doc["version"] = 7
+	doc["blueprints"] = []
+	return doc
+
+
 ## quota_refund：队列里已扣额度、尚未执行的格数（PowerController.save_quota_refund），按退还后写进档，
 ## 读档时这些作业不存在，额度不能因此丢失或凭空多出（审查 0014 F2）。
 static func serialize(id: String, name: String, cultivation: Cultivation, behavior: BehaviorLog,
-		difficulty: String = DEFAULT_DIFFICULTY, quota_refund: float = 0.0) -> Dictionary:
+		difficulty: String = DEFAULT_DIFFICULTY, quota_refund: float = 0.0, blueprints: BlueprintBook = null) -> Dictionary:
 	var cd := cultivation.to_dict()
 	if quota_refund > 0.0:
 		cd["gather_quota"] = minf(cultivation.quota.max_value, float(cd["gather_quota"]) + quota_refund)
@@ -152,6 +162,7 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 		"inventory": cultivation.inventory.to_dict(),
 		"cultivation": cd,
 		"behavior": behavior.to_dict() if behavior != null else {},
+		"blueprints": blueprints.to_array() if blueprints != null else [],
 	}
 
 
@@ -159,7 +170,9 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 ## 字典表示开局修行状态；v2–v5 的空或缺失 cultivation 一律拒绝，当前版本缺字段也拒绝（审查 0011 F2、0012 F1）。储物与行为日志先读进临时对象，
 ## 修行状态先校验后提交，所以出错时传入的对象保持原样，也不发信号（审查 0010 F3、0011 F3）。
 ## 当前版本（v6）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
-static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
+## blueprints 不为 null 时同时读入蓝图（known_tile(id) -> bool 判断方块是否存在；先校验，任何错误都不改动传入对象）。
+static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null,
+		blueprints: BlueprintBook = null, known_tile: Callable = Callable()) -> Result:
 	var r := Result.new()
 	var mig := migrator().migrate(doc)
 	if not mig.ok:
@@ -196,6 +209,16 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 	var lm: Variant = d.get("legacy_motion", {})
 	if typeof(lm) == TYPE_DICTIONARY:
 		r.legacy_motion = lm
+	# v7 起 blueprints 是必需结构（v6 迁移时补的是明确的空表）
+	if typeof(d.get("blueprints")) != TYPE_ARRAY:
+		r.error = "角色档缺少 blueprints（或格式错误）"
+		return r
+	var tmp_bp := BlueprintBook.new()
+	if blueprints != null:
+		r.error = tmp_bp.apply_array(d["blueprints"], known_tile if known_tile.is_valid() else func(_t: String) -> bool: return true)
+		if r.error != "":
+			r.error = "蓝图：" + r.error
+			return r
 	var tmp_inv: Inventory = null
 	if cultivation != null:
 		if not d.has("inventory"):
@@ -224,4 +247,6 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 		cultivation.inventory.assign_from(tmp_inv)
 	if behavior != null:
 		behavior.apply_dict(d.get("behavior", {}))
+	if blueprints != null:
+		blueprints.items = tmp_bp.items
 	return r

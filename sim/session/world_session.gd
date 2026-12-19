@@ -50,6 +50,10 @@ var problems: PackedStringArray = []
 var containers: WorldContainers
 ## 世界掉落（B1）：随世界档保存
 var world_drops: WorldDrops
+## 自伤保护区（B2b，随世界档）
+var zones: ProtectZones
+## 建造（B2b）：计划与原子提交
+var builder: Builder
 ## 当前星球的灵气浓度条目（draft-data/aura.json）
 var aura: Dictionary = {}
 var actors: Array[Actor] = []
@@ -79,6 +83,7 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 				problems.append("方块 %s 同时是 %s 与 %s 的化尘产物来源" % [registry.id_of(t), drops[t], str(item["id"])])
 				continue
 			drops[t] = str(item["id"])
+	builder = Builder.new(self)
 	recipes = RecipeBook.from_data(data, catalog)
 	problems.append_array(recipes.problems())
 	_index_place_tiles()
@@ -140,7 +145,8 @@ func find_actor(actor_id: String) -> Actor:
 
 ## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。世界容器、世界掉落换成读档得到的
 ## p_containers / p_drops，没给时为空表（新世界）。
-func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: WorldDrops = null) -> void:
+func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: WorldDrops = null,
+		p_zones: ProtectZones = null) -> void:
 	scheduler.clear()
 	grid = g
 	if streamer == null:
@@ -155,6 +161,7 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: W
 	containers = p_containers if p_containers != null else WorldContainers.new(catalog, grid.shape)
 	world_drops = p_drops if p_drops != null else WorldDrops.new(catalog, grid.shape)
 	creatures.world_drops = world_drops
+	zones = p_zones if p_zones != null else ProtectZones.new(grid.shape)
 	world_time = 0.0
 	# 换世界或读档：进行中的制作作废（材料从未预扣，见 CraftJob）
 	for a in actors:
@@ -260,54 +267,31 @@ func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 	return d.length() <= reach
 
 
-## 修士 a 在 cell 放置一件 item_id（规格书第 2 章 G 建造，逐格）：地形修改的统一入口。
-## 先判全部条件、再扣一件、再落块，任何一步不成都不动库存（禁止负库存）。不能在外层库存事务里调用
-## （返回 PLACE_IN_TX，什么都不写）：多格建造要等 B2b 的跨库存与地形原子提交。不能放进任何修士的身体里
-## （按最短路比较，接缝两侧都算）。出手距离由调用方判断。返回原因码（PLACE_*），"" 表示放下。
-## （耗材去重、线/矩形等工具、自伤保护区与设施放置在 B2b。）
+## 修士 a 在 cell 放置一件 item_id（逐格建造）：地形修改的统一入口，走 Builder 的原子提交（B2b，ADR 0015）。
+## 先判全部条件、再扣一件、再落块，任何一步不成都不动库存（禁止负库存）。被同一角色的外层库存事务包裹时
+## 返回 PLACE_IN_TX，什么都不写（审查 0016 F2）。不能放进任何修士的身体里（按最短路比较，接缝两侧都算）。
+## 出手距离由调用方判断。返回原因码（PLACE_*），"" 表示放下。
 func place_item(a: Actor, cell: Vector2i, item_id: String) -> String:
-	var reason := place_check(a, cell, item_id)
-	if reason != PLACE_OK:
-		return reason
-	var inv := a.cultivation.inventory
-	# 地形和行为记录不随库存事务退回：外层事务一旦取消，物品回包而方块留下，拆回就多一件（审查 0016 F2）。
-	# 在提供跨库存与地形的原子操作（B2b 多格建造）之前，被包裹时一律拒绝，任何东西都不写。
-	if InventoryTx.covering(inv):
-		return PLACE_IN_TX
-	var tile: int = place_tiles[item_id]
-	var err := InventoryTx.run([inv], func() -> String:
-		if not inv.remove(item_id, 1):
-			return PLACE_NO_ITEM
-		if not grid.place_cell(cell.x, cell.y, tile):
-			return PLACE_OCCUPIED
-		return PLACE_OK)
-	if err == PLACE_OK:
-		a.behavior.record("build.place")
-	return err
+	var p := builder.plan_place(a, [cell] as Array[Vector2i], item_id)
+	if p.writes.is_empty():
+		return _single_reason(p)
+	return builder.commit(a, p)
 
 
-## 放置前的判定（不改任何东西），返回原因码。界面预览与 place_item 共用。
+## 放置前的判定（不改任何东西），返回原因码。与 place_item 同一份计划。
 func place_check(a: Actor, cell: Vector2i, item_id: String) -> String:
-	if not place_tiles.has(item_id):
-		return PLACE_NOT_PLACEABLE
-	var inv := a.cultivation.inventory if a.cultivation != null else null
-	if inv == null or inv.consumable_count(item_id) < 1:
-		return PLACE_NO_ITEM
-	if not grid.shape.in_bounds_y(cell.y):
-		return PLACE_OUT_OF_WORLD
-	var tile: int = place_tiles[item_id]
-	var r := RankCheck.resolve(a.rank, registry.rank_of(tile))
-	if r.outcome == RankCheck.Outcome.INVALID or r.outcome == RankCheck.Outcome.NULLIFIED:
-		return PLACE_RANK
-	if grid.get_fg(cell.x, cell.y) != TileRegistry.AIR:
-		return PLACE_OCCUPIED
-	var cell_rect := Rect2(Vector2(cell), Vector2.ONE)
-	for other in actors:
-		var b := other.body
-		var body_rect := Rect2(Vector2(float(cell.x) + grid.shape.delta_x(float(cell.x), b.position.x), b.position.y), b.size)
-		if cell_rect.intersects(body_rect):
-			return PLACE_BODY
-	return PLACE_OK
+	var p := builder.plan_place(a, [cell] as Array[Vector2i], item_id)
+	if p.writes.is_empty():
+		return _single_reason(p)
+	return p.error
+
+
+## 单格计划没有可写的格子时，把那一格的原因换成逐格放置的原因码（已有同种块也算“已有方块”）。
+static func _single_reason(p: BuildPlan) -> String:
+	for k: Vector2i in p.cell_reasons:
+		var why := str(p.cell_reasons[k])
+		return PLACE_OCCUPIED if why == Builder.SAME or why == Builder.CONTAINER else why
+	return PLACE_OUT_OF_WORLD
 
 
 # ---- 制作（B2） ----
