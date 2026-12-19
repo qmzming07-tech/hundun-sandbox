@@ -1,0 +1,43 @@
+{
+  "packet":"0018",
+  "reviewer":"Codex",
+  "verdict":"changes_requested",
+  "summary":"PR #25 B2b，基线 6125ddb，实作 f64331e，送审头 7e3bd91f3bb1a9c467c0cf9352d60c948790564f80195aeef0b362126135a855，world-data 7e597a7。隔离运行 tools/run_tests.sh 退出 0，Godot 4.8 共 469 例零失败，绕星 3119 帧完成，脚本错误 0。独立测试跨接缝 4 个坐标只扣 3 件，对移动、替换、蓝图粘贴的 4、3、3 个写入位置逐一注入失败，格值与库存均还原。世界 v4 补空保护区，v5 缺 zones 拒绝。未观察到上述流程复制物品。发现 v6 残缺档静默加载、替换绕过采集限制及建造确认等问题，建议修复后复审。使用隔离构造档与无窗口 Godot 接口复现，未操作玩家存档，未做长时手玩。设施与材料产地不在本轮范围。",
+  "findings":[
+    {
+      "id":"F1","severity":"major","category":"correctness","file":"sim/save/character_save.gd","line":56,
+      "issue":"角色档升级 v7 后，required_cultivation_keys 只为当前版本及 v5 返回字段表，v6 意外回到宽松解析。用同一份 v6 角色档逐项删除九个修行字段，上一版 d6464e6 全部拒绝，本版全部成功。缺 conversion_bp 时 8200 基点变 5000，缺 gather_quota 时 0.25 变 24。旧测试用当前版本号构造样本，未持续覆盖真实 v6。",
+      "suggestion":"固定 v6 当时必需的九个字段，仅为迁移补 blueprints。按源版本维护必填表，未登记的严格版本禁止自动降为宽松。固定 v5、v6、v7 各自样本逐项删键，验证拒绝且当前角色、蓝图、计时和信号保持原样。"
+    },
+    {
+      "id":"F2","severity":"major","category":"correctness","file":"sim/build/builder.gd","line":150,
+      "issue":"替换直接把 session.drops 中的天然矿物当作建材返还，只有位格检查，绕过 B1 采矿的灵机和瞬时额度限制。实测灵机和额度均为 0 时，用 25 份砂岩替换 25 格下品灵石脉，一次提交得到 25 枚灵石，灵机和额度仍为 0。相同条件下收敛化尘被拦截且矿格保留。该路径消耗砂岩但跳过了采集成本和等待。",
+      "suggestion":"区分可回收建材与天然采集资源。未接入统一采集结算前，替换跳过矿脉等需采集的格并提示。若允许替换采矿，应统一计算费用、额度和产物空间，失败一并退回。补零灵机、额度耗尽、混合选区及托举后再替换用例。"
+    },
+    {
+      "id":"F3","severity":"major","category":"correctness","file":"game/edit/build_mode.gd","line":234,
+      "issue":"_refresh_pending 用旧 pending.intent() 重算，没写回刚选的物品、蓝图或镜像。实测线段预览后按 Q 选岩砖，item() 已为岩砖，pending.item_id 仍是砂岩，确认后铺出砂岩。蓝图预览后按 Y，mirror 为真但计划仍为假，非对称蓝图按原方向落块。",
+      "suggestion":"按工具从当前材料、当前蓝图和镜像状态重新生成待确认计划，保留选区或原点。测试光标不动连续换材料、换蓝图及镜像后立即确认，核对显示、扣料和逐格结果。"
+    },
+    {
+      "id":"F4","severity":"major","category":"correctness","file":"game/edit/build_mode.gd","line":127,
+      "issue":"确认时只校验本次点击的位置，却执行先前的 pending。实测在角色附近拖出线段，角色移动到距原选区超过 50 格后，点击新位置附近仍成功在远处落块。拖动时起点也只在按下时检查，违反 ADR 0015 的起点与终点均在 24 格内约束。",
+      "suggestion":"保留实际操作的锚点、终点、移动目标或粘贴原点，在松开和确认时按当前角色位置与环形最短距离校验。失效则不扣料、不写地形并提示。补移动角色后确认、快速移鼠点击、跨缝近距离确认测试。"
+    },
+    {
+      "id":"F5","severity":"major","category":"correctness","file":"game/main.gd","line":339,
+      "issue":"换世界和读档时 _bind_grid 更新了地形与能力队列，却未清除 BuildMode 的拖动、移动选区及待确认计划。实测旧世界创建线段预览后执行 session.install_grid 换新网格，再点击会把旧计划写进新世界。替换或移动还可能作用于新世界同坐标的其他方块。主流程中未见对应取消调用。",
+      "suggestion":"成功换世界或加载角色后取消全部建造交互状态，更新 owner_id，清空旧蓝图引用。也可给待确认计划绑定世界与角色状态标识。读档失败应保留原状态。覆盖待确认替换、移动第二步、拖动中切换世界及读档失败。"
+    },
+    {
+      "id":"F6","severity":"minor","category":"correctness","file":"sim/build/builder.gd","line":183,
+      "issue":"整体移动在检查源格容器前先跳过 AIR，世界容器独立于前景存在。实测选区包含 3 个岩砖格和一个前景为空、内有 7 块岩砖的岩匣，提交成功，地形移走而箱子留在原处。未复制箱内物，但违反 ADR 0015 第 7 条选区含容器整批拒绝的约定。",
+      "suggestion":"源格规整去重后先检查世界容器，再跳过空前景。补空前景容器与普通格混选、跨缝混选测试，断言整批拒绝且内容和行为记录不变。"
+    },
+    {
+      "id":"F7","severity":"minor","category":"correctness","file":"sim/world/protect_zones.gd","line":87,
+      "issue":"remove_at 只看 zone_at 返回的第一块。角色 A 和 B 依次在同一格建立保护区均成功，B 删除自己的区却返回 false，两个区都保留。后建区域若完全被另一角色的区域覆盖，所有者无法从任何格删除它，仍占用世界名额。",
+      "suggestion":"删除时按包含位置和当前 owner 一起查找，不以首次命中的其他角色区域结束。补两位所有者完全重合、部分重合、跨接缝以及存读档后分别删除的用例。"
+    }
+  ]
+}
