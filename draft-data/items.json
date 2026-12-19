@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "table": "items",
-  "note": "物品定义（A2 起，ADR 0012）。字段：category（lingshi/material/block/equipment/container/placeable/consumable）、stack（每格最多几个，带 equip/container/places 的必须为 1）、可选 equip.slot（装备位种类，见 inventory.json）、container（自带储物空间：slots 格数、holds_containers 能否装容器类物品）、places（放进世界后成为什么，world_container = 留在世界的容器）、retired（停产：存档仍可读，不再产出）。名称与数值为 Claude 按规格书 v0.9 试算值，试玩再调；B1 起：from_tile 为化尘采集来源；refine_cap 为炼化回收上限（任何加成后都不得超过，且不得超过 condense.cost）；condense 为凝聚花费与用时，只允许凝聚当前或更低位格。B2 再补配方。",
+  "note": "物品定义（A2 起，ADR 0012）。字段：category（lingshi/material/block/equipment/container/placeable/consumable）、stack（每格最多几个，带 equip/container/places 的必须为 1）、可选 equip.slot（装备位种类，见 inventory.json）、container（自带储物空间：slots 格数、holds_containers 能否装容器类物品）、places（放进世界后成为什么，world_container = 留在世界的容器）、retired（停产：存档仍可读，不再产出）。名称与数值为 Claude 按规格书 v0.9 试算值，试玩再调；B1 起：from_tile 为化尘采集来源；refine_cap 为炼化回收上限（任何加成后都不得超过，且不得超过 condense.cost）；condense 为凝聚花费与用时，只允许凝聚当前或更低位格。B2 起：place_tile 为放置后成为的方块（逐格建造消耗一件，方块与物品必须一一对应：同一方块的 from_tile 产物就是它的 place_tile 物品，防止“放下再拆”换出别的东西）；配方在 recipes.json。",
   "entries": [
     {
       "id": "item.lingshi.low",
@@ -52,7 +52,8 @@
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
       "from_tile": "tile.weathered_sand",
-      "note": "风化砂岩（规格书材料表），化尘方块 tile.weathered_sand 时按采集预设收取（B1）。"
+      "note": "风化砂岩（规格书材料表），化尘方块 tile.weathered_sand 时按采集预设收取（B1）。 B2：可直接放置成一格风化砂岩（place_tile）。",
+      "place_tile": "tile.weathered_sand"
     },
     {
       "id": "item.rock_brick",
@@ -62,7 +63,9 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "岩砖（R01），放置一格。配方在 B2 接入。"
+      "note": "岩砖（R01），放置一格。B2：暂用遗迹残砖方块 tile.ruin_brick 作为岩砖的落块（设定仓库加专用方块前不新增 tile）；拆遗迹残砖与拆自己砌的砖都得岩砖，方块与物品一一对应，托举搬动后也不会变成别的产物（ADR 0014）。",
+      "from_tile": "tile.ruin_brick",
+      "place_tile": "tile.ruin_brick"
     },
     {
       "id": "item.xingyun_robe",
@@ -71,7 +74,7 @@
       "category": "equipment",
       "stack": 1,
       "equip": {"slot": "apparel"},
-      "note": "行云袍（R10），法袍，增强护体上限。效果在 B2 接入，A2 只用来验证装备位。"
+      "note": "行云袍（R10），法袍，增强护体上限。B2 接入配方；装备效果留到 B3 装备面板一起做。"
     },
     {
       "id": "item.storage_bag",
@@ -81,7 +84,7 @@
       "stack": 1,
       "equip": {"slot": "storage"},
       "container": {"slots": 40, "holds_containers": false},
-      "note": "储物袋（R15），随身独立空间 40 格。袋内不能再放任何容器类物品，杜绝递归储物；死亡不掉落（B3）。"
+      "note": "储物袋（R15），随身独立空间 40 格。袋内不能再放任何容器类物品，杜绝递归储物；死亡不掉落（B3）。 B2 接入配方 R15。"
     },
     {
       "id": "item.rock_chest",
@@ -91,6 +94,189 @@
       "stack": 1,
       "places": {"kind": "world_container", "container": {"slots": 20, "holds_containers": true}},
       "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；放置与拆除在 B2 接入。"
+    },
+    {
+      "id": "item.red_iron_ore",
+      "name_key": "item.red_iron_ore",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "赤铁矿（规格书材料表：砾石坡矿脉），用于 R02 赤铁锭。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.xuan_sand",
+      "name_key": "item.xuan_sand",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "玄砂（深岩夹层、枯河床），用于 R03 玻璃、R11 腰带。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.tough_grass",
+      "name_key": "item.tough_grass",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "韧草（背风坡，留根再生），用于 R04 灵蚕丝、R16 归元丹。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.spirit_silk",
+      "name_key": "item.spirit_silk",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "灵蚕丝（采旧茧或 R04 用韧草编织），用于法袍、腰带、履、储物袋。"
+    },
+    {
+      "id": "item.condensed_dew",
+      "name_key": "item.condensed_dew",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "凝露（岩壁滴水处定期凝结），用于 R05 潮珠、R16 归元丹。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.amethyst",
+      "name_key": "item.amethyst",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "紫晶（晶洞天然矿），用于 R14 观脉盘、R15 储物袋。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.wind_plume",
+      "name_key": "item.wind_plume",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "风翎（风口岩缝的蜕羽），用于 R12 逐风履。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.hard_thorn",
+      "name_key": "item.hard_thorn",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "硬棘（砾石坡枯棘），用于 R09 星砂冠、R13 引锋剑。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+    },
+    {
+      "id": "item.tide_pearl",
+      "name_key": "item.tide_pearl",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "潮珠（潮池空壳或 R05 凝露凝结），用于中期储能法器 R17。"
+    },
+    {
+      "id": "item.red_iron_ingot",
+      "name_key": "item.red_iron_ingot",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "赤铁锭（R02），炼器材料。"
+    },
+    {
+      "id": "item.sand_glass",
+      "name_key": "item.sand_glass",
+      "canon": "game_only",
+      "category": "material",
+      "stack": 99,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "砂晶玻璃（R03），透光建材与法器材料；作为方块放置等设定仓库加透光方块后接入。"
+    },
+    {
+      "id": "item.spirit_lamp",
+      "name_key": "item.spirit_lamp",
+      "canon": "game_only",
+      "category": "placeable",
+      "stack": 20,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "引灵灯（R06），放置后照亮，不承担感知功能。放置与照明在 B2b 接入（设施登记）。"
+    },
+    {
+      "id": "item.rest_altar",
+      "name_key": "item.rest_altar",
+      "canon": "game_only",
+      "category": "placeable",
+      "stack": 1,
+      "rank": {"rank": 0, "sub_rank": 0},
+      "is_mundane": true,
+      "note": "归息台（R07），设重生点，不传送。放置在 B2b、重生点在 B3 接入。"
+    },
+    {
+      "id": "item.star_sand_crown",
+      "name_key": "item.star_sand_crown",
+      "canon": "game_only",
+      "category": "equipment",
+      "stack": 1,
+      "equip": {"slot": "apparel"},
+      "note": "星砂冠（R09），头冠，缩短主动纳灵准备。装备效果留到 B3。"
+    },
+    {
+      "id": "item.xuansha_belt",
+      "name_key": "item.xuansha_belt",
+      "canon": "game_only",
+      "category": "equipment",
+      "stack": 1,
+      "equip": {"slot": "apparel"},
+      "note": "玄砂束带（R11），腰带，增强体魄。装备效果留到 B3。"
+    },
+    {
+      "id": "item.wind_boots",
+      "name_key": "item.wind_boots",
+      "canon": "game_only",
+      "category": "equipment",
+      "stack": 1,
+      "equip": {"slot": "apparel"},
+      "note": "逐风履（R12），足履，降低高速起步费。装备效果留到 B3。"
+    },
+    {
+      "id": "item.yinfeng_sword",
+      "name_key": "item.yinfeng_sword",
+      "canon": "game_only",
+      "category": "equipment",
+      "stack": 1,
+      "equip": {"slot": "artifact"},
+      "note": "引锋剑（R13），飞剑预设的实体来源。飞剑预设在 C 批次接入。"
+    },
+    {
+      "id": "item.pulse_disc",
+      "name_key": "item.pulse_disc",
+      "canon": "game_only",
+      "category": "equipment",
+      "stack": 1,
+      "equip": {"slot": "artifact"},
+      "note": "观脉盘（R14），法器，扩大常驻感知。感知在 C1 接入。"
+    },
+    {
+      "id": "item.guiyuan_pill",
+      "name_key": "item.guiyuan_pill",
+      "canon": "game_only",
+      "category": "consumable",
+      "stack": 20,
+      "note": "归元丹（R16），消耗一次补当前灵机。服用在 B3 接入。"
     }
   ]
 }

@@ -96,6 +96,7 @@ def check(root: Path) -> list[str]:
                 errors.append(f"{eid}：掉落物 {d.get('item')} 不存在")
     errors += check_items(manifest, draft, ids)
     errors += check_b1(manifest, draft, ids, lore_ids)
+    errors += check_b2(manifest, draft, ids, lore_ids)
     return errors
 
 
@@ -156,6 +157,65 @@ def check_b1(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]
             base = e.get("absorb", {}).get("base_per_s")
             if lowest is not None and _num(base) and _num(f.get("cruise_cost_per_s")) and f["cruise_cost_per_s"] > base * lowest + 1e-9:
                 errors.append(f"{eid}：常速消耗 {f['cruise_cost_per_s']} 高于最低浓度纳灵 {base * lowest}，常速飞行会净亏")
+    return errors
+
+
+def check_b2(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]:
+    """B2 制作与放置（ADR 0014）：配方引用的物品存在、数量为正整数、材料不重复且不含成品、位格合法、用时为正；
+    place_tile 方块存在、一种方块只对应一种物品，且该方块化尘的产物（from_tile）正是这种物品（放下再拆得回原物）。"""
+    errors: list[str] = []
+    tables = manifest.get("tables", {})
+    items = {eid: e for eid, e in ids.items() if e.get("category") in ITEM_CATEGORIES}
+    from_tile = {e["from_tile"]: eid for eid, e in items.items() if "from_tile" in e}
+    placed: dict[str, str] = {}
+    for eid, e in items.items():
+        if "place_tile" not in e:
+            continue
+        t = e["place_tile"]
+        if t not in lore_ids:
+            errors.append(f"{eid}：place_tile {t} 不存在")
+        elif t in placed:
+            errors.append(f"{eid}：方块 {t} 已是 {placed[t]} 的放置结果")
+        elif from_tile.get(t) != eid:
+            errors.append(f"{eid}：放置成 {t}，但该方块化尘的产物是 {from_tile.get(t)}，必须是它自己")
+        placed[t] = eid
+    if "recipes" not in tables:
+        return errors
+    codes: set[str] = set()
+    for e in load(draft / tables["recipes"]).get("entries", []):
+        eid = e.get("id", "")
+        code = e.get("code")
+        if not isinstance(code, str) or not code or code in codes:
+            errors.append(f"{eid}：code 缺失或重复：{code}")
+        codes.add(code)
+        out = e.get("output", {})
+        if out.get("item") not in items:
+            errors.append(f"{eid}：成品 {out.get('item')} 不是已知物品")
+        elif items[out["item"]].get("retired"):
+            errors.append(f"{eid}：成品 {out['item']} 已停产")
+        cnt = out.get("count", 1)
+        if not isinstance(cnt, int) or cnt < 1 or (out.get("item") in items and cnt > items[out["item"]].get("stack", 1)):
+            errors.append(f"{eid}：成品数量必须是正整数且不超过一格堆叠")
+        seen: set[str] = set()
+        ins = e.get("inputs", [])
+        if not ins:
+            errors.append(f"{eid}：没有材料")
+        for i in ins:
+            item = i.get("item")
+            if item not in items:
+                errors.append(f"{eid}：材料 {item} 不是已知物品")
+            if item in seen:
+                errors.append(f"{eid}：材料 {item} 重复列出")
+            if item == out.get("item"):
+                errors.append(f"{eid}：成品不能同时是材料")
+            seen.add(item)
+            if not isinstance(i.get("count"), int) or i["count"] < 1:
+                errors.append(f"{eid}：材料 {item} 数量必须是正整数")
+        r = e.get("requires", {}).get("rank")
+        if r is None or rank_error(r):
+            errors.append(f"{eid}：requires.rank {rank_error(r) if r is not None else '缺失'}")
+        if not _num(e.get("seconds")) or e["seconds"] <= 0:
+            errors.append(f"{eid}：seconds 必须是正数")
     return errors
 
 

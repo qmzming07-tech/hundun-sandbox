@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "table": "recipes",
+  "note": "制作配方（B2，规格书 v0.9 第 3 章制作表，验收 T07）。字段：code 复核编号；output 成品 {item, count}；inputs 材料列表 {item, count}（同一物品只写一行）；requires.rank 最早可制作的位格（初/中/后 = 一阶 sub_rank 1/2/3，只限制制作动作，不能用低品合成高品）；seconds 制作用时（Claude 提案，试玩再调）。材料只查随身包，缺料可一键从已装备的储物袋取回；材料在完成那一刻整批扣除、成品同时入包，中途取消不扣任何东西。以后加配方、加制作台条件（station）、批量只改数据。R17–R20 在 E 批次补。",
+  "entries": [
+    {
+      "id": "recipe.r01",
+      "name_key": "recipe.r01",
+      "canon": "game_only",
+      "code": "R01",
+      "output": {"item": "item.rock_brick", "count": 1},
+      "inputs": [{"item": "item.weathered_sand", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 0.5
+    },
+    {
+      "id": "recipe.r02",
+      "name_key": "recipe.r02",
+      "canon": "game_only",
+      "code": "R02",
+      "output": {"item": "item.red_iron_ingot", "count": 1},
+      "inputs": [{"item": "item.red_iron_ore", "count": 3}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 2.0
+    },
+    {
+      "id": "recipe.r03",
+      "name_key": "recipe.r03",
+      "canon": "game_only",
+      "code": "R03",
+      "output": {"item": "item.sand_glass", "count": 1},
+      "inputs": [{"item": "item.xuan_sand", "count": 2}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 1.5
+    },
+    {
+      "id": "recipe.r04",
+      "name_key": "recipe.r04",
+      "canon": "game_only",
+      "code": "R04",
+      "output": {"item": "item.spirit_silk", "count": 1},
+      "inputs": [{"item": "item.tough_grass", "count": 4}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 1.5
+    },
+    {
+      "id": "recipe.r05",
+      "name_key": "recipe.r05",
+      "canon": "game_only",
+      "code": "R05",
+      "output": {"item": "item.tide_pearl", "count": 1},
+      "inputs": [{"item": "item.condensed_dew", "count": 5}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 2.0
+    },
+    {
+      "id": "recipe.r06",
+      "name_key": "recipe.r06",
+      "canon": "game_only",
+      "code": "R06",
+      "output": {"item": "item.spirit_lamp", "count": 1},
+      "inputs": [{"item": "item.weathered_sand", "count": 2}, {"item": "item.lingshi.low", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 1.5
+    },
+    {
+      "id": "recipe.r07",
+      "name_key": "recipe.r07",
+      "canon": "game_only",
+      "code": "R07",
+      "output": {"item": "item.rest_altar", "count": 1},
+      "inputs": [{"item": "item.rock_brick", "count": 8}, {"item": "item.lingshi.low", "count": 2}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 3.0
+    },
+    {
+      "id": "recipe.r08",
+      "name_key": "recipe.r08",
+      "canon": "game_only",
+      "code": "R08",
+      "output": {"item": "item.rock_chest", "count": 1},
+      "inputs": [{"item": "item.rock_brick", "count": 6}, {"item": "item.red_iron_ingot", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 2.5
+    },
+    {
+      "id": "recipe.r09",
+      "name_key": "recipe.r09",
+      "canon": "game_only",
+      "code": "R09",
+      "output": {"item": "item.star_sand_crown", "count": 1},
+      "inputs": [{"item": "item.hard_thorn", "count": 2}, {"item": "item.spirit_silk", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 2.5
+    },
+    {
+      "id": "recipe.r10",
+      "name_key": "recipe.r10",
+      "canon": "game_only",
+      "code": "R10",
+      "output": {"item": "item.xingyun_robe", "count": 1},
+      "inputs": [{"item": "item.spirit_silk", "count": 4}, {"item": "item.lingshi.low", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 3.0
+    },
+    {
+      "id": "recipe.r11",
+      "name_key": "recipe.r11",
+      "canon": "game_only",
+      "code": "R11",
+      "output": {"item": "item.xuansha_belt", "count": 1},
+      "inputs": [{"item": "item.xuan_sand", "count": 3}, {"item": "item.spirit_silk", "count": 2}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 2.5
+    },
+    {
+      "id": "recipe.r12",
+      "name_key": "recipe.r12",
+      "canon": "game_only",
+      "code": "R12",
+      "output": {"item": "item.wind_boots", "count": 1},
+      "inputs": [{"item": "item.wind_plume", "count": 2}, {"item": "item.spirit_silk", "count": 2}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 2.5
+    },
+    {
+      "id": "recipe.r13",
+      "name_key": "recipe.r13",
+      "canon": "game_only",
+      "code": "R13",
+      "output": {"item": "item.yinfeng_sword", "count": 1},
+      "inputs": [{"item": "item.red_iron_ingot", "count": 2}, {"item": "item.hard_thorn", "count": 1}, {"item": "item.lingshi.low", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 3.0
+    },
+    {
+      "id": "recipe.r14",
+      "name_key": "recipe.r14",
+      "canon": "game_only",
+      "code": "R14",
+      "output": {"item": "item.pulse_disc", "count": 1},
+      "inputs": [{"item": "item.sand_glass", "count": 1}, {"item": "item.amethyst", "count": 2}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 3.0
+    },
+    {
+      "id": "recipe.r15",
+      "name_key": "recipe.r15",
+      "canon": "game_only",
+      "code": "R15",
+      "output": {"item": "item.storage_bag", "count": 1},
+      "inputs": [{"item": "item.spirit_silk", "count": 5}, {"item": "item.amethyst", "count": 1}, {"item": "item.lingshi.low", "count": 2}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 3.0
+    },
+    {
+      "id": "recipe.r16",
+      "name_key": "recipe.r16",
+      "canon": "game_only",
+      "code": "R16",
+      "output": {"item": "item.guiyuan_pill", "count": 1},
+      "inputs": [{"item": "item.condensed_dew", "count": 2}, {"item": "item.tough_grass", "count": 1}],
+      "requires": {"rank": {"rank": 1, "sub_rank": 1}},
+      "seconds": 1.5
+    }
+  ]
+}

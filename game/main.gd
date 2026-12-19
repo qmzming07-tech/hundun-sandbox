@@ -94,8 +94,13 @@ var _cam_unwrapped := 0.0
 var _cam_last := 0.0
 var _curr_pos := Vector2.ZERO
 var _zoom_index := 2
-var _place_choices: PackedInt32Array = []
+## 可放置的物品 id（数据顺序，Q 切换；B2 起放置消耗随身包里的这种物品）
+var _place_choices: Array[String] = []
 var _place_index := 0
+## 上一次放置失败的原因与时间（拖动经过多格时同一原因不重复提示）
+var _place_fail := ""
+var _place_fail_at := -10.0
+var _craft_panel: CraftPanel
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
 var _message := ""
@@ -162,10 +167,13 @@ func _ready() -> void:
 	if not registry.errors.is_empty():
 		_fatal("方块表有误：\n" + "\n".join(registry.errors))
 		return
-	for i in range(1, registry.size()):
-		if registry.rank_of(i).is_mundane():
-			_place_choices.append(i)
 	session = WorldSession.new(data, registry, scheduler)
+	if not session.problems.is_empty():
+		_fatal("配方或放置数据有误：\n" + "\n".join(session.problems))
+		return
+	for item: Dictionary in data.table("items"):
+		if session.place_tiles.has(str(item["id"])):
+			_place_choices.append(str(item["id"]))
 	session.creatures_enabled = not _cli.has("no_creatures")
 	session.add_actor(player)
 	session.attacked.connect(_on_player_attacked)
@@ -177,6 +185,7 @@ func _ready() -> void:
 	session.drops_picked.connect(func(_a: Actor, got: Dictionary) -> void:
 		for item: String in got:
 			_say("拾取%s ×%d" % [data.text(item), got[item]]))
+	session.craft_finished.connect(_on_craft_finished)
 
 	var back_layer := CanvasLayer.new()
 	back_layer.layer = -10
@@ -234,6 +243,14 @@ func _ready() -> void:
 	_cult_hud = CultivationHud.new()
 	add_child(_cult_hud)
 	_cult_hud.visible = not _cli.has("hide_hud")
+	_craft_panel = CraftPanel.new()
+	add_child(_craft_panel)
+	_craft_panel.setup(session, player, data)
+	_craft_panel.craft_requested.connect(_on_craft_requested)
+	_craft_panel.fetch_requested.connect(_on_fetch_requested)
+	_craft_panel.cancel_requested.connect(func() -> void:
+		if session.cancel_craft(player):
+			_say("已取消制作，材料未扣"))
 
 	if store == null:
 		store = SaveStore.new()
@@ -618,12 +635,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		cultivation.gain(DEBUG_LINGJI)
 		cultivation.add_item(STONE_ID, DEBUG_STONES)
 		_say("调试：灵机 +%d、下品灵石 +%d（F6）" % [DEBUG_LINGJI, DEBUG_STONES])
+	elif event.is_action_pressed("debug_materials"):
+		_debug_materials()
+	elif event.is_action_pressed("craft_panel"):
+		_craft_panel.toggle()
 	elif event.is_action_pressed("autopilot"):
 		_start_autopilot()
 		_say("自动绕星一圈开始（再按 F10 无效，等它飞完）")
 	elif event.is_action_pressed("cycle_tile") and not _place_choices.is_empty():
 		_place_index = (_place_index + 1) % _place_choices.size()
-		_say("放置方块：" + data.text(registry.id_of(_place_choices[_place_index])))
+		var item := _place_choices[_place_index]
+		_say("放置：%s（随身 %d）" % [data.text(item), cultivation.item_count(item)])
 	elif event.is_action_pressed("zoom_in"):
 		_cli.erase("zoom")
 		_zoom_index = mini(_zoom_index + 1, ZOOM_LEVELS.size() - 1)
@@ -635,7 +657,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 每帧处理挖掘与放置：点击在输入事件里登记，拖动时补上两帧之间经过的格子。
 func _handle_edit_input() -> void:
 	# 收敛档：逐格化尘（经化尘队列与帧预算）；全力档的出手在 _unhandled_input 里登记
-	var breaking := not autopilot.active and not power.tier.is_area() and not power.lift.holding() \
+	var over_ui := _craft_panel != null and _craft_panel.has_mouse()
+	var breaking := not autopilot.active and not over_ui and not power.tier.is_area() and not power.lift.holding() \
 		and Input.is_action_pressed("break_block")
 	for c in _break_stroke.collect(breaking, _hover_cell):
 		if not _in_reach(c):
@@ -643,11 +666,14 @@ func _handle_edit_input() -> void:
 		if _player_view.anim != "cast":
 			_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, c.x + 0.5))))
 		power.restrained_break(c)
-	var placing := not autopilot.active and not power.lift.holding() and Input.is_action_pressed("place_block")
+	var placing := not autopilot.active and not over_ui and not power.lift.holding() and Input.is_action_pressed("place_block")
 	for c in _place_stroke.collect(placing, _hover_cell):
-		if _place_choices.is_empty() or not _in_reach(c):
+		if _place_choices.is_empty():
 			continue
-		session.place_block(player, c, _place_choices[_place_index])
+		var item := _place_choices[_place_index]
+		var reason := "out_of_reach" if not _in_reach(c) else session.place_item(player, c, item)
+		if reason != WorldSession.PLACE_OK:
+			_say_place_fail(reason, item)
 
 
 ## 主角碰撞盒（格，逻辑坐标），托举放下时避让用。
@@ -657,6 +683,7 @@ func _body_rect() -> Rect2:
 
 ## --demo=full：第 10 帧在主角右下方全力一击；--demo=lift：第 5 帧托起脚下右侧的地形，然后举到头顶上方。
 ## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
+## --demo=craft：打开制作面板、放入原料并开始做一件，看面板布局。
 ## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
 func _run_demo() -> void:
@@ -665,6 +692,13 @@ func _run_demo() -> void:
 	var f := Engine.get_process_frames()
 	var c := Vector2i(body.center().floor())
 	match str(_cli["demo"]):
+		"craft":
+			# B2：打开制作面板并放入原料，看面板布局（截图用）
+			if f == 2:
+				_debug_materials()
+				cultivation.add_item(STONE_ID, 6)
+				_craft_panel.toggle()
+				_on_craft_requested("recipe.r06")
 		"barrage":
 			if f == 1:
 				_barrage = {"frames": 0, "work_max_ms": 0.0, "cells": 0, "fx_max": 0}
@@ -1012,6 +1046,80 @@ func _update_backdrop(render_pos: Vector2) -> void:
 
 
 ## 在调试面板最后一行显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示只打印、不覆盖。
+# ---- 制作与放置（B2） ----
+
+const PLACE_FAIL_TEXT := {
+	"not_placeable": "%s不能作为方块放置",
+	"no_item": "随身包里没有%s（B 打开制作）",
+	"out_of_world": "超出世界上下边界，放不了%s",
+	"occupied": "那里已有方块，放不了%s",
+	"body": "会压到人，放不了%s",
+	"rank": "位格不足，放不了%s",
+	"out_of_reach": "太远了，放不了%s",
+}
+const CRAFT_FAIL_TEXT := {
+	"missing": "材料不够",
+	"rank": "位格不足",
+	"space": "随身包放不下成品",
+	"busy": "正在制作别的东西（可先取消）",
+	"unknown": "没有这个配方",
+	"no_inventory": "没有储物",
+}
+
+
+func _say_place_fail(reason: String, item: String) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if reason == _place_fail and now - _place_fail_at < 1.5:
+		return
+	_place_fail = reason
+	_place_fail_at = now
+	_say(str(PLACE_FAIL_TEXT.get(reason, "放不了%s（" + reason + "）")) % data.text(item))
+
+
+func _on_craft_requested(recipe_id: String) -> void:
+	var reason := session.start_craft(player, recipe_id)
+	var rname := data.text(session.recipes.get_recipe(recipe_id).name_key) if session.recipes.has(recipe_id) else recipe_id
+	if reason == CraftRule.OK:
+		_say("开始制作：%s" % rname)
+	else:
+		_say("不能制作%s：%s" % [rname, str(CRAFT_FAIL_TEXT.get(reason, reason))])
+	_craft_panel.refresh()
+
+
+func _on_fetch_requested(recipe_id: String) -> void:
+	var res := CraftRule.fetch_from_bags(session.recipes.get_recipe(recipe_id), cultivation.inventory)
+	if str(res["reason"]) != CraftRule.OK:
+		_say("取料失败：%s" % str(CRAFT_FAIL_TEXT.get(str(res["reason"]), res["reason"])))
+	else:
+		var parts: PackedStringArray = []
+		for id: String in res["moved"]:
+			parts.append("%s×%d" % [data.text(id), int(res["moved"][id])])
+		_say("从储物袋取回：" + ("、".join(parts) if not parts.is_empty() else "无"))
+	_craft_panel.refresh()
+
+
+func _on_craft_finished(_a: Actor, recipe_id: String, reason: String) -> void:
+	var r := session.recipes.get_recipe(recipe_id)
+	if reason == CraftRule.OK:
+		_say("制成%s ×%d" % [data.text(r.output_item), r.output_count])
+	else:
+		_say("%s没有做成：%s（材料未扣）" % [data.text(r.name_key), str(CRAFT_FAIL_TEXT.get(reason, reason))])
+	_craft_panel.refresh()
+
+
+## 调试：F8 给一套 R01–R16 的原料（世界产地在 B2b 接入前用来试制作）。
+func _debug_materials() -> void:
+	var raw := {}
+	for rid in session.recipes.ids():
+		var r := session.recipes.get_recipe(rid)
+		for id in r.input_order:
+			if session.catalog.category(id) == "material" and session.recipes.makers_of(id).is_empty():
+				raw[id] = maxi(int(raw.get(id, 0)), int(r.inputs[id]) * 3)
+	for id: String in raw:
+		cultivation.receive_item(id, int(raw[id]))
+	_say("调试：各种原料已放进随身包（F8，放不下的进待领取）")
+
+
 func _say(text: String, hold: float = 0.0) -> void:
 	print(text)
 	if _message_lock > 0.0 and hold <= 0.0:
@@ -1040,7 +1148,8 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 			_camera.zoom.x],
 		"光标 (%d, %d) %s   放置：%s   自身位格：%s" % [
 			grid.shape.wrap_x(_hover_cell.x), _hover_cell.y, data.text(hover_id) if hover_id != "" else "空",
-			data.text(registry.id_of(_place_choices[_place_index])) if not _place_choices.is_empty() else "-", _rank_text()],
+			"%s ×%d" % [data.text(_place_choices[_place_index]), cultivation.item_count(_place_choices[_place_index])] \
+				if not _place_choices.is_empty() else "-", _rank_text()],
 		"出力 %s   化尘队列 %d 格   已化尘 %d  托举碾碎 %d  位格挡下 %d   灵机消耗 %d   全力一击 %d 次（上次 %d 格）   震屏 %d%%" % [
 			"全力" if power.tier.is_area() else "收敛", power.queue.pending(), power.queue.dissolved,
 			power.lift.crushed, power.queue.resisted, power.spent(), power.strikes, power.last_strike_cells,
