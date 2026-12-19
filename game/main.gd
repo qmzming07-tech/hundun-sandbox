@@ -101,6 +101,7 @@ var _place_index := 0
 var _place_fail := ""
 var _place_fail_at := -10.0
 var _craft_panel: CraftPanel
+var _build: BuildMode
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
 var _message := ""
@@ -243,6 +244,10 @@ func _ready() -> void:
 	_cult_hud = CultivationHud.new()
 	add_child(_cult_hud)
 	_cult_hud.visible = not _cli.has("hide_hud")
+	_build = BuildMode.new()
+	add_child(_build)
+	_build.setup(session, player, data, _place_choices, TileSetFactory.TILE_PX)
+	_build.said.connect(_say)
 	_craft_panel = CraftPanel.new()
 	add_child(_craft_panel)
 	_craft_panel.setup(session, player, data)
@@ -339,13 +344,15 @@ func _bind_grid() -> void:
 		_renderer.bind_grid(grid)
 	power.creatures = creatures
 	power.world_drops = session.world_drops
-	power.set_world(grid)
+	power.set_world(grid, session.zones)
 	_drops_view.drops = session.world_drops
 	_drops_view.shape = grid.shape
 	_creature_view.field = creatures
 	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
 	_set_backdrop_levels()
+	# 换世界或换角色成功后丢掉一切建造交互状态：旧世界的拖动、移动选区、待确认计划都不能写进新世界（审查 0018 F5）
+	_build.rebind(character_id)
 
 
 func _after_teleport() -> void:
@@ -372,8 +379,8 @@ func _save_game() -> void:
 		return
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
-			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund()), "name": character_name}},
-		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops), "name": world_name}},
+			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints), "name": character_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
 	})
@@ -400,7 +407,8 @@ func _enter(cid: String, wid: String) -> bool:
 		return false
 	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
 	var probe_log := BehaviorLog.new()
-	var cr := CharacterSave.apply(cdoc, probe_cult, probe_log)
+	var probe_bp := BlueprintBook.new()
+	var cr := CharacterSave.apply(cdoc, probe_cult, probe_log, probe_bp, registry.has_id)
 	if cr.error != "":
 		_say("读档失败：" + cr.error)
 		return false
@@ -416,12 +424,13 @@ func _enter(cid: String, wid: String) -> bool:
 	cultivation.apply_dict(probe_cult.to_dict())
 	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
+	player.blueprints.items = probe_bp.items
 	player.stop_activity()
 	character_id = cid
 	character_name = cr.name
 	world_id = wid
 	world_name = r.name
-	session.install_grid(r.grid, r.containers, r.drops)
+	session.install_grid(r.grid, r.containers, r.drops, r.zones)
 	session.world_time = r.world_time
 	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
 	_bind_grid()
@@ -456,6 +465,7 @@ func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int)
 		power.discard_pending()
 		cultivation.reset()
 		player.behavior.apply_dict({})
+		player.blueprints = BlueprintBook.new()
 	if wid == "":
 		if cid != "" and not _load_character_only(cid):
 			return
@@ -477,7 +487,8 @@ func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int)
 func _load_character_only(cid: String) -> bool:
 	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
 	var probe_log := BehaviorLog.new()
-	var cr := CharacterSave.apply(store.read("characters", cid), probe_cult, probe_log)
+	var probe_bp := BlueprintBook.new()
+	var cr := CharacterSave.apply(store.read("characters", cid), probe_cult, probe_log, probe_bp, registry.has_id)
 	if cr.error != "":
 		_say("读取角色失败：" + cr.error)
 		return false
@@ -485,6 +496,7 @@ func _load_character_only(cid: String) -> bool:
 	cultivation.apply_dict(probe_cult.to_dict())
 	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
+	player.blueprints.items = probe_bp.items
 	character_id = cid
 	character_name = cr.name
 	return true
@@ -546,6 +558,7 @@ func _process(delta: float) -> void:
 	# 先登记本帧的出手，再跑调度器：收敛化尘在同一帧就能看到
 	_hover_cell = _mouse_cell()
 	_cursor.queue_redraw()
+	_build.update(_hover_cell)
 	_handle_edit_input()
 	_run_demo()
 	power.update(delta, _hover_cell, body)
@@ -587,6 +600,8 @@ func _save_screenshot(path: String) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if grid == null:
+		return
+	if _build.active() and _build_input(event):
 		return
 	if event.is_action_pressed("break_block"):
 		if power.lift.holding():
@@ -639,9 +654,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_debug_materials()
 	elif event.is_action_pressed("craft_panel"):
 		_craft_panel.toggle()
+	elif event.is_action_pressed("build_mode"):
+		_build.owner_id = character_id
+		_build.toggle()
 	elif event.is_action_pressed("autopilot"):
 		_start_autopilot()
 		_say("自动绕星一圈开始（再按 F10 无效，等它飞完）")
+	elif event.is_action_pressed("cycle_tile") and _build.active():
+		_build.cycle_item()
 	elif event.is_action_pressed("cycle_tile") and not _place_choices.is_empty():
 		_place_index = (_place_index + 1) % _place_choices.size()
 		var item := _place_choices[_place_index]
@@ -657,7 +677,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 每帧处理挖掘与放置：点击在输入事件里登记，拖动时补上两帧之间经过的格子。
 func _handle_edit_input() -> void:
 	# 收敛档：逐格化尘（经化尘队列与帧预算）；全力档的出手在 _unhandled_input 里登记
-	var over_ui := _craft_panel != null and _craft_panel.has_mouse()
+	var over_ui := (_craft_panel != null and _craft_panel.has_mouse()) or (_build != null and _build.active())
 	var breaking := not autopilot.active and not over_ui and not power.tier.is_area() and not power.lift.holding() \
 		and Input.is_action_pressed("break_block")
 	for c in _break_stroke.collect(breaking, _hover_cell):
@@ -683,6 +703,7 @@ func _body_rect() -> Rect2:
 
 ## --demo=full：第 10 帧在主角右下方全力一击；--demo=lift：第 5 帧托起脚下右侧的地形，然后举到头顶上方。
 ## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
+## --demo=build：建造模式矩形预览（材料不够时整批标红）与一块保护区。
 ## --demo=craft：打开制作面板、放入原料并开始做一件，看面板布局。
 ## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
@@ -692,6 +713,19 @@ func _run_demo() -> void:
 	var f := Engine.get_process_frames()
 	var c := Vector2i(body.center().floor())
 	match str(_cli["demo"]):
+		"build":
+			# B2b：建造模式矩形预览与保护区（截图用）
+			if f == 2:
+				cultivation.add_item("item.rock_brick", 10)
+				_build.owner_id = character_id
+				session.zones.add(c + Vector2i(-12, -6), c + Vector2i(-4, 2), character_id)
+				_build.toggle()
+				_build.cycle_tool()
+				_build.cycle_tool()
+				_build.item_index = maxi(0, _place_choices.find("item.rock_brick"))
+				_build.press(c + Vector2i(3, -6))
+				_build.update(c + Vector2i(7, -3))
+				_build.release(c + Vector2i(7, -3))
 		"craft":
 			# B2：打开制作面板并放入原料，看面板布局（截图用）
 			if f == 2:
@@ -1046,6 +1080,23 @@ func _update_backdrop(render_pos: Vector2) -> void:
 
 
 ## 在调试面板最后一行显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示只打印、不覆盖。
+## 建造模式下的鼠标与按键（B2b）。返回是否已处理。
+func _build_input(event: InputEvent) -> bool:
+	if event.is_action_pressed("break_block"):
+		_build.press(_mouse_cell())
+	elif event.is_action_released("break_block"):
+		_build.release(_mouse_cell())
+	elif event.is_action_pressed("place_block"):
+		_build.cancel_or_remove(_mouse_cell())
+	elif event.is_action_pressed("build_tool"):
+		_build.cycle_tool()
+	elif event.is_action_pressed("build_mirror"):
+		_build.toggle_mirror()
+	else:
+		return false
+	return true
+
+
 # ---- 制作与放置（B2） ----
 
 const PLACE_FAIL_TEXT := {
@@ -1161,6 +1212,8 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])
+	if _build.active():
+		lines.append(_build.summary())
 	if _message_time > 0.0:
 		lines.append(_message)
 	return lines

@@ -59,6 +59,8 @@ var catalog: ItemCatalog = null
 var presets: Dictionary = {}
 ## 世界掉落；为 null 时破坏动作的产物退回入包（放不下进待领取，测试用）
 var world_drops: WorldDrops = null
+## 自伤保护区（B2b）：范围出手（全力档）跳过保护区内的格子；逐格化尘是主动改建，照常作用。null 表示没有
+var zones: ProtectZones = null
 
 ## 累计统计
 var spent := 0          ## 按格消耗的灵机（被挡下的出手消耗记在 cultivation.blocked_spent_total）
@@ -68,10 +70,12 @@ var starved := 0        ## 灵机不足没化尘的格数
 var bag_full := 0       ## 随身包放不下产物、没化尘的格数
 var refine_full := 0    ## 灵机接不住炼化所得、没化尘的格数
 var collected := 0      ## 产物入包的个数
+var protected := 0      ## 全力出手因自伤保护区跳过的格数
 var refined := 0        ## 产物炼化的个数
 var dropped := 0        ## 产物落成世界掉落的个数
 var discarded := 0      ## 产物明确消散的个数
 var deferred := 0       ## 瞬时额度用尽、按持续速度排队的格数
+var retargeted := 0     ## 登记后格子被换成别的方块（移动、替换、托举放下），作业作废的格数
 
 var _time := 0.0
 ## 尚未到时的格子：[到时时刻, x, y, 档位, 出手序号, 是否用了瞬时额度, 登记时 cultivation.load_epoch]，按到时时刻升序
@@ -109,6 +113,9 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 		var fg := grid.get_fg(c.x, c.y)
 		if fg == TileRegistry.AIR:
 			continue
+		if _shielded(c, tier):
+			protected += 1
+			continue
 		var at := _time + pat.delays[i]
 		var took := false
 		if gather and cultivation != null and str(drops.get(fg, "")) != "" \
@@ -119,7 +126,7 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 				_sustain_next = maxf(_sustain_next, _time) + cultivation.quota.sustain_interval()
 				at = maxf(at, _sustain_next)
 				deferred += 1
-		_schedule(at, c, tier.tier, action, took)
+		_schedule(at, c, tier.tier, action, took, fg)
 		n += 1
 	if cultivation != null:
 		cultivation.action_expect(action, n)
@@ -127,6 +134,11 @@ func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -
 			cultivation.action_seal(action)
 	_release_due()
 	return n
+
+
+## 范围出手（全力档）落在自伤保护区里的格子不处理：不排队、不扣额度、不计花费（规格书“免费划定自伤保护区”）。
+func _shielded(c: Vector2i, tier: PowerTier) -> bool:
+	return zones != null and tier.is_area() and zones.protects(c)
 
 
 ## 推进时钟，把到时的格子交给调度器。
@@ -211,12 +223,16 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var cost := 0.0          # 没有产物的格：化尘就扣
 	var costs := {}          # 产物 id → 每格花费；按去向决定扣不扣（审查 0014 F5）
 	var with_product := 0
+	var shielded := 0
 	for i in pat.size():
 		var c: Vector2i = center + pat.offsets[i]
 		if not grid.shape.in_bounds_y(c.y):
 			continue
 		var fg := grid.get_fg(c.x, c.y)
 		if fg == TileRegistry.AIR:
+			continue
+		if _shielded(c, tier):
+			shielded += 1
 			continue
 		cells += 1
 		var r := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve")
@@ -238,6 +254,7 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var out := GatherRule.preview(preset, products, no_product, blocked, bag, room, _refine_gain, _category, costs)
 	out["preset"] = str(preset.get("id", ""))
 	out["cells"] = cells
+	out["protected"] = shielded
 	# 只计会真正化掉原块的格：保留原块（包满、灵机接不住）的格结算时不扣费（审查 0014 F5）
 	out["cost"] = cost + float(out["product_cost"])
 	out["lingji"] = cultivation.lingji if cultivation != null else 0.0
@@ -254,8 +271,10 @@ func _next_local_action() -> int:
 	return _local_action
 
 
-func _schedule(at: float, c: Vector2i, tier: int, action: int, took_quota: bool = false) -> void:
-	var job := [at, c.x, c.y, tier, action, took_quota, cultivation.load_epoch if cultivation != null else 0]
+## 作业：[到时, x, y, 档位, 动作, 是否占了瞬时额度, 角色读档纪元, 登记时的前景方块]。
+## 登记时的方块决定了额度怎么扣、该不该按持续速度排队；结算时格子若已换成别的方块，作业作废（审查 0019 F1）。
+func _schedule(at: float, c: Vector2i, tier: int, action: int, took_quota: bool = false, fg: int = -1) -> void:
+	var job := [at, c.x, c.y, tier, action, took_quota, cultivation.load_epoch if cultivation != null else 0, fg]
 	# 大多数情况是按时间顺序追加；偶尔两次出手交错，才需要插入
 	if _scheduled.is_empty() or float(_scheduled[-1][0]) <= at:
 		_scheduled.append(job)
@@ -304,6 +323,13 @@ func _process_one(job: Array) -> void:
 	var fg := grid.get_fg(x, y)
 	if fg == TileRegistry.AIR:
 		_refund(job)
+		_report(action, ActionLedger.Kind.VOID)
+		return
+	# 登记后这一格被换成了别的方块（整体移动、替换、托举放下）：旧作业作废，退还额度、按落空结账。
+	# 不能按新方块结算，否则把矿脉移到已排队的玄岩格上就能绕过采集额度与持续速度（审查 0019 F1）。
+	if job.size() > 7 and int(job[7]) >= 0 and int(job[7]) != fg:
+		_refund(job)
+		retargeted += 1
 		_report(action, ActionLedger.Kind.VOID)
 		return
 	var tier: PowerTier = _tiers.get(int(job[3]))

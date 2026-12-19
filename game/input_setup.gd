@@ -31,6 +31,9 @@ const KEYS := {
 	"debug_lingji": [KEY_F6],
 	"debug_materials": [KEY_F8],
 	"craft_panel": [KEY_B],
+	"build_mode": [KEY_G],
+	"build_tool": [KEY_T],
+	"build_mirror": [KEY_Y],
 }
 const MOUSE := {
 	"break_block": [MOUSE_BUTTON_LEFT],

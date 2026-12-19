@@ -19,7 +19,7 @@ func test_character_v6_round_trips_quota() -> void:
 	var c := SimFixture.cultivation()
 	c.quota.value = 7.5
 	var doc: Dictionary = _json(CharacterSave.serialize("c_1", "甲", c, BehaviorLog.new()))
-	assert_eq(int(doc["version"]), 6)
+	assert_eq(int(doc["version"]), CharacterSave.FORMAT_VERSION, "按当前版本写（B2b 起 v7）")
 	var c2 := SimFixture.cultivation()
 	assert_eq(CharacterSave.apply(doc, c2, BehaviorLog.new()).error, "")
 	assert_eq(c2.quota.value, 7.5)
@@ -73,7 +73,7 @@ func test_world_drops_round_trip() -> void:
 	d.add(Vector2i(-1, 80), STONE, 2)
 	assert_eq(d.size(), 2, "同类别相邻合并、不同类别分开")
 	var doc := _world_doc(d)
-	assert_eq(int(doc["version"]), 4)
+	assert_eq(int(doc["version"]), WorldSave.FORMAT_VERSION, "按当前版本写（B2b 起 v5）")
 	var r := WorldSave.deserialize(doc, SimFixture.registry(), SimFixture.make_terrain, cat)
 	assert_true(r.ok, r.error)
 	assert_eq(r.drops.tally(), {SAND: 15, STONE: 2})

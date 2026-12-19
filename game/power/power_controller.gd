@@ -71,6 +71,10 @@ var _last_deny_msg_ms := -10000
 var _last_starve_msg_ms := -10000
 
 
+## 自伤保护区（B2b）：交给化尘队列，全力出手跳过
+var zones: ProtectZones = null
+
+
 func _init(p_scheduler: FrameBudgetScheduler, p_rank: RankValue, p_feel: CameraFeel) -> void:
 	scheduler = p_scheduler
 	actor_rank = p_rank
@@ -78,7 +82,8 @@ func _init(p_scheduler: FrameBudgetScheduler, p_rank: RankValue, p_feel: CameraF
 
 
 ## 换世界：清空队列、丢弃托举中的地形（旧网格不再使用）。
-func set_world(p_grid: WorldGrid) -> void:
+func set_world(p_grid: WorldGrid, p_zones: ProtectZones = null) -> void:
+	zones = p_zones
 	if queue != null:
 		queue.clear()
 	if lift != null:
@@ -90,6 +95,7 @@ func set_world(p_grid: WorldGrid) -> void:
 	queue.catalog = catalog
 	queue.presets = gather_presets
 	queue.world_drops = world_drops
+	queue.zones = zones
 	queue.cell_dissolved.connect(_on_dissolved)
 	queue.cell_refine_full.connect(_on_refine_full)
 	queue.cell_resisted.connect(_on_resisted)
