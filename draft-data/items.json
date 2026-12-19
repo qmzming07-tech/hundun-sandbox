@@ -92,8 +92,8 @@
       "canon": "game_only",
       "category": "placeable",
       "stack": 1,
-      "places": {"kind": "world_container", "container": {"slots": 20, "holds_containers": true}},
-      "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；放置与拆除在 B2 接入。"
+      "places": {"kind": "world_container", "support": "floor", "container": {"slots": 20, "holds_containers": true}},
+      "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；B2c1 起可放置与拆除（下方要有实心方块，只拆空的）。"
     },
     {
       "id": "item.red_iron_ore",
@@ -213,7 +213,8 @@
       "stack": 20,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "引灵灯（R06），放置后照亮，不承担感知功能。放置与照明在 B2b 接入（设施登记）。"
+      "places": {"kind": "facility", "size": [1, 1], "support": "floor", "light": {"radius": 7}},
+      "note": "引灵灯（R06），放置后照亮，不承担感知功能。B2c1 起放置为设施（1×1，照亮半径 7 格为提案值）。"
     },
     {
       "id": "item.rest_altar",
@@ -223,7 +224,8 @@
       "stack": 1,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "归息台（R07），设重生点，不传送。放置在 B2b、重生点在 B3 接入。"
+      "places": {"kind": "facility", "size": [2, 1], "support": "floor", "respawn": true},
+      "note": "归息台（R07），设重生点，不传送。B2c1 起放置为设施（2×1）并登记为重生点，死亡时选择在 B3 接入。"
     },
     {
       "id": "item.star_sand_crown",

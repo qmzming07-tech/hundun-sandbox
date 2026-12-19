@@ -11,5 +11,6 @@
 | world_v3.json | 世界档 v3（A2） | 由 v5 样本去掉 zones、drops |
 | world_v4.json | 世界档 v4（B1–B2a） | 由 v5 样本去掉 zones |
 | world_v5.json | 世界档 v5（B2b） | 2026-12-19 用 B2b 代码写出：种子 424242、8×6 chunk，改过两格；岩匣（7 岩砖）、世界掉落（9 砂岩，跨接缝）、一块跨接缝保护区 |
+| world_v6.json | 世界档 v6（B2c1） | 2026-12-19 用 B2c1 代码写出：与 v5 样本同一世界，另有引灵灯一盏（22, 52）、跨接缝归息台一座（255, 51，2×1） |
 
 更早的版本（角色档 v1–v4、世界档 v1–v2）由 `test_save_migrator.gd`、`test_item_saves.gd` 等用手写文档覆盖。

@@ -38,8 +38,10 @@ func problems() -> PackedStringArray:
 		var d: Dictionary = _defs[id]
 		if not (typeof(d.get("stack")) in [TYPE_INT, TYPE_FLOAT]) or int(d["stack"]) < 1:
 			out.append("物品 %s 缺少合法的 stack" % id)
-		elif (d.has("equip") or d.has("container") or d.has("places")) and int(d["stack"]) != 1:
+		elif (d.has("equip") or d.has("container") or not world_container_spec(id).is_empty()) and int(d["stack"]) != 1:
 			out.append("物品 %s 带装备位或储物空间，stack 必须为 1" % id)
+		if d.has("places") and world_container_spec(id).is_empty() and facility_spec(id).is_empty():
+			out.append("物品 %s 的 places 不合法（kind 只能是 world_container 或 facility）" % id)
 		if d.has("container") and bool((d["container"] as Dictionary).get("holds_containers", false)):
 			out.append("物品 %s 自带的空间不能再装容器" % id)
 	return out
@@ -90,6 +92,45 @@ func world_container_spec(id: String) -> Dictionary:
 		return {}
 	var c: Variant = (p as Dictionary).get("container", {})
 	return c if typeof(c) == TYPE_DICTIONARY else {}
+
+
+## 放进世界后成为设施（引灵灯、归息台……，B2c1）时的规格：{"kind": "facility", "size": [w, h], "support": "floor"|"none",
+## 可选 "light": {"radius": 格}, "respawn": true}；不是设施时为空。规格不合法时也为空（problems 会报出来）。
+func facility_spec(id: String) -> Dictionary:
+	var p: Variant = def(id).get("places", {})
+	if typeof(p) != TYPE_DICTIONARY or str((p as Dictionary).get("kind", "")) != "facility":
+		return {}
+	var d: Dictionary = p
+	var sz: Variant = d.get("size", [1, 1])
+	if typeof(sz) != TYPE_ARRAY or (sz as Array).size() != 2:
+		return {}
+	for v: Variant in sz:
+		if not (typeof(v) in [TYPE_INT, TYPE_FLOAT]) or float(v) != floorf(float(v)) or int(v) < 1 or int(v) > MAX_FACILITY_SIDE:
+			return {}
+	if not (str(d.get("support", "floor")) in ["floor", "none"]):
+		return {}
+	return d
+
+
+## 设施每边最多几格
+const MAX_FACILITY_SIDE := 8
+
+
+## 物品放进世界后占几格（世界容器与设施；都不是时为空表示不能放进世界）。
+func world_footprint(id: String) -> Vector2i:
+	if not world_container_spec(id).is_empty():
+		return Vector2i.ONE
+	var f := facility_spec(id)
+	if f.is_empty():
+		return Vector2i.ZERO
+	var sz: Array = f.get("size", [1, 1])
+	return Vector2i(int(sz[0]), int(sz[1]))
+
+
+## 放进世界时是否要求下方有实心方块承托（默认要）。
+func needs_floor(id: String) -> bool:
+	var p: Variant = def(id).get("places", {})
+	return typeof(p) == TYPE_DICTIONARY and str((p as Dictionary).get("support", "floor")) == "floor"
 
 
 func is_retired(id: String) -> bool:

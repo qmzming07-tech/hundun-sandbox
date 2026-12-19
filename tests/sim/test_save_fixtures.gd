@@ -5,7 +5,7 @@ extends TestCase
 
 const DIR := "res://tests/fixtures/saves/"
 const CHAR_VERSIONS := [5, 6, 7]
-const WORLD_VERSIONS := [3, 4, 5]
+const WORLD_VERSIONS := [3, 4, 5, 6]
 
 var reg: TileRegistry
 var cat: ItemCatalog
@@ -144,12 +144,22 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 			assert_true(r.zones.protects(Vector2i(0, z.y)), "跨接缝的保护区")
 		else:
 			assert_eq(r.zones.size(), 0, "v%d 迁移补空保护区" % v)
+		if v >= 6:
+			assert_eq(r.facilities.tally(), {"item.spirit_lamp": 1, "item.rest_altar": 1})
+			assert_eq(r.facilities.at(Vector2i(0, 51)).kind, "item.rest_altar", "跨接缝的归息台占到 0 列")
+			assert_eq(r.facilities.respawn_points().size(), 1)
+			assert_eq(r.facilities.at(Vector2i(22, 52)).owner, "c_fixture")
+		else:
+			assert_eq(r.facilities.size(), 0, "v%d 迁移补空设施" % v)
 
 
-func test_world_v5_fixture_rejects_missing_structures() -> void:
-	var good := _load("world_v5.json")
-	for k: String in ["containers", "drops", "zones"]:
-		var d := good.duplicate(true)
-		d.erase(k)
-		var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat)
-		assert_false(r.ok, "v5 缺 %s 拒绝" % k)
+func test_world_fixtures_reject_missing_structures() -> void:
+	var required := {3: ["containers"], 4: ["containers", "drops"], 5: ["containers", "drops", "zones"],
+		6: ["containers", "drops", "zones", "facilities"]}
+	for v: int in required:
+		var good := _load("world_v%d.json" % v)
+		for k: String in required[v]:
+			var d := good.duplicate(true)
+			d.erase(k)
+			var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat)
+			assert_false(r.ok, "v%d 缺 %s 拒绝" % [v, k])
