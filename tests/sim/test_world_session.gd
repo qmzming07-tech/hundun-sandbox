@@ -1,5 +1,5 @@
 extends TestCase
-## WorldSession 与 Actor：模拟统一入口、多个修士、修行动作的事件码、重伤、地形放置（审查 0004 F7）。
+## WorldSession 与 Actor：模拟统一入口、多个修士、修行动作的事件码、重伤、地形放置（审查 0004 F7；B2 起放置消耗物品）。
 
 const GROUND := 64
 
@@ -61,17 +61,20 @@ func test_world_time_advances_even_when_frozen() -> void:
 	assert_eq(a.body.position, p, "顿帧时修士不动")
 
 
-func test_place_block_refuses_any_actor_body() -> void:
+func test_place_item_refuses_any_actor_body() -> void:
 	var a := _actor("actor.a")
 	var b := _actor("actor.b")
 	_settle(a)
 	b.body.position = a.body.position + Vector2(6, 0)
-	var tile := reg.index_of("tile.red_shale")
+	a.cultivation.add_item("item.weathered_sand", 1)
+	var tile := reg.index_of("tile.weathered_sand")
 	var in_b := Vector2i(b.body.center().floor())
-	assert_false(s.place_block(a, in_b, tile), "不能放进别的修士身体里")
+	assert_eq(s.place_item(a, in_b, "item.weathered_sand"), WorldSession.PLACE_BODY, "不能放进别的修士身体里")
+	assert_eq(a.cultivation.item_count("item.weathered_sand"), 1, "没放下就不扣")
 	var free := Vector2i(a.body.center().floor()) + Vector2i(0, -6)
-	assert_true(s.place_block(a, free, tile))
+	assert_eq(s.place_item(a, free, "item.weathered_sand"), WorldSession.PLACE_OK)
 	assert_eq(s.grid.get_fg(free.x, free.y), tile)
+	assert_eq(a.cultivation.item_count("item.weathered_sand"), 0, "放下一格扣一件")
 
 
 func test_activity_needs_stillness_and_reports_codes() -> void:

@@ -46,6 +46,8 @@ var aura_scale := 1.0
 var flight_mode := FlightRule.Mode.GROUND
 var flight_cost_last := 0.0
 var boost_denied := false
+## 正在进行的制作（B2）；null 表示没有。不进存档，见 CraftJob。
+var craft: CraftJob = null
 
 ## 自动停下的动作：要等松开那个键才会重新开始（避免立刻提示“已到上限”盖掉突破提示）
 var _auto_stopped := ""

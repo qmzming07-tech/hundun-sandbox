@@ -16,6 +16,18 @@ signal knocked_out(actor: Actor, by_id: String, lost: float)
 signal pending_claimed(actor: Actor, claimed: Dictionary)
 ## 修士拾取了世界掉落：物品 id -> 数量
 signal drops_picked(actor: Actor, picked: Dictionary)
+## 一件制作到时并结算：reason 为 CraftRule 的原因码，"" 表示成品已入包（B2）
+signal craft_finished(actor: Actor, recipe_id: String, reason: String)
+
+## 放置结论原因码（规格书第 2 章 G 建造：不足、碰撞、位格不足与越界分开显示）
+const PLACE_OK := ""
+const PLACE_NOT_PLACEABLE := "not_placeable"   # 这种物品不能作为方块放置
+const PLACE_NO_ITEM := "no_item"               # 随身包里没有（禁止负库存）
+const PLACE_OUT_OF_WORLD := "out_of_world"     # 纵向越出世界
+const PLACE_OCCUPIED := "occupied"             # 格子里已有方块
+const PLACE_BODY := "body"                     # 会压进修士身体
+const PLACE_RANK := "rank"                     # 位格不足以放置该方块
+const PLACE_IN_TX := "in_transaction"          # 被外层库存事务包裹（地形不在事务里，退回会复制，审查 0016 F2）
 
 ## 默认的灵气浓度条目（地图数据在阶段 E 接入后由地图指定）
 const DEFAULT_AURA := "aura.barren_star"
@@ -28,6 +40,13 @@ var streamer: ChunkStreamer
 var creatures: CreatureField
 ## 物品定义（items 表）与留在这个世界的容器（岩匣等，随世界档保存，ADR 0012）
 var catalog: ItemCatalog
+## 配方表（B2）
+var recipes: RecipeBook
+## 放置：物品 id -> 方块序号，方块序号 -> 物品 id（place_tile，一一对应，见 items.json 说明）
+var place_tiles: Dictionary = {}
+var tile_items: Dictionary = {}
+## 数据问题（配方、放置对应关系）；为空表示可用
+var problems: PackedStringArray = []
 var containers: WorldContainers
 ## 世界掉落（B1）：随世界档保存
 var world_drops: WorldDrops
@@ -55,8 +74,34 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 	for item: Dictionary in data.table("items"):
 		var t := registry.index_of(str(item.get("from_tile", "")))
 		if t > 0:
+			# 一种方块只能有一种产物：重复声明报错，不按条目顺序覆盖（审查 0016 F4）
+			if drops.has(t):
+				problems.append("方块 %s 同时是 %s 与 %s 的化尘产物来源" % [registry.id_of(t), drops[t], str(item["id"])])
+				continue
 			drops[t] = str(item["id"])
+	recipes = RecipeBook.from_data(data, catalog)
+	problems.append_array(recipes.problems())
+	_index_place_tiles()
 	set_aura(DEFAULT_AURA)
+
+
+## 放置对应关系：每种 place_tile 物品对应一种方块，且该方块化尘的产物必须正是这种物品
+## （放下再拆得回原物，托举搬动也不会换出别的东西）。不满足的条目不登记并记进 problems。
+func _index_place_tiles() -> void:
+	for item: Dictionary in data.table("items"):
+		if not item.has("place_tile"):
+			continue
+		var id := str(item["id"])
+		var t := registry.index_of(str(item["place_tile"]))
+		if t <= TileRegistry.AIR:
+			problems.append("物品 %s 的 place_tile %s 不存在" % [id, str(item["place_tile"])])
+		elif tile_items.has(t):
+			problems.append("方块 %s 同时是 %s 与 %s 的放置结果" % [str(item["place_tile"]), tile_items[t], id])
+		elif str(drops.get(t, "")) != id:
+			problems.append("物品 %s 放置成 %s，但该方块化尘的产物不是它" % [id, str(item["place_tile"])])
+		else:
+			place_tiles[id] = t
+			tile_items[t] = id
 
 
 ## 换星球的灵气浓度条目：基准浓度倍数交给每位修士，局部来源方块决定“附近灵石脉”数哪些格。
@@ -111,6 +156,9 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: W
 	world_drops = p_drops if p_drops != null else WorldDrops.new(catalog, grid.shape)
 	creatures.world_drops = world_drops
 	world_time = 0.0
+	# 换世界或读档：进行中的制作作废（材料从未预扣，见 CraftJob）
+	for a in actors:
+		a.craft = null
 
 
 ## 生成种子为 seed 的新世界，并把出生点设在 x。
@@ -151,6 +199,7 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 		a.behavior.advance(dt)
 	if frozen:
 		return
+	_step_crafts(dt)
 	for a in actors:
 		var inv := a.cultivation.inventory if a.cultivation != null else null
 		if inv != null and not inv.pending.is_empty():
@@ -198,6 +247,7 @@ func knockout(a: Actor, by_id: String) -> float:
 	a.behavior.record("knockout.%s" % by_id)
 	var lost := a.cultivation.knockout()
 	a.stop_activity()
+	a.craft = null
 	put_at_spawn(a)
 	creatures.clear()
 	knocked_out.emit(a, by_id, lost)
@@ -210,13 +260,86 @@ func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 	return d.length() <= reach
 
 
-## 修士在 cell 放置方块 tile：地形修改的统一入口。不能放进任何修士的身体里（按最短路比较，接缝两侧都算）。
-## 返回是否放下。（材料消耗、位格与保护区检查在第 3 步建造时加，审查 0004 F15。）
-func place_block(_a: Actor, cell: Vector2i, tile: int) -> bool:
+## 修士 a 在 cell 放置一件 item_id（规格书第 2 章 G 建造，逐格）：地形修改的统一入口。
+## 先判全部条件、再扣一件、再落块，任何一步不成都不动库存（禁止负库存）。不能在外层库存事务里调用
+## （返回 PLACE_IN_TX，什么都不写）：多格建造要等 B2b 的跨库存与地形原子提交。不能放进任何修士的身体里
+## （按最短路比较，接缝两侧都算）。出手距离由调用方判断。返回原因码（PLACE_*），"" 表示放下。
+## （耗材去重、线/矩形等工具、自伤保护区与设施放置在 B2b。）
+func place_item(a: Actor, cell: Vector2i, item_id: String) -> String:
+	var reason := place_check(a, cell, item_id)
+	if reason != PLACE_OK:
+		return reason
+	var inv := a.cultivation.inventory
+	# 地形和行为记录不随库存事务退回：外层事务一旦取消，物品回包而方块留下，拆回就多一件（审查 0016 F2）。
+	# 在提供跨库存与地形的原子操作（B2b 多格建造）之前，被包裹时一律拒绝，任何东西都不写。
+	if InventoryTx.covering(inv):
+		return PLACE_IN_TX
+	var tile: int = place_tiles[item_id]
+	var err := InventoryTx.run([inv], func() -> String:
+		if not inv.remove(item_id, 1):
+			return PLACE_NO_ITEM
+		if not grid.place_cell(cell.x, cell.y, tile):
+			return PLACE_OCCUPIED
+		return PLACE_OK)
+	if err == PLACE_OK:
+		a.behavior.record("build.place")
+	return err
+
+
+## 放置前的判定（不改任何东西），返回原因码。界面预览与 place_item 共用。
+func place_check(a: Actor, cell: Vector2i, item_id: String) -> String:
+	if not place_tiles.has(item_id):
+		return PLACE_NOT_PLACEABLE
+	var inv := a.cultivation.inventory if a.cultivation != null else null
+	if inv == null or inv.consumable_count(item_id) < 1:
+		return PLACE_NO_ITEM
+	if not grid.shape.in_bounds_y(cell.y):
+		return PLACE_OUT_OF_WORLD
+	var tile: int = place_tiles[item_id]
+	var r := RankCheck.resolve(a.rank, registry.rank_of(tile))
+	if r.outcome == RankCheck.Outcome.INVALID or r.outcome == RankCheck.Outcome.NULLIFIED:
+		return PLACE_RANK
+	if grid.get_fg(cell.x, cell.y) != TileRegistry.AIR:
+		return PLACE_OCCUPIED
 	var cell_rect := Rect2(Vector2(cell), Vector2.ONE)
 	for other in actors:
 		var b := other.body
 		var body_rect := Rect2(Vector2(float(cell.x) + grid.shape.delta_x(float(cell.x), b.position.x), b.position.y), b.size)
 		if cell_rect.intersects(body_rect):
-			return false
-	return grid.place_cell(cell.x, cell.y, tile)
+			return PLACE_BODY
+	return PLACE_OK
+
+
+# ---- 制作（B2） ----
+
+## 开始制作一件 recipe_id。先按 CraftRule.check 判定（位格、材料、空间），可以才开始计时；
+## 已有作业时返回 "busy"。材料在完成时才扣（CraftJob）。返回原因码，"" 表示已开始。
+func start_craft(a: Actor, recipe_id: String) -> String:
+	if a.craft != null:
+		return "busy"
+	var r := recipes.get_recipe(recipe_id)
+	var c := CraftRule.check(r, a.cultivation.inventory if a.cultivation != null else null, a.rank)
+	if str(c["reason"]) != CraftRule.OK:
+		return str(c["reason"])
+	a.craft = CraftJob.new(recipe_id, r.seconds)
+	return CraftRule.OK
+
+
+## 取消进行中的制作：什么都不扣。返回是否取消了一件。
+func cancel_craft(a: Actor) -> bool:
+	if a.craft == null:
+		return false
+	a.craft = null
+	return true
+
+
+func _step_crafts(dt: float) -> void:
+	for a in actors:
+		if a.craft == null or not a.craft.advance(dt):
+			continue
+		var job := a.craft
+		a.craft = null
+		var reason := CraftRule.commit(recipes.get_recipe(job.recipe_id), a.cultivation.inventory, a.rank)
+		if reason == CraftRule.OK:
+			a.behavior.record("craft." + job.recipe_id)
+		craft_finished.emit(a, job.recipe_id, reason)

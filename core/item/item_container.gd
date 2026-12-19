@@ -65,6 +65,15 @@ func count(id: String) -> int:
 	return n
 
 
+## 能当材料消耗的数量：与 remove 同一口径，只数普通叠（不带实例数据、不装东西；审查 0016 F3）。
+func consumable_count(id: String) -> int:
+	var n := 0
+	for s: Variant in slots:
+		if s != null and (s as ItemStack).id == id and (s as ItemStack).plain():
+			n += (s as ItemStack).count
+	return n
+
+
 ## 这一格能不能放 stack（不看格子是否已占）。返回原因，空字符串表示可以。
 func refuse_reason(stack: ItemStack) -> String:
 	if stack == null:

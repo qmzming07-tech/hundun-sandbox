@@ -29,6 +29,8 @@ const KEYS := {
 	"cultivate": [KEY_X],
 	"condense": [KEY_Z],
 	"debug_lingji": [KEY_F6],
+	"debug_materials": [KEY_F8],
+	"craft_panel": [KEY_B],
 }
 const MOUSE := {
 	"break_block": [MOUSE_BUTTON_LEFT],
