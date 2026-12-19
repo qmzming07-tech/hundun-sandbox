@@ -68,6 +68,8 @@ var item_name := func(id: String) -> String: return id
 var grid: WorldGrid
 var registry: TileRegistry
 var player_cell := Vector2i.ZERO
+## 背包打开时隐藏快捷栏下的预设名称与额度（F 组说明：避免与背包标题重叠）
+var panel_open := false
 
 var _canvas: Control
 var _lost := [0.0, 0.0, 0.0]   # 三条“刚损失”的比例（≥ 当前值）
@@ -163,7 +165,8 @@ func _draw_hud() -> void:
 	if not has_art():
 		return
 	_draw_hotbar()
-	_draw_quota()
+	if not panel_open:
+		_draw_quota()
 	_draw_ring()
 	for i in 3:
 		_draw_bar(i)
@@ -200,7 +203,8 @@ func _draw_hotbar() -> void:
 			var n := maxi(1, art.frame_count("ui.hotbar_select"))
 			var fr := int(t * art.fps("ui.hotbar_select")) % n
 			UiDraw.blit(_canvas, sel_tex, art.frame_rect("ui.hotbar_select", fr), at - Vector2.ONE * 2.0 * SCALE, SCALE)
-	_text(to_screen(Vector2(22, 66)), selected_ability_text(), 20, TEXT)
+	if not panel_open:
+		_text(to_screen(Vector2(22, 66)), selected_ability_text(), 20, TEXT)
 
 
 func _draw_quota() -> void:

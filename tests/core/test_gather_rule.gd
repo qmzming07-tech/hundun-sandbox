@@ -69,3 +69,18 @@ func test_preview_refine_limited_by_room() -> void:
 	assert_eq(int(p["refine"].get(STONE, 0)), 2, "接得住两块的所得")
 	assert_eq(int(p["keep_block"].get(STONE, 0)), 3, "接不住的保留原块")
 	assert_eq(float(p["refine_gain"]), 20.0)
+
+
+func test_preview_routes_match_counts() -> void:
+	# 第三批 C 组逐格标记：routes 按处理顺序列出每件产物的去向，总数与分类计数一致
+	var preset := {"mode": "gather", "refine": ["item.lingshi.low"], "discard": []}
+	var p := GatherRule.preview(preset, {STONE: 5, SAND: 2}, 0, 0, SimFixture.cultivation().inventory.carry.clone(), 25.0,
+		func(_id: String) -> float: return 10.0, _cat)
+	for id: String in [STONE, SAND]:
+		var routes: Array = p["routes"][id]
+		var counts := {}
+		for k: String in routes:
+			counts[k] = int(counts.get(k, 0)) + 1
+		for k: String in counts:
+			assert_eq(int((p[k] as Dictionary).get(id, 0)), int(counts[k]), "%s 的 %s 去向数一致" % [id, k])
+	assert_eq(p["routes"][STONE], ["refine", "refine", "keep_block", "keep_block", "keep_block"], "按处理顺序")

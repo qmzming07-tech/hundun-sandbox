@@ -105,6 +105,7 @@ var _place_index := 0
 var _place_fail := ""
 var _place_fail_at := -10.0
 var _craft_panel: CraftPanel
+var _inv_panel: InventoryPanel
 var _build: BuildMode
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
@@ -211,6 +212,7 @@ func _ready() -> void:
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
 	_drops_view = DropsView.new()
+	_drops_view.art = art
 	add_child(_drops_view)
 	_creature_view = CreatureView.new()
 	_creature_view.art = art
@@ -264,6 +266,10 @@ func _ready() -> void:
 	_craft_panel = CraftPanel.new()
 	add_child(_craft_panel)
 	_craft_panel.setup(session, player, data)
+	_inv_panel = InventoryPanel.new()
+	_inv_panel.art = art
+	add_child(_inv_panel)
+	_inv_panel.setup(session, player, data)
 	_craft_panel.craft_requested.connect(_on_craft_requested)
 	_craft_panel.fetch_requested.connect(_on_fetch_requested)
 	_craft_panel.cancel_requested.connect(func() -> void:
@@ -576,6 +582,9 @@ func _process(delta: float) -> void:
 			_fx.rebuild_done()
 	_creature_view.camera_x = _camera.position.x
 	_drops_view.camera_x = _camera.position.x
+	_drops_view.player_center = render_pos + body.size * 0.5
+	_drops_view.chest_px = _player_view.frame_point(_player_view.anim, Vector2(29, 26)) if _player_view.has_art() \
+		else (render_pos + body.size * 0.5) * TileSetFactory.TILE_PX
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
@@ -663,6 +672,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("place_block"):
 		if power.lift.holding():
 			power.cancel_lift()
+		elif _try_open_chest(_mouse_cell()):
+			pass
 		else:
 			_place_stroke.press_at(_mouse_cell())
 	elif event.is_action_pressed("lift_terrain"):
@@ -698,7 +709,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("debug_materials"):
 		_debug_materials()
 	elif event.is_action_pressed("craft_panel"):
-		_craft_panel.toggle()
+		# 第三批 F 组：B 开关背包（紧凑版 V2 原型），左下的制作面板随背包一起开关
+		if _inv_panel.has_art():
+			_inv_panel.toggle()
+			_craft_panel.visible = _inv_panel.visible
+			if _craft_panel.visible:
+				_craft_panel.refresh()
+		else:
+			_craft_panel.toggle()
+	elif event.is_action_pressed("ui_cancel") and _inv_panel.back():
+		_craft_panel.visible = _inv_panel.visible
 	elif event.is_action_pressed("build_mode"):
 		_build.owner_id = character_id
 		_build.toggle()
@@ -722,7 +742,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 每帧处理挖掘与放置：点击在输入事件里登记，拖动时补上两帧之间经过的格子。
 func _handle_edit_input() -> void:
 	# 收敛档：逐格化尘（经化尘队列与帧预算）；全力档的出手在 _unhandled_input 里登记
-	var over_ui := (_craft_panel != null and _craft_panel.has_mouse()) or (_build != null and _build.active())
+	var over_ui := (_craft_panel != null and _craft_panel.has_mouse()) or (_build != null and _build.active()) \
+		or (_inv_panel != null and _inv_panel.has_mouse())
 	var breaking := not autopilot.active and not over_ui and not power.tier.is_area() and not power.lift.holding() \
 		and Input.is_action_pressed("break_block")
 	for c in _break_stroke.collect(breaking, _hover_cell):
@@ -778,6 +799,41 @@ func _run_demo() -> void:
 				cultivation.add_item(STONE_ID, 6)
 				_craft_panel.toggle()
 				_on_craft_requested("recipe.r06")
+		"drops":
+			# 第三批 C 组：身边放三类掉落（真实 WorldDrops），走过去拾取；随后塞满随身包再放一堆，看空心包
+			var fy := floori(body.feet().y - 0.5)
+			if f == 2:
+				session.world_drops.add(Vector2i(c.x + 4, fy), STONE_ID, 12)
+				session.world_drops.add(Vector2i(c.x + 9, fy), "item.weathered_sand", 4)
+				session.world_drops.add(Vector2i(c.x + 14, fy), "item.xingyun_robe", 1)
+				session.world_drops.add(Vector2i(c.x - 6, fy), "item.rock_brick", 15)
+			if f == 40:
+				Input.action_press("move_right")
+			if f == 130:
+				Input.action_release("move_right")
+			if f == 150:
+				# 用岩砖把随身包每一格都占满（加到放不下为止，余数丢弃）
+				cultivation.inventory.carry.add("item.rock_brick", 1 << 20)
+				session.world_drops.add(Vector2i(c.x + 1, fy), "item.storage_bag", 1)
+		"bag":
+			# 第三批 F 组：随身包放入物品、装上储物袋、身边放一个岩匣并打开（截图用）
+			if f == 2:
+				for id in ["item.lingshi.low", "item.lingshi.mid", "item.lingshi.high", "item.weathered_sand", "item.rock_brick",
+						"item.xingyun_robe", "item.rock_chest"]:
+					cultivation.add_item(id, 5 if id.begins_with("item.lingshi") else 1)
+				cultivation.add_item("item.storage_bag", 1)
+				var carry := cultivation.inventory.carry
+				for i in carry.size():
+					if carry.at(i) != null and carry.at(i).id == "item.storage_bag":
+						InventoryOps.equip(session, player, "carry", i)
+						break
+				var cell := Vector2i(c.x + 2, floori(body.feet().y - 0.5))
+				var chest := session.containers.create(cell, "item.rock_chest")
+				if chest != null:
+					chest.container.add("item.rock_brick", 30)
+					chest.container.add("item.weathered_sand", 12)
+					_inv_panel.open_chest(InventoryOps.world_ref(cell))
+					_craft_panel.visible = true
 		"moves":
 			# 第三批 B/D 组：按时间表模拟按键（走真实输入路径）演示跑、转身、跳、落地、纳灵、凝聚、修炼、出掌、常速与高速飞行
 			_demo_moves(f, c)
@@ -895,7 +951,9 @@ func _update_gather_preview(delta: float) -> void:
 	_preview_left = 0.15
 	_preview_cell = _hover_cell
 	var show := not autopilot.active and _in_reach(_hover_cell, power.tier.reach)
-	_power_hud.preview_text = power.preview_text(_hover_cell) if show else ""
+	var p := power.preview(_hover_cell) if show else {}
+	_power_hud.preview_text = power.preview_text_of(p)
+	_preview_routes = p.get("cells_routes", [])
 
 
 func _action_of(a: String) -> String:
@@ -949,6 +1007,23 @@ func _demo_moves(f: int, c: Vector2i) -> void:
 		_player_view.play_once("cast", 1)
 
 
+## 右键点到世界容器（岩匣）：在存取距离内就打开岩匣与背包（第三批 F 组）。返回是否打开了。
+func _try_open_chest(cell: Vector2i) -> bool:
+	if _inv_panel == null or not _inv_panel.has_art() or session.containers == null:
+		return false
+	var e := session.containers.at(cell)
+	if e == null:
+		return false
+	var ref := InventoryOps.world_ref(e.cell)
+	if InventoryOps.resolve(session, player, ref) == null:
+		_say("离岩匣太远")
+		return true
+	_inv_panel.open_chest(ref)
+	_craft_panel.visible = true
+	_craft_panel.refresh()
+	return true
+
+
 ## 正式状态区：只读模拟层的数值（护体、体魄、灵机、修为、额度、随身包），不改任何东西。
 func _refresh_status_hud(delta: float) -> void:
 	if _status_hud == null or not _status_hud.has_art():
@@ -975,6 +1050,7 @@ func _refresh_status_hud(delta: float) -> void:
 	h.grid = grid
 	h.registry = registry
 	h.player_cell = Vector2i(body.center().floor())
+	h.panel_open = _inv_panel != null and _inv_panel.visible
 	h.refresh(delta)
 
 
@@ -1127,8 +1203,29 @@ func _view_rect() -> Rect2:
 	return Rect2(_camera.position - size * 0.5, size)
 
 
+## 采集去向标记（第三批 C 组 ui.gather_mark）：预览里每格的去向，按变体取一对帧、在对内 4 fps 交替。
+const GATHER_MARK_ID := "ui.gather_mark"
+const GATHER_MARK_VARIANT := {"keep": "bag", "refine": "refine", "world_drop": "ground", "discard": "disperse",
+	"dissipate": "disperse", "keep_block": "full_keep", "blocked": "rank_block", "queued": "queued", "dust": "dust"}
+var _preview_routes: Array = []
+
+
+func _draw_gather_marks() -> void:
+	if _preview_routes.is_empty() or art == null or not art.has(GATHER_MARK_ID):
+		return
+	var tex := art.texture(GATHER_MARK_ID)
+	var k := int(Time.get_ticks_msec() / 1000.0 * art.fps(GATHER_MARK_ID))
+	for e: Array in _preview_routes:
+		var v := art.variant_frame(GATHER_MARK_ID, str(GATHER_MARK_VARIANT.get(str(e[1]), "dust")), k)
+		if v < 0:
+			continue
+		var src := art.frame_rect(GATHER_MARK_ID, v)
+		_cursor.draw_texture_rect_region(tex, Rect2(Vector2(e[0] as Vector2i) * TileSetFactory.TILE_PX, src.size), src)
+
+
 func _draw_cursor() -> void:
 	_draw_motes()
+	_draw_gather_marks()
 	if activity != "":
 		if not _player_view.has_art():
 			_draw_activity_aura()

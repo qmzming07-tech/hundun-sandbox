@@ -411,7 +411,11 @@ func preview(cell: Vector2i) -> Dictionary:
 
 ## 光标处这一档出手的采集预览（B1：分类总量、包内余位、预计灵机与去向），一行文字。
 func preview_text(cell: Vector2i) -> String:
-	var p := preview(cell)
+	return preview_text_of(preview(cell))
+
+
+## 由一份已算好的预览生成提示文字（与逐格标记共用同一份预览，免得算两遍）。
+func preview_text_of(p: Dictionary) -> String:
 	if p.is_empty() or int(p["cells"]) == 0:
 		return ""
 	var name := func(id: String) -> String: return describe.call(id) if describe.is_valid() else id

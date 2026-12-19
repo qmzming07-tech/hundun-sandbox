@@ -224,6 +224,7 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 	var costs := {}          # 产物 id → 每格花费；按去向决定扣不扣（审查 0014 F5）
 	var with_product := 0
 	var shielded := 0
+	var cell_kind: Array = []   # [格, 产物 id 或 "" / "#blocked"]，按出手图案顺序
 	for i in pat.size():
 		var c: Vector2i = center + pat.offsets[i]
 		if not grid.shape.in_bounds_y(c.y):
@@ -238,8 +239,10 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 		var r := PowerRule.resolve(actor_rank, grid.registry.rank_of(fg), tier, "dissolve")
 		if not r.takes_effect():
 			blocked += 1
+			cell_kind.append([c, "#blocked"])
 			continue
 		var item := str(drops.get(fg, ""))
+		cell_kind.append([c, item])
 		if item == "":
 			cost += r.cost
 			no_product += 1
@@ -263,6 +266,31 @@ func preview(center: Vector2i, tier: PowerTier, seed: int = 0) -> Dictionary:
 		instant = mini(with_product, floori(cultivation.quota.value + 1e-9))
 	out["instant"] = instant
 	out["queued"] = with_product - instant
+	out["cells_routes"] = cell_routes(cell_kind, out["routes"], instant)
+	return out
+
+
+## 逐格去向（表现层的采集标记，第三批 C 组）：产物格按出手图案顺序依次领取该产物的去向；
+## 位格挡下 "blocked"、没有产物的岩土 "dust"；产物格超出瞬时额度（会按持续速度排队）的标 "queued"，包满留原块的除外。
+## 只是把 GatherRule.preview 的分类计数分配到格子上，不另做判定。返回 [[格, 去向 id], …]。
+static func cell_routes(cell_kind: Array, routes: Dictionary, instant: int) -> Array:
+	var out: Array = []
+	var used := {}
+	var n_product := 0
+	for ck: Array in cell_kind:
+		var item: String = ck[1]
+		var key := "dust"
+		if item == "#blocked":
+			key = "blocked"
+		elif item != "":
+			var k := int(used.get(item, 0))
+			used[item] = k + 1
+			var list: Array = routes.get(item, [])
+			key = str(list[k]) if k < list.size() else "keep"
+			n_product += 1
+			if n_product > instant and key != "keep_block":
+				key = "queued"
+		out.append([ck[0], key])
 	return out
 
 
