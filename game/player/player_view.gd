@@ -53,6 +53,8 @@ var frame := 0
 var facing := 1
 var _anim_time := 0.0
 var _one_shot := ""
+## 当前动画的播放进度（按登记的 frame_hold、loop_range 等推进，见 ArtClip）
+var _clip: ArtClip
 ## 音爆：触发时的世界位置（像素，身体中心）、朝向、已播放时间；_boom_age < 0 表示没有
 var boom_pos := Vector2.ZERO
 var boom_facing := 1
@@ -84,18 +86,16 @@ func _advance(delta: float) -> void:
 	if absf(velocity.x) > RUN_SPEED:
 		facing = 1 if velocity.x > 0.0 else -1
 	_anim_time += delta * anim_rate()
+	if _clip != null:
+		_clip.advance(delta, anim_rate())
 	if _one_shot != "" and _finished():
 		_one_shot = ""
 	var was := anim
 	_set_anim(_one_shot if _one_shot != "" else state_anim())
 	_advance_boom(delta, was != "fly_fast" and anim == "fly_fast")
-	if not has_art():
+	if not has_art() or _clip == null:
 		return
-	var id := ART_PREFIX + anim
-	var fps := art.fps(id)
-	var n := art.frame_count(id)
-	var i := int(_anim_time * fps) if fps > 0.0 else 0
-	frame = i % n if art.loops(id) else mini(i, n - 1)
+	frame = _clip.frame
 
 
 ## 动画播放倍率：跑步按水平速度播放（满速 14 格/秒约 2 倍），其余动画 1 倍。
@@ -147,13 +147,14 @@ func _set_anim(name: String) -> void:
 	anim = name
 	_anim_time = 0.0
 	frame = 0
+	_clip = ArtClip.new(art, ART_PREFIX + name) if _has_anim(name) else null
 
 
 func _finished() -> bool:
 	var id := ART_PREFIX + anim
-	if not has_art() or anim != _one_shot:
+	if not has_art() or anim != _one_shot or _clip == null:
 		return true
-	return art.fps(id) <= 0.0 or _anim_time * art.fps(id) >= art.frame_count(id)
+	return art.fps(id) <= 0.0 or _clip.finished()
 
 
 func _has_anim(name: String) -> bool:

@@ -1,0 +1,2405 @@
+{
+  "fx.guard_hit": {
+    "size": [
+      288,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 20,
+    "loop": false,
+    "event_frame": 1,
+    "anchor_px": [
+      24,
+      24
+    ]
+  },
+  "fx.guard_break": {
+    "size": [
+      512,
+      64
+    ],
+    "frame": [
+      64,
+      64
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 16,
+    "loop": false,
+    "event_frame": 2,
+    "anchor_px": [
+      32,
+      32
+    ]
+  },
+  "fx.guard_rebuild": {
+    "size": [
+      384,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 10,
+    "loop": false,
+    "event_frame": 7,
+    "anchor_px": [
+      24,
+      24
+    ],
+    "loop_range": [
+      0,
+      5
+    ],
+    "finish_range": [
+      6,
+      7
+    ]
+  },
+  "fx.body_hit": {
+    "size": [
+      160,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 5,
+    "count": 5,
+    "fps": 24,
+    "loop": false,
+    "event_frame": 0,
+    "anchor_px": [
+      16,
+      16
+    ]
+  },
+  "fx.heavy_wound": {
+    "size": [
+      384,
+      32
+    ],
+    "frame": [
+      64,
+      32
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 16,
+    "loop": false,
+    "event_frame": 2,
+    "anchor_px": [
+      56,
+      28
+    ]
+  },
+  "fx.hit_spark": {
+    "size": [
+      96,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 24,
+    "loop": false,
+    "event_frame": 1,
+    "anchor_px": [
+      12,
+      12
+    ]
+  },
+  "fx.rank_guard": {
+    "size": [
+      512,
+      64
+    ],
+    "frame": [
+      64,
+      64
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 16,
+    "loop": false,
+    "event_frame": 1,
+    "anchor_px": [
+      32,
+      32
+    ]
+  },
+  "char.player.idle": {
+    "size": [
+      336,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.walk": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 8,
+    "cols": 8,
+    "fps": 8,
+    "loop": true,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.run": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 8,
+    "cols": 8,
+    "fps": 12,
+    "loop": true,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.turn": {
+    "size": [
+      112,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 2,
+    "cols": 2,
+    "fps": 16,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "direction": "left_to_right"
+  },
+  "char.player.jump": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      28,
+      28
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hold_last": true
+  },
+  "char.player.fall": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 9,
+    "loop": true,
+    "anchor_px": [
+      28,
+      28
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.land": {
+    "size": [
+      112,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 2,
+    "cols": 2,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.fly": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 8,
+    "cols": 8,
+    "fps": 8,
+    "loop": true,
+    "anchor_px": [
+      28,
+      28
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.fly_fast": {
+    "size": [
+      336,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 16,
+    "loop": true,
+    "anchor_px": [
+      28,
+      28
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.lift": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hands_px": [
+      41,
+      5
+    ]
+  },
+  "char.player.cast": {
+    "size": [
+      448,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 8,
+    "cols": 8,
+    "fps": 18,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hands_px": [
+      51,
+      24
+    ],
+    "event_frame": 3,
+    "frame_hold": [
+      1,
+      1,
+      1,
+      2,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "char.player.guard": {
+    "size": [
+      168,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 3,
+    "cols": 3,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hit_px": [
+      36,
+      24
+    ]
+  },
+  "char.player.hurt": {
+    "size": [
+      168,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 3,
+    "cols": 3,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hit_px": [
+      34,
+      24
+    ]
+  },
+  "char.player.hurt_heavy": {
+    "size": [
+      336,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hit_px": [
+      33,
+      26
+    ]
+  },
+  "char.player.absorb": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 8,
+    "loop": true,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.condense": {
+    "size": [
+      336,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 10,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "hands_px": [
+      44,
+      27
+    ],
+    "loop_range": [
+      0,
+      3
+    ],
+    "release_range": [
+      4,
+      5
+    ]
+  },
+  "char.player.meditate_in": {
+    "size": [
+      168,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 3,
+    "cols": 3,
+    "fps": 8,
+    "loop": false,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "char.player.meditate": {
+    "size": [
+      224,
+      56
+    ],
+    "frame": [
+      56,
+      56
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ]
+  },
+  "fx.drop.lingshi": {
+    "size": [
+      48,
+      12
+    ],
+    "frame": [
+      12,
+      12
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      6,
+      12
+    ]
+  },
+  "fx.drop.material": {
+    "size": [
+      48,
+      12
+    ],
+    "frame": [
+      12,
+      12
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor_px": [
+      6,
+      12
+    ]
+  },
+  "fx.drop.lingshi_big": {
+    "size": [
+      64,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      8,
+      16
+    ]
+  },
+  "fx.drop.material_big": {
+    "size": [
+      64,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 4,
+    "loop": true,
+    "anchor_px": [
+      8,
+      16
+    ]
+  },
+  "fx.drop.item": {
+    "size": [
+      48,
+      12
+    ],
+    "frame": [
+      12,
+      12
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      6,
+      12
+    ]
+  },
+  "fx.drop.full": {
+    "size": [
+      16,
+      8
+    ],
+    "frame": [
+      8,
+      8
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 3,
+    "loop": true,
+    "anchor_px": [
+      4,
+      8
+    ]
+  },
+  "fx.pickup_streak": {
+    "size": [
+      32,
+      16
+    ],
+    "frame": [
+      8,
+      8
+    ],
+    "cols": 4,
+    "count": 8,
+    "fps": 20,
+    "loop": true,
+    "anchor_px": [
+      8,
+      4
+    ],
+    "rows": 2,
+    "frames_per_row": 4,
+    "row_order": [
+      "lingshi",
+      "other"
+    ]
+  },
+  "fx.pickup_flash": {
+    "size": [
+      80,
+      32
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 5,
+    "count": 10,
+    "fps": 20,
+    "loop": false,
+    "anchor_px": [
+      8,
+      8
+    ],
+    "rows": 2,
+    "frames_per_row": 5,
+    "row_order": [
+      "lingshi",
+      "other"
+    ],
+    "event_frame": 1
+  },
+  "ui.gather_mark": {
+    "size": [
+      256,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 16,
+    "count": 16,
+    "fps": 4,
+    "loop": true,
+    "anchor_px": [
+      0,
+      0
+    ],
+    "variants": [
+      "bag",
+      "refine",
+      "ground",
+      "disperse",
+      "full_keep",
+      "rank_block",
+      "queued",
+      "dust"
+    ],
+    "frames_per_variant": 2
+  },
+  "fx.condense": {
+    "size": [
+      320,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 10,
+    "count": 10,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      16,
+      16
+    ],
+    "loop_range": [
+      0,
+      5
+    ],
+    "finish_range": [
+      6,
+      9
+    ],
+    "event_frame": 7,
+    "attach_px": [
+      44,
+      27
+    ]
+  },
+  "fx.condense_fail": {
+    "size": [
+      128,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      16,
+      16
+    ],
+    "attach_px": [
+      44,
+      27
+    ]
+  },
+  "fx.refine": {
+    "size": [
+      256,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      16,
+      16
+    ],
+    "event_frame": 2,
+    "attach_px": [
+      38,
+      27
+    ]
+  },
+  "fx.absorb_mote": {
+    "size": [
+      16,
+      4
+    ],
+    "frame": [
+      4,
+      4
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 10,
+    "loop": true,
+    "anchor_px": [
+      2,
+      2
+    ]
+  },
+  "fx.cruise_trail": {
+    "size": [
+      32,
+      4
+    ],
+    "frame": [
+      8,
+      4
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 10,
+    "loop": true,
+    "anchor_px": [
+      8,
+      2
+    ],
+    "attach_px": [
+      3,
+      28
+    ]
+  },
+  "fx.boost_fail": {
+    "size": [
+      120,
+      16
+    ],
+    "frame": [
+      24,
+      16
+    ],
+    "cols": 5,
+    "count": 5,
+    "fps": 16,
+    "loop": false,
+    "anchor_px": [
+      24,
+      8
+    ],
+    "attach_px": [
+      10,
+      29
+    ]
+  },
+  "ui.bar_frame": {
+    "size": [
+      112,
+      10
+    ],
+    "frame": [
+      112,
+      10
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      3,
+      6,
+      3,
+      6
+    ]
+  },
+  "ui.bar_fill": {
+    "size": [
+      12,
+      12
+    ],
+    "frame": [
+      12,
+      4
+    ],
+    "cols": 1,
+    "count": 3,
+    "fps": 0,
+    "loop": false,
+    "rows": 3
+  },
+  "ui.bar_cap": {
+    "size": [
+      12,
+      4
+    ],
+    "frame": [
+      4,
+      4
+    ],
+    "cols": 3,
+    "count": 3,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.bar_lost": {
+    "size": [
+      4,
+      4
+    ],
+    "frame": [
+      4,
+      4
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.bar_guard_broken": {
+    "size": [
+      224,
+      10
+    ],
+    "frame": [
+      112,
+      10
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 4,
+    "loop": true
+  },
+  "ui.bar_icon": {
+    "size": [
+      30,
+      10
+    ],
+    "frame": [
+      10,
+      10
+    ],
+    "cols": 3,
+    "count": 3,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.realm_ring": {
+    "size": [
+      48,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.realm_ring_fill": {
+    "size": [
+      816,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 17,
+    "count": 17,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.hotbar_slot": {
+    "size": [
+      84,
+      28
+    ],
+    "frame": [
+      28,
+      28
+    ],
+    "cols": 3,
+    "count": 3,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.hotbar_select": {
+    "size": [
+      64,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 3,
+    "loop": true
+  },
+  "ui.minimap_frame": {
+    "size": [
+      64,
+      48
+    ],
+    "frame": [
+      64,
+      48
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      6,
+      6,
+      6,
+      6
+    ]
+  },
+  "ui.quota_pips": {
+    "size": [
+      48,
+      4
+    ],
+    "frame": [
+      24,
+      4
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.panel": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      8,
+      8,
+      8,
+      8
+    ]
+  },
+  "ui.panel_header": {
+    "size": [
+      24,
+      12
+    ],
+    "frame": [
+      24,
+      12
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      4,
+      8,
+      4,
+      8
+    ]
+  },
+  "ui.tab": {
+    "size": [
+      64,
+      14
+    ],
+    "frame": [
+      32,
+      14
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      4,
+      6,
+      4,
+      6
+    ]
+  },
+  "ui.button": {
+    "size": [
+      96,
+      14
+    ],
+    "frame": [
+      24,
+      14
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      4,
+      6,
+      4,
+      6
+    ]
+  },
+  "ui.slot": {
+    "size": [
+      140,
+      28
+    ],
+    "frame": [
+      28,
+      28
+    ],
+    "cols": 5,
+    "count": 5,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.equip_empty": {
+    "size": [
+      72,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 3,
+    "count": 3,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.tooltip": {
+    "size": [
+      16,
+      16
+    ],
+    "frame": [
+      16,
+      16
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      5,
+      5,
+      5,
+      5
+    ]
+  },
+  "ui.portrait_frame": {
+    "size": [
+      64,
+      80
+    ],
+    "frame": [
+      64,
+      80
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false,
+    "slice_px": [
+      8,
+      8,
+      8,
+      8
+    ]
+  },
+  "ui.drag_ghost": {
+    "size": [
+      28,
+      28
+    ],
+    "frame": [
+      28,
+      28
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.close": {
+    "size": [
+      24,
+      12
+    ],
+    "frame": [
+      12,
+      12
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 0,
+    "loop": false
+  },
+  "tile.rock_chest": {
+    "size": [
+      64,
+      16
+    ],
+    "frame": [
+      32,
+      16
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 0,
+    "loop": false,
+    "anchor_px": [
+      16,
+      16
+    ]
+  },
+  "item.lingshi.low": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.lingshi.mid": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.lingshi.high": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.weathered_sand": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.rock_brick": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.xingyun_robe": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.storage_bag": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "item.rock_chest": {
+    "size": [
+      24,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "ui.ability": {
+    "size": [
+      144,
+      24
+    ],
+    "frame": [
+      24,
+      24
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 0,
+    "loop": false,
+    "order": [
+      "converge",
+      "full_power",
+      "lift",
+      "absorb",
+      "refine",
+      "condense"
+    ]
+  },
+  "tile.dimai_seal_rock@macro2": {
+    "size": [
+      128,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 0,
+    "loop": false
+  },
+  "tile.dimai_seal_rock@macro3": {
+    "size": [
+      192,
+      48
+    ],
+    "frame": [
+      48,
+      48
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 0,
+    "loop": false
+  },
+  "bg.stars": {
+    "size": [
+      512,
+      512
+    ],
+    "frame": [
+      512,
+      512
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "bg.nebula": {
+    "size": [
+      512,
+      128
+    ],
+    "frame": [
+      128,
+      128
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 0,
+    "loop": false
+  },
+  "fx.scorch": {
+    "size": [
+      192,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 0,
+    "loop": false,
+    "anchor_px": [
+      16,
+      16
+    ]
+  },
+  "fx.scorch_glow": {
+    "size": [
+      128,
+      192
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 4,
+    "count": 24,
+    "fps": 3,
+    "loop": false,
+    "event_frame": 0,
+    "anchor_px": [
+      16,
+      16
+    ]
+  },
+  "fx.flight_trail_full": {
+    "size": [
+      256,
+      12
+    ],
+    "frame": [
+      64,
+      12
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 12,
+    "loop": true,
+    "anchor_px": [
+      64,
+      6
+    ],
+    "attach_px": [
+      12,
+      28
+    ]
+  },
+  "creature.m01_chiji.idle": {
+    "size": [
+      192,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.walk": {
+    "size": [
+      288,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 10,
+    "loop": true,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.alert": {
+    "size": [
+      288,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 10,
+    "loop": false,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ],
+    "event_frame": 3,
+    "scrape_frames": [
+      2,
+      4
+    ]
+  },
+  "creature.m01_chiji.charge": {
+    "size": [
+      192,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 16,
+    "loop": true,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.stun": {
+    "size": [
+      288,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 6,
+    "cols": 6,
+    "fps": 8,
+    "loop": false,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ],
+    "event_frame": 0
+  },
+  "creature.m01_chiji.hurt": {
+    "size": [
+      96,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 2,
+    "cols": 2,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ],
+    "event_frame": 0
+  },
+  "creature.m01_chiji.death": {
+    "size": [
+      384,
+      32
+    ],
+    "frame": [
+      48,
+      32
+    ],
+    "count": 8,
+    "cols": 8,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      24,
+      32
+    ],
+    "body_center_px": [
+      24,
+      21
+    ],
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "event_frame": 0
+  },
+  "fx.charge_dust": {
+    "size": [
+      128,
+      16
+    ],
+    "frame": [
+      32,
+      16
+    ],
+    "count": 4,
+    "cols": 4,
+    "fps": 16,
+    "loop": true,
+    "anchor_px": [
+      32,
+      16
+    ],
+    "attach_px": [
+      13,
+      32
+    ],
+    "event_frame": 0
+  },
+  "creature.m01_chiji.portrait": {
+    "size": [
+      96,
+      64
+    ],
+    "frame": [
+      96,
+      64
+    ],
+    "count": 1,
+    "cols": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "creature.m05_jianfeng.glide": {
+    "size": [
+      288,
+      24
+    ],
+    "frame": [
+      48,
+      24
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 9,
+    "loop": true,
+    "anchor_px": [
+      24,
+      12
+    ],
+    "body_center_px": [
+      28,
+      12
+    ],
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.lock": {
+    "size": [
+      288,
+      24
+    ],
+    "frame": [
+      48,
+      24
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 10,
+    "loop": false,
+    "anchor_px": [
+      24,
+      12
+    ],
+    "body_center_px": [
+      28,
+      12
+    ],
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ],
+    "event_frame": 5
+  },
+  "creature.m05_jianfeng.dive": {
+    "size": [
+      192,
+      24
+    ],
+    "frame": [
+      48,
+      24
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 16,
+    "loop": true,
+    "anchor_px": [
+      24,
+      12
+    ],
+    "body_center_px": [
+      28,
+      12
+    ],
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ],
+    "event_frame": 0
+  },
+  "creature.m05_jianfeng.pullup": {
+    "size": [
+      288,
+      24
+    ],
+    "frame": [
+      48,
+      24
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      24,
+      12
+    ],
+    "body_center_px": [
+      28,
+      12
+    ],
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.hurt": {
+    "size": [
+      96,
+      24
+    ],
+    "frame": [
+      48,
+      24
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      24,
+      12
+    ],
+    "body_center_px": [
+      28,
+      12
+    ],
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ],
+    "event_frame": 0
+  },
+  "creature.m05_jianfeng.death": {
+    "size": [
+      384,
+      24
+    ],
+    "frame": [
+      48,
+      24
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      24,
+      12
+    ],
+    "body_center_px": [
+      28,
+      12
+    ],
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "event_frame": 0
+  },
+  "creature.m05_jianfeng.portrait": {
+    "size": [
+      96,
+      64
+    ],
+    "frame": [
+      96,
+      64
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "creature.m09_jiling.idle": {
+    "size": [
+      160,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 6,
+    "loop": true,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.walk": {
+    "size": [
+      240,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 10,
+    "loop": true,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.clamp": {
+    "size": [
+      240,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 6,
+    "count": 6,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ],
+    "event_frame": 5
+  },
+  "creature.m09_jiling.shoot": {
+    "size": [
+      160,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ],
+    "event_frame": 0,
+    "emit_px": [
+      38,
+      13
+    ]
+  },
+  "creature.m09_jiling.dormant": {
+    "size": [
+      160,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 5,
+    "loop": true,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.hurt": {
+    "size": [
+      80,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ],
+    "event_frame": 0
+  },
+  "creature.m09_jiling.death": {
+    "size": [
+      320,
+      32
+    ],
+    "frame": [
+      40,
+      32
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      20,
+      32
+    ],
+    "body_center_px": [
+      17,
+      21
+    ],
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "event_frame": 0
+  },
+  "creature.m09_jiling.portrait": {
+    "size": [
+      96,
+      64
+    ],
+    "frame": [
+      96,
+      64
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "creature.m13_jingji.dormant": {
+    "size": [
+      128,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 5,
+    "loop": true,
+    "anchor_px": [
+      2,
+      16
+    ],
+    "body_center_px": [
+      11,
+      16
+    ],
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ]
+  },
+  "creature.m13_jingji.wake": {
+    "size": [
+      160,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 5,
+    "count": 5,
+    "fps": 10,
+    "loop": false,
+    "anchor_px": [
+      2,
+      16
+    ],
+    "body_center_px": [
+      11,
+      16
+    ],
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ]
+  },
+  "creature.m13_jingji.charge": {
+    "size": [
+      256,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 10,
+    "loop": false,
+    "anchor_px": [
+      2,
+      16
+    ],
+    "body_center_px": [
+      11,
+      16
+    ],
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ],
+    "event_frame": 7
+  },
+  "creature.m13_jingji.burst": {
+    "size": [
+      160,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 5,
+    "count": 5,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      2,
+      16
+    ],
+    "body_center_px": [
+      11,
+      16
+    ],
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ],
+    "event_frame": 0,
+    "emit_px": [
+      13,
+      16
+    ]
+  },
+  "creature.m13_jingji.hurt": {
+    "size": [
+      64,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 2,
+    "count": 2,
+    "fps": 12,
+    "loop": false,
+    "anchor_px": [
+      2,
+      16
+    ],
+    "body_center_px": [
+      11,
+      16
+    ],
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ],
+    "event_frame": 0
+  },
+  "creature.m13_jingji.death": {
+    "size": [
+      256,
+      32
+    ],
+    "frame": [
+      32,
+      32
+    ],
+    "cols": 8,
+    "count": 8,
+    "fps": 14,
+    "loop": false,
+    "anchor_px": [
+      2,
+      16
+    ],
+    "body_center_px": [
+      11,
+      16
+    ],
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "event_frame": 0
+  },
+  "creature.m13_jingji.portrait": {
+    "size": [
+      96,
+      64
+    ],
+    "frame": [
+      96,
+      64
+    ],
+    "cols": 1,
+    "count": 1,
+    "fps": 0,
+    "loop": false
+  },
+  "fx.water_spike": {
+    "size": [
+      96,
+      10
+    ],
+    "frame": [
+      24,
+      10
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 16,
+    "loop": true,
+    "anchor_px": [
+      12,
+      5
+    ],
+    "event_frame": 0
+  },
+  "fx.crystal_spike": {
+    "size": [
+      96,
+      10
+    ],
+    "frame": [
+      24,
+      10
+    ],
+    "cols": 4,
+    "count": 4,
+    "fps": 12,
+    "loop": true,
+    "anchor_px": [
+      12,
+      5
+    ],
+    "event_frame": 0
+  }
+}

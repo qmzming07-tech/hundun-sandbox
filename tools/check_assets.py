@@ -26,13 +26,29 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from artlib import (ART_PREFIXES, MANIFEST, PALETTE, ROOT, TILE_ATLAS, WALL_ATLAS, WALL_SUFFIX,  # noqa: E402
-                    WORLD_PREFIXES, allowed_colors, load_art_manifest, parent_id, size_ok, world_entries)
+from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, PALETTE, ROOT, TILE_ATLAS, WALL_ATLAS,  # noqa: E402
+                    WALL_SUFFIX, WORLD_PREFIXES, allowed_colors, load_art_manifest, parent_id, pending_ids,
+                    size_ok, suffix_of, world_entries)
 
 MAX_LISTED_PIXELS = 5
 TILE_PX = 16
 ## 方块图集中参与拼接检查的边缘区段（避开四角，四角允许有风化缺口）
 EDGE_SPAN = (3, 13)
+
+## 登记表允许的全部字段（v1.2）。未知字段算不合格，免得拼错的参数被悄悄丢掉。
+## 帧号从 0 数，区间含首尾；frame_hold 为时长倍数；slice_px 顺序为上右下左；hurtbox_px 为 [x, y, 宽, 高]。
+BASE_KEYS = {"size", "frame", "cols", "count", "fps", "loop", "note"}
+RANGE_KEYS = {"loop_range", "finish_range", "release_range"}
+## 帧内坐标点（必须落在帧内，含边界）；attach_px 是挂到别的素材上的点（如主角掌心），不限于本帧
+POINT_KEYS = {"anchor_px", "body_center_px", "hands_px", "hit_px", "hotspot", "emit_px"}
+EXTENDED_KEYS = RANGE_KEYS | POINT_KEYS | {
+    "event_frame", "frame_hold", "hold_last", "direction", "slice_px", "attach_px", "hurtbox_px",
+    "rows", "frames_per_row", "row_order", "variants", "frames_per_variant", "order", "scrape_frames"}
+KNOWN_KEYS = BASE_KEYS | EXTENDED_KEYS
+## 有意留空的帧（交付说明里写明的），其余空白帧仍算不合格
+INTENTIONAL_EMPTY = {
+    "ui.realm_ring_fill": {0},   # 第 0 帧是零进度状态（第三批 README）
+}
 
 
 @dataclass
@@ -65,9 +81,95 @@ def _check_layout(asset_id: str, w: int, h: int, spec: dict | None) -> list[str]
     if fw * cols != spec["size"][0] or fh * rows != spec["size"][1]:
         out.append(f"登记的版式自相矛盾：帧 {fw}×{fh}、{cols} 列、{count} 帧，与整图 {spec['size']} 对不上")
     if asset_id.startswith("tile."):
-        want = WALL_ATLAS if asset_id.endswith(WALL_SUFFIX) else TILE_ATLAS
-        if (fw, fh) != (TILE_PX, TILE_PX) or tuple(spec["size"]) not in {(TILE_PX, TILE_PX), want}:
-            out.append(f"方块图集应为 {want[0]}×{want[1]}、每格 16×16")
+        suf = suffix_of(asset_id)
+        if suf in MACRO_SUFFIXES:
+            n = MACRO_SUFFIXES[suf] * TILE_PX
+            if (fw, fh) != (n, n) or rows != 1:
+                out.append(f"{suf} 大图案应为每帧 {n}×{n}、横排一行")
+        elif suf == WALL_SUFFIX or (fw, fh) == (TILE_PX, TILE_PX):
+            want = WALL_ATLAS if suf == WALL_SUFFIX else TILE_ATLAS
+            if (fw, fh) != (TILE_PX, TILE_PX) or tuple(spec["size"]) not in {(TILE_PX, TILE_PX), want}:
+                out.append(f"方块图集应为 {want[0]}×{want[1]}、每格 16×16")
+        elif fw % TILE_PX or fh % TILE_PX:
+            # 世界物件（如岩匣 32×16）：占整数格，帧宽高都是 16 的倍数，不做四邻拼接检查
+            out.append(f"世界物件的帧 {fw}×{fh} 应为 16 的整数倍")
+    out += _check_extended(spec)
+    return out
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _check_extended(spec: dict) -> list[str]:
+    """扩展播放参数自洽：帧号在范围内、点在帧内、分行分组与帧数对得上。"""
+    out = []
+    unknown = sorted(set(spec) - KNOWN_KEYS)
+    if unknown:
+        out.append(f"未知的登记字段 {unknown}（见 art/STYLE.md v1.2）")
+    count = spec["count"]
+    fw, fh = spec["frame"]
+
+    def frame_ok(i) -> bool:
+        return _is_int(i) and 0 <= i < count
+
+    for k in sorted(RANGE_KEYS & set(spec)):
+        r = spec[k]
+        if not (isinstance(r, list) and len(r) == 2 and frame_ok(r[0]) and frame_ok(r[1]) and r[0] <= r[1]):
+            out.append(f"{k} {r} 应为 [起, 止]，0 ≤ 起 ≤ 止 < {count}")
+    if "loop_range" in spec and "finish_range" in spec and spec["finish_range"][0] <= spec["loop_range"][1]:
+        out.append("finish_range 应在 loop_range 之后")
+    if "event_frame" in spec:
+        ev = spec["event_frame"]
+        evs = ev if isinstance(ev, list) else [ev]
+        if not evs or not all(frame_ok(i) for i in evs):
+            out.append(f"event_frame {ev} 超出帧范围 0–{count - 1}")
+    if "frame_hold" in spec:
+        fh_ = spec["frame_hold"]
+        if not (isinstance(fh_, list) and len(fh_) == count and all(_is_int(x) and x >= 1 for x in fh_)):
+            out.append(f"frame_hold 应为 {count} 个 ≥1 的整数")
+    if "hold_last" in spec and not isinstance(spec["hold_last"], bool):
+        out.append("hold_last 应为 true/false")
+    for k in sorted(POINT_KEYS & set(spec)):
+        pt = spec[k]
+        if not (isinstance(pt, list) and len(pt) == 2 and all(_is_int(x) for x in pt)
+                and 0 <= pt[0] <= fw and 0 <= pt[1] <= fh):
+            out.append(f"{k} {pt} 应为帧内坐标（帧 {fw}×{fh}）")
+    if "attach_px" in spec:
+        pt = spec["attach_px"]
+        if not (isinstance(pt, list) and len(pt) == 2 and all(_is_int(x) for x in pt)):
+            out.append(f"attach_px {pt} 应为两个整数")
+    if "hurtbox_px" in spec and spec["hurtbox_px"] != [0, 0, 0, 0]:   # 全 0 表示该动作没有受击盒（如化尘）
+        b = spec["hurtbox_px"]
+        if not (isinstance(b, list) and len(b) == 4 and all(_is_int(x) for x in b) and b[0] >= 0 and b[1] >= 0
+                and b[2] > 0 and b[3] > 0 and b[0] + b[2] <= fw and b[1] + b[3] <= fh):
+            out.append(f"hurtbox_px {b} 应为帧内的 [x, y, 宽, 高]（帧 {fw}×{fh}）")
+    if "slice_px" in spec:
+        sl = spec["slice_px"]
+        if not (isinstance(sl, list) and len(sl) == 4 and all(_is_int(x) and x >= 0 for x in sl)
+                and sl[0] + sl[2] < fh and sl[1] + sl[3] < fw):
+            out.append(f"slice_px {sl} 应为上右下左四个边宽，且两两相加小于帧尺寸 {fw}×{fh}")
+    if "rows" in spec or "frames_per_row" in spec or "row_order" in spec:
+        rows, fpr = spec.get("rows"), spec.get("frames_per_row", spec["cols"])
+        if not (_is_int(rows) and _is_int(fpr) and rows * fpr == count and fpr == spec["cols"]):
+            out.append(f"rows×frames_per_row 应等于帧数 {count}，且每行帧数等于列数 {spec['cols']}")
+        ro = spec.get("row_order")
+        if ro is not None and not (isinstance(ro, list) and len(ro) == rows and len(set(ro)) == len(ro)):
+            out.append(f"row_order 应列出 {rows} 个互不相同的行名")
+    if "variants" in spec or "frames_per_variant" in spec:
+        v, fpv = spec.get("variants"), spec.get("frames_per_variant", 1)
+        if not (isinstance(v, list) and len(set(v)) == len(v) and _is_int(fpv) and len(v) * fpv == count):
+            out.append(f"variants（{len(v) if isinstance(v, list) else v} 个）× frames_per_variant 应等于帧数 {count}")
+    if "order" in spec:
+        o = spec["order"]
+        if not (isinstance(o, list) and len(o) == count and len(set(o)) == len(o)):
+            out.append(f"order 应为 {count} 个互不相同的名字，与帧一一对应")
+    if "scrape_frames" in spec:
+        sf = spec["scrape_frames"]
+        if not (isinstance(sf, list) and sf and all(frame_ok(i) for i in sf)):
+            out.append(f"scrape_frames {sf} 超出帧范围")
+    if "direction" in spec and not isinstance(spec["direction"], str):
+        out.append("direction 应为字符串")
     return out
 
 
@@ -100,9 +202,36 @@ def _tile_seams(frames: list[Image.Image], wall: bool) -> list[str]:
     return out
 
 
+def _macro_seams(asset_id: str, frames: list[Image.Image], n: int, source_dir: Path) -> list[str]:
+    """大图案四边必须与同名方块图集的每张内部变体（掩码 15 及第 5–6 行）无缝相接。"""
+    base_path = source_dir / (parent_id(asset_id) + ".png")
+    if not base_path.exists():
+        return [f"找不到同名基础图集 {base_path.name}，大图案无从核对接缝"]
+    base = Image.open(base_path).convert("RGBA")
+    if base.size != TILE_ATLAS:
+        return [f"基础图集 {base_path.name} 不是 64×96，大图案无从核对接缝"]
+    inner = [base.crop((i % 4 * 16, i // 4 * 16, i % 4 * 16 + 16, i // 4 * 16 + 16)) for i in range(15, 24)]
+    s = n * TILE_PX
+    bad = []
+    for v, m in enumerate(frames):
+        for k in range(n):
+            o = k * TILE_PX
+            for t in inner:
+                if (m.crop((s - 1, o, s, o + 16)).tobytes() != t.crop((0, 0, 1, 16)).tobytes()
+                        or m.crop((0, o, 1, o + 16)).tobytes() != t.crop((15, 0, 16, 16)).tobytes()
+                        or m.crop((o, s - 1, o + 16, s)).tobytes() != t.crop((0, 0, 16, 1)).tobytes()
+                        or m.crop((o, 0, o + 16, 1)).tobytes() != t.crop((0, 15, 16, 16)).tobytes()):
+                    bad.append(v)
+                    break
+    if bad:
+        return [f"第 {sorted(set(bad))} 个大图案的边缘与基础图集的内部变体接不上"]
+    return []
+
+
 def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] | None = None,
-               palette_path: Path = PALETTE) -> AssetReport:
+               palette_path: Path = PALETTE, pending: dict[str, dict] | None = None) -> AssetReport:
     manifest = {} if manifest is None else manifest
+    pending = {} if pending is None else pending
     rep = AssetReport(path.name)
     asset_id = path.name[:-4] if path.name.endswith(".png") else path.name
     if not path.name.endswith(".png"):
@@ -110,13 +239,21 @@ def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] |
         return rep
     prefix = asset_id.split(".", 1)[0]
     base = parent_id(asset_id)
-    entry = entries.get(base)
+    entry = entries.get(base, pending.get(base))
+    suf = suffix_of(asset_id)
+    if entry is None and prefix == "tile" and not suf:
+        # 世界物件（岩匣等）：没有同名方块时，借同名可放置物品的条目（物品表里有 places）
+        item = entries.get("item." + base.split(".", 1)[1])
+        if item is not None and "places" in item:
+            entry = item
     spec = manifest.get(asset_id)
-    if asset_id.endswith(WALL_SUFFIX) and prefix != "tile":
-        rep.problems.append("只有方块才有 @wall 背景墙")
+    if suf and prefix != "tile":
+        rep.problems.append(f"只有方块才有 {suf} 后缀")
     if prefix in WORLD_PREFIXES:
         if entry is None:
             rep.problems.append(f"文件名 {base} 不是 world-data 中的 id")
+        if (prefix == "creature" or suf in MACRO_SUFFIXES or (prefix == "tile" and base not in entries)) and spec is None:
+            rep.problems.append(f"{asset_id} 没有登记在 art/manifest.json")
     elif prefix in ART_PREFIXES:
         if spec is None:
             rep.problems.append(f"{asset_id} 没有登记在 art/manifest.json")
@@ -162,11 +299,14 @@ def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] |
 
     if spec is not None and not layout:
         frames = _frames(img, spec)
-        empty = [i for i, f in enumerate(frames) if f.getchannel("A").getbbox() is None]
+        empty = [i for i, f in enumerate(frames) if f.getchannel("A").getbbox() is None
+                 and i not in INTENTIONAL_EMPTY.get(asset_id, set())]
         if empty:
             rep.problems.append(f"第 {empty} 帧（从 0 数）是空白")
-        if prefix == "tile":
+        if prefix == "tile" and tuple(spec["frame"]) == (TILE_PX, TILE_PX):
             rep.problems += _tile_seams(frames, asset_id.endswith(WALL_SUFFIX))
+        if suf in MACRO_SUFFIXES:
+            rep.problems += _macro_seams(asset_id, frames, MACRO_SUFFIXES[suf], path.parent)
     return rep
 
 
@@ -201,8 +341,9 @@ def main(argv=None) -> int:
 
     entries = world_entries()
     manifest = load_art_manifest(args.manifest)
+    pending = pending_ids(args.manifest)
     files = sorted(p for p in args.source.rglob("*") if p.is_file() and not p.name.startswith("."))
-    reports = [check_file(p, entries, manifest) for p in files]
+    reports = [check_file(p, entries, manifest, pending=pending) for p in files]
     for r in reports:
         print(("通过  " if r.ok else "不合格 ") + r.file)
         for p in r.problems:
