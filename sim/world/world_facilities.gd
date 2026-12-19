@@ -137,6 +137,32 @@ func to_array() -> Array:
 	return out
 
 
+## 设施 ID 的序号：必须是 "wf_" 加规范的正整数（不带符号、前导零），且不超过 MAX_SEQ；不合法返回 -1（审查 0021 F4）。
+const MAX_SEQ := 2147483646
+
+
+static func _seq(id: Variant) -> int:
+	if typeof(id) != TYPE_STRING or not (id as String).begins_with("wf_"):
+		return -1
+	var n := (id as String).trim_prefix("wf_")
+	if n.is_empty() or n.length() > 10 or not n.is_valid_int() or n.begins_with("0") or n.begins_with("+") or n.begins_with("-"):
+		return -1
+	var v := n.to_int()
+	return v if v >= 1 and v <= MAX_SEQ else -1
+
+
+## 设施与世界其它部分的冲突（读档、写档前共用，审查 0021 F2、F3）：占地每格前景必须为空、不能有世界容器。
+## 下方承托不检查（作者定：失去承托的设施悬浮原地，照样可读）。返回错误，"" 表示没有冲突。
+func world_error(grid: WorldGrid, containers: WorldContainers) -> String:
+	for e in _entries:
+		for c in footprint(e.cell, e.size):
+			if containers != null and containers.at(c) != null:
+				return "设施 %s 与世界容器 %s 重叠" % [e.id, containers.at(c).id]
+			if grid != null and grid.get_fg(c.x, c.y) != TileRegistry.AIR:
+				return "设施 %s 的占地 (%d, %d) 里有方块" % [e.id, shape.wrap_x(c.x), c.y]
+	return ""
+
+
 ## 当前状态能否成为一次有效提交（与读档同一套检查）。返回错误，"" 表示可以。
 func validate() -> String:
 	return WorldFacilities.new(catalog, shape).apply_array(to_array())
@@ -155,12 +181,12 @@ func apply_array(list: Variant) -> String:
 	for d: Variant in list:
 		if typeof(d) != TYPE_DICTIONARY:
 			return "设施条目格式错误"
-		var id := str(d.get("id", ""))
-		var n := id.trim_prefix("wf_")
-		if not id.begins_with("wf_") or not n.is_valid_int() or ids.has(id):
-			return "设施 ID 缺失、格式错误或重复：%s" % id
+		var id: Variant = d.get("id")
+		var seq := _seq(id)
+		if seq < 1 or ids.has(id):
+			return "设施 ID 缺失、格式错误或重复：%s" % str(id)
 		ids[id] = true
-		next = maxi(next, int(n) + 1)
+		next = maxi(next, seq + 1)
 		var c: Variant = d.get("cell")
 		if typeof(c) != TYPE_ARRAY or (c as Array).size() != 2:
 			return "设施 %s 的位置格式错误" % id
@@ -168,14 +194,15 @@ func apply_array(list: Variant) -> String:
 		var cy: Variant = WorldContainers._coord(c[1])
 		if cx == null or cy == null:
 			return "设施 %s 的位置不是有限整数：%s" % [id, str(c)]
-		var owner: Variant = d.get("owner", "")
-		if typeof(owner) != TYPE_STRING:
-			return "设施 %s 的放置者格式错误" % id
+		# owner 必须写出来（显式空串表示没有放置者，仍然接受），缺失不按空串补（审查 0021 F4）
+		if not d.has("owner") or typeof(d["owner"]) != TYPE_STRING:
+			return "设施 %s 缺少放置者或格式错误" % id
+		var owner: String = d["owner"]
 		var kind := str(d.get("kind", ""))
 		var anchor := Vector2i(int(cx), int(cy))
 		var why := tmp.add_error(anchor, kind)
 		if why != "":
-			return "设施 %s：%s" % [id, why]
+			return "设施 %s：%s" % [str(id), why]
 		var e := Entry.new()
 		e.id = id
 		e.kind = kind

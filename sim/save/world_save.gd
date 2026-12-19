@@ -260,12 +260,11 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		if ferr != "":
 			r.error = ferr
 			return r
-		# 设施与世界容器不能占同一格
-		for e: WorldFacilities.Entry in r.facilities.entries():
-			for c in WorldFacilities.footprint(e.cell, e.size):
-				if r.containers.at(c) != null:
-					r.error = "设施 %s 与世界容器 %s 重叠" % [e.id, r.containers.at(c).id]
-					return r
+		# 设施占地不能有世界容器或方块（地形差分已恢复，与写档前同一条检查，审查 0021 F2、F3）
+		var werr := r.facilities.world_error(grid, r.containers)
+		if werr != "":
+			r.error = werr
+			return r
 	r.zones = ProtectZones.new(shape)
 	var zerr := r.zones.apply_array(d["zones"])
 	if zerr != "":

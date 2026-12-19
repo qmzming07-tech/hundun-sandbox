@@ -383,6 +383,8 @@ func _save_game() -> void:
 		bad = session.world_drops.validate()
 	if bad == "":
 		bad = session.facilities.validate()
+	if bad == "":
+		bad = session.facilities.world_error(grid, session.containers)
 	if bad != "":
 		_say("存档失败：" + bad)
 		return

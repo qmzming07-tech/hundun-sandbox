@@ -106,7 +106,8 @@ func dismantle(a: Actor, cell: Vector2i) -> String:
 		return NOTHING_HERE
 	if box != null and not box.container.is_empty():
 		return NOT_EMPTY
-	if InventoryTx.covering(inv):
+	# 操作者的库存或岩匣本身被外层事务记下时都拒绝：拆除会注销世界登记，外层退回救不回来（审查 0021 F1）
+	if InventoryTx.covering(inv) or (box != null and InventoryTx.covering_container(box.container)):
 		return WorldSession.PLACE_IN_TX
 	var kind := box.kind if box != null else fac.kind
 	var err := InventoryTx.run([inv], func() -> String:
