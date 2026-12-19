@@ -48,6 +48,10 @@ var cultivation: Cultivation
 var creatures: CreatureField
 ## 化尘时自动收取的物品：方块序号 -> 物品 id
 var drops: Dictionary = {}
+## 物品表与采集预设（档位 id -> gather_presets 条目，B1）、世界掉落；换世界前由 main 设置
+var catalog: ItemCatalog = null
+var gather_presets: Dictionary = {}
+var world_drops: WorldDrops = null
 
 ## 蓄力中剩余秒数；< 0 表示没有在蓄力
 var windup_left := -1.0
@@ -83,7 +87,11 @@ func set_world(p_grid: WorldGrid) -> void:
 	queue = DissolveQueue.new(grid, scheduler, actor_rank)
 	queue.cultivation = cultivation
 	queue.drops = drops
+	queue.catalog = catalog
+	queue.presets = gather_presets
+	queue.world_drops = world_drops
 	queue.cell_dissolved.connect(_on_dissolved)
+	queue.cell_refine_full.connect(_on_refine_full)
 	queue.cell_resisted.connect(_on_resisted)
 	queue.cell_starved.connect(_on_starved)
 	queue.cell_bag_full.connect(_on_bag_full)
@@ -149,6 +157,12 @@ func restrained_break(cell: Vector2i) -> void:
 	_seal(action)
 
 
+## 下一次以 t 档出手会用的边缘起伏种子（只读）。预览与真正出手共用它，所以预览的范围就是实际范围
+## （审查 0014 F4）。全力档每击推进一次；收敛档逐格开采固定用 0。
+func next_strike_seed(t: PowerTier) -> int:
+	return _strike_seed + 1 if t.tier == PowerTier.Tier.FULL else 0
+
+
 ## 全力：开始蓄力。蓄力期间目标跟随光标（update 里传入），蓄满后自动出手。返回是否开始。
 func begin_full(cell: Vector2i) -> bool:
 	if windup_left >= 0.0 or cooldown_left > 0.0:
@@ -165,10 +179,12 @@ func fire_full(cell: Vector2i) -> int:
 	var full := PowerTier.of(PowerTier.Tier.FULL)
 	windup_left = -1.0
 	cooldown_left = full.cooldown
-	_strike_seed += 1
+	# 用预览看到的同一个种子出手，出手后才推进（审查 0014 F4）
+	var seed := next_strike_seed(full)
+	_strike_seed = seed
 	_strike_center_px = (Vector2(cell) + Vector2.ONE * 0.5) * TileSetFactory.TILE_PX
 	var action := _next_action()
-	var n := queue.strike(cell, full, _strike_seed, action)
+	var n := queue.strike(cell, full, seed, action)
 	if creatures != null:
 		var hits := creatures.strike(Vector2(cell) + Vector2.ONE * 0.5, full.dissolve_radius, full, actor_rank, cultivation, action)
 		n += hits.size()
@@ -236,10 +252,26 @@ func lift_top_left() -> Vector2i:
 	return Vector2i((_lift_px / TileSetFactory.TILE_PX).round())
 
 
-## 存档前：把正在化尘的格子全部做完，把托举中的地形放回原处，保证存档里不缺方块。
+## 存档前：只把已经到时的化尘格做完，未到时的留在队列里照常进行（审查 0014 F2：存档不能提前完成采集）；
+## 托举中的地形放回原处，保证存档里不缺方块。存档写的额度要加回 save_quota_refund()。
 func before_save() -> void:
-	queue.flush()
+	queue.process_due()
 	cancel_lift()
+
+
+## 队列里已扣额度、尚未执行的格数：存档按这些作业没发生写（额度退还、原块仍在），读档后不会凭空完成。
+func save_quota_refund() -> float:
+	return float(queue.reserved_quota()) if queue != null else 0.0
+
+
+## 换角色或读档前（新状态都校验通过之后、覆盖当前角色之前）：丢弃队列与托举，额度退给还在的旧角色，
+## 不会退到新读入的角色身上（审查 0014 F3）。
+func discard_pending() -> void:
+	if queue != null:
+		queue.clear()
+	if lift != null:
+		lift.discard()
+	windup_left = -1.0
 
 
 ## 每帧调用。hover 为光标所在格，body 为主角（用于托举距离与碰撞避让）。
@@ -354,6 +386,44 @@ func _on_bag_full(x: int, y: int, tile: int, _t: int = 0) -> void:
 		fx.deny(Vector2i(x, y))
 	var id := grid.registry.id_of(tile)
 	_say_throttled("starve", "随身包满了：%s留在原处（腾出空位再化尘）" % (describe.call(id) if describe.is_valid() else id))
+
+
+func _on_refine_full(x: int, y: int, tile: int, _t: int = 0) -> void:
+	if fx != null:
+		fx.deny(Vector2i(x, y))
+	var id := grid.registry.id_of(tile)
+	_say_throttled("starve", "灵机满了：%s要炼化的灵机接不住，原块保留" % (describe.call(id) if describe.is_valid() else id))
+
+
+## 光标处这一档出手的采集预览（DissolveQueue.preview 的字典），用下一击的种子，所以范围与真实出手一致
+## （审查 0014 F4）。托举中或没有队列时为空字典。
+func preview(cell: Vector2i) -> Dictionary:
+	if queue == null or lift.holding():
+		return {}
+	return queue.preview(cell, tier, next_strike_seed(tier))
+
+
+## 光标处这一档出手的采集预览（B1：分类总量、包内余位、预计灵机与去向），一行文字。
+func preview_text(cell: Vector2i) -> String:
+	var p := preview(cell)
+	if p.is_empty() or int(p["cells"]) == 0:
+		return ""
+	var name := func(id: String) -> String: return describe.call(id) if describe.is_valid() else id
+	var parts: PackedStringArray = []
+	for key: String in ["keep", "refine", "world_drop", "discard", "keep_block"]:
+		var label: String = {"keep": "入包", "refine": "炼化", "world_drop": "落地", "discard": "消散", "keep_block": "包满留原块"}[key]
+		var d: Dictionary = p[key]
+		for id: String in d:
+			parts.append("%s%s×%d" % [label, name.call(id), int(d[id])])
+	if int(p["dissipate"]) > 0:
+		parts.append("岩土化尘 %d 格" % int(p["dissipate"]))
+	if int(p["blocked"]) > 0:
+		parts.append("位格挡下 %d 格" % int(p["blocked"]))
+	if float(p["refine_gain"]) > 0.0:
+		parts.append("炼得灵机 %d" % roundi(float(p["refine_gain"])))
+	if int(p["queued"]) > 0:
+		parts.append("额度外 %d 格慢慢处理" % int(p["queued"]))
+	return "预览：%s   预计耗灵机 %d / %d   包余 %d 格" % ["，".join(parts), ceili(float(p["cost"])), floori(float(p["lingji"])), int(p["bag_free"])]
 
 
 func _on_crushed(x: int, y: int, tile: int) -> void:

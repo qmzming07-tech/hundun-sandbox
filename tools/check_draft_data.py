@@ -95,6 +95,67 @@ def check(root: Path) -> list[str]:
             if d.get("item") not in known:
                 errors.append(f"{eid}：掉落物 {d.get('item')} 不存在")
     errors += check_items(manifest, draft, ids)
+    errors += check_b1(manifest, draft, ids, lore_ids)
+    return errors
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check_b1(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]:
+    """B1 飞行与采集：凝聚花费不低于炼回上限、采集预设合法、灵气浓度不低于最低浓度、常速在最低浓度下净零。"""
+    errors: list[str] = []
+    tables = manifest.get("tables", {})
+    for eid, e in ids.items():
+        if "refine_cap" in e and (not _num(e["refine_cap"]) or e["refine_cap"] < 0):
+            errors.append(f"{eid}：refine_cap 必须是非负数")
+        if "condense" in e:
+            c = e["condense"]
+            if not isinstance(c, dict) or not _num(c.get("cost")) or c["cost"] <= 0 or not _num(c.get("seconds")) or c["seconds"] <= 0:
+                errors.append(f"{eid}：condense 需要正数 cost 与 seconds")
+            elif not _num(e.get("refine_cap")) or e["refine_cap"] > c["cost"]:
+                errors.append(f"{eid}：可凝聚的物品必须写 refine_cap，且不超过 condense.cost（防复制）")
+    if "gather_presets" in tables:
+        tiers: set[str] = set()
+        for e in load(draft / tables["gather_presets"]).get("entries", []):
+            eid = e.get("id", "")
+            if e.get("mode") not in ("gather", "destroy"):
+                errors.append(f"{eid}：mode 必须是 gather 或 destroy")
+            tier = e.get("tier")
+            if tier in tiers:
+                errors.append(f"{eid}：档位 {tier} 已有预设")
+            tiers.add(tier)
+            for k in ("refine", "discard"):
+                for ref in e.get(k, []):
+                    if not (isinstance(ref, str) and (ref in ids or ref.startswith("category:") and ref[9:] in ITEM_CATEGORIES)):
+                        errors.append(f"{eid}：{k} 中的 {ref} 不是已知物品或类别")
+    lowest = None
+    if "aura" in tables:
+        for e in load(draft / tables["aura"]).get("entries", []):
+            eid = e.get("id", "")
+            b = e.get("base_scale")
+            if not _num(b) or b < 1.0:
+                errors.append(f"{eid}：base_scale 必须 >= 1（1 为最低浓度）")
+            else:
+                lowest = b if lowest is None else min(lowest, b)
+            for tid in e.get("sources", []):
+                if tid not in lore_ids:
+                    errors.append(f"{eid}：浓度来源方块 {tid} 不存在")
+    if "cultivation" in tables:
+        for e in load(draft / tables["cultivation"]).get("entries", []):
+            eid = e.get("id", "")
+            f = e.get("flight", {})
+            for k in ("cruise_speed", "boost_speed", "accel", "boost_accel_mult", "cruise_cost_per_s", "boost_cost_per_s"):
+                if not _num(f.get(k)) or f[k] < 0:
+                    errors.append(f"{eid}：flight.{k} 必须是非负数")
+            q = e.get("gather_quota", {})
+            for k in ("max", "regen_per_s", "sustain_per_s"):
+                if not _num(q.get(k)) or q[k] <= 0:
+                    errors.append(f"{eid}：gather_quota.{k} 必须是正数")
+            base = e.get("absorb", {}).get("base_per_s")
+            if lowest is not None and _num(base) and _num(f.get("cruise_cost_per_s")) and f["cruise_cost_per_s"] > base * lowest + 1e-9:
+                errors.append(f"{eid}：常速消耗 {f['cruise_cost_per_s']} 高于最低浓度纳灵 {base * lowest}，常速飞行会净亏")
     return errors
 
 

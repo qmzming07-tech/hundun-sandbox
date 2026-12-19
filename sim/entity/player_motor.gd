@@ -2,7 +2,8 @@ class_name PlayerMotor
 extends RefCounted
 ## 色块主角的运动：把输入意图变成速度，再交给 BodyPhysics。不读输入设备，可在测试中直接驱动。
 ##
-## 灰盒手感参数，单位为格/秒。阶段 2 做手感验证时再调（出力档位、高速飞行改为大地图快速移动等）。
+## 灰盒手感参数，单位为格/秒。B1 起飞行速度与加速度由 Actor 从 cultivation.json 的 flight 块写入（apply_flight_params），
+## 这里的值只是没有修行数据时（测试）的默认。
 
 ## 输入意图（由表现层从键盘鼠标填写）
 class Intent extends RefCounted:
@@ -22,6 +23,8 @@ var max_fall := 48.0
 var fly_speed := 30.0
 var fly_boost_speed := 100.0
 var fly_accel := 220.0
+## 高速时加速度的倍数（高速有加减速；敏行等禀赋以后改这里的参数）
+var boost_accel_mult := 3.0
 
 
 func step(body: Body, intent: Intent, grid: WorldGrid, dt: float) -> void:
@@ -32,7 +35,7 @@ func step(body: Body, intent: Intent, grid: WorldGrid, dt: float) -> void:
 	if body.flying:
 		var speed := fly_boost_speed if intent.boost else fly_speed
 		var want := intent.move.limit_length(1.0) * speed
-		body.velocity = body.velocity.move_toward(want, fly_accel * (3.0 if intent.boost else 1.0) * dt)
+		body.velocity = body.velocity.move_toward(want, fly_accel * (boost_accel_mult if intent.boost else 1.0) * dt)
 	else:
 		var want_x := clampf(intent.move.x, -1.0, 1.0) * walk_speed
 		var accel := ground_accel if body.on_floor else air_accel

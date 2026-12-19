@@ -27,6 +27,7 @@ const KEYS := {
 	"absorb": [KEY_C],
 	"refine": [KEY_V],
 	"cultivate": [KEY_X],
+	"condense": [KEY_Z],
 	"debug_lingji": [KEY_F6],
 }
 const MOUSE := {

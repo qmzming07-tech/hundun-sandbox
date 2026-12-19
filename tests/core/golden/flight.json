@@ -1,0 +1,18 @@
+{
+  "rule": "flight",
+  "rule_version": 1,
+  "spec": "docs/rules-draft/flight_gather.md",
+  "params": "draft-data/cultivation.json#cultivation.tuifan.flight",
+  "note": "B1 草案（规格书 v0.9 第 2 章，验收 T06）。params 写在每个用例里，与 cultivation.tuifan 的暂定值一致（常速 0.5/秒、高速另 3/秒）。",
+  "cases": [
+    {"id": "fly-001", "desc": "最低浓度（被动纳灵 0.5/秒）常速飞行净零", "input": {"op": "net_per_s", "mode": "cruise", "passive_per_s": 0.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": 0}},
+    {"id": "fly-002", "desc": "灵石脉旁浓度更高：常速仍是净零，不靠飞行刷灵机", "input": {"op": "net_per_s", "mode": "cruise", "passive_per_s": 2.9, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": 0}},
+    {"id": "fly-003", "desc": "最低浓度高速：每秒净耗 3", "input": {"op": "net_per_s", "mode": "boost", "passive_per_s": 0.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": 3}},
+    {"id": "fly-004", "desc": "浓度高时被动纳灵也抵高速的一部分", "input": {"op": "net_per_s", "mode": "boost", "passive_per_s": 1.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": 2}},
+    {"id": "fly-005", "desc": "走路、站立不耗飞行费", "input": {"op": "net_per_s", "mode": "ground", "passive_per_s": 0, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": 0}},
+    {"id": "fly-006", "desc": "灵机付得起这一步高速：保持高速", "input": {"op": "allowed_mode", "mode": "boost", "lingji": 0.06, "dt": 0.0166667, "passive_per_s": 0.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": "boost"}},
+    {"id": "fly-007", "desc": "灵机付不起这一步高速：降回可持续的常速，不透支", "input": {"op": "allowed_mode", "mode": "boost", "lingji": 0.04, "dt": 0.0166667, "passive_per_s": 0.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": "cruise"}},
+    {"id": "fly-008", "desc": "灵机为零仍可常速飞（常速是底线）", "input": {"op": "allowed_mode", "mode": "cruise", "lingji": 0, "dt": 0.0166667, "passive_per_s": 0.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": "cruise"}},
+    {"id": "fly-009", "desc": "高速一秒扣 3（按步累加，与帧率无关）", "input": {"op": "step_cost", "mode": "boost", "dt": 1.0, "passive_per_s": 0.5, "params": {"cruise_cost_per_s": 0.5, "boost_cost_per_s": 3}}, "expect": {"value": 3}}
+  ]
+}

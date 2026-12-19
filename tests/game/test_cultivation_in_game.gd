@@ -81,8 +81,9 @@ func test_refine_then_cultivate_to_breakthrough() -> void:
 	var stone: Dictionary = main.data.entry("item.lingshi.low")
 	for i in 200:
 		c.refine_step(1.0 / 60.0, stone)
-	assert_eq(c.item_count("item.lingshi.low"), 1)
-	assert_eq(c.lingji, 20.0)
+	# 一块回 80；第二块的 80 灵机池接不住（容量 120），不炼
+	assert_eq(c.item_count("item.lingshi.low"), 2)
+	assert_eq(c.lingji, c.refine_gain(stone))
 	c.set_conversion(0.899)
 	c.lingji = c.capacity()
 	for i in 600:

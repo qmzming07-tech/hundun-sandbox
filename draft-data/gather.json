@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "table": "gather_presets",
+  "note": "采集预设（B1，规格书第 2、3 章）。tier：该档出力默认套用哪条；mode：gather = 主动采集（产物入包，包满或炼化无处接收时保留原块并提示），destroy = 破坏动作（产物无法逐格保留，按类别合并为世界掉落）。refine / discard 列物品 id 或 \"category:类别\"：refine = 炼化成灵机，discard = 明确消散；没列出的产物一律保留。没有产物的方块（普通岩土）化尘即消散，预览里单独计数。以后玩家自定义预设、快捷格多套设置只需加条目。",
+  "entries": [
+    {
+      "id": "gather.mine",
+      "name_key": "gather.mine",
+      "canon": "game_only",
+      "tier": "restrained",
+      "mode": "gather",
+      "refine": [],
+      "discard": [],
+      "note": "化尘·采矿：逐格处理，保留矿物与材料。"
+    },
+    {
+      "id": "gather.blast",
+      "name_key": "gather.blast",
+      "canon": "game_only",
+      "tier": "full",
+      "mode": "destroy",
+      "refine": [],
+      "discard": [],
+      "note": "全力化尘：大范围破坏，产物不直接入包，按类别合并落在原地，靠近拾取。"
+    }
+  ]
+}

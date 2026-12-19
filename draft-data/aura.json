@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "table": "aura",
+  "note": "灵气浓度（B1，规格书第 2 章“基准浓度与局部来源”）。base_scale：星球基准浓度倍数，1.0 为最低浓度（此时被动纳灵正好付蜕凡初期常速飞行），不得低于 1.0。sources：算作局部来源的方块，每格按 cultivation.absorb.per_vein_per_s 加纳灵速度，半径与上限见 cultivation.absorb。新地图换浓度只需加条目，由地图数据（阶段 E）指定用哪一条。",
+  "entries": [
+    {
+      "id": "aura.barren_star",
+      "name_key": "aura.barren_star",
+      "canon": "game_only",
+      "base_scale": 1.0,
+      "sources": ["tile.lingshi_vein.low"],
+      "note": "荒星：灵机匮乏，只有最低浓度，灵石脉是唯一局部来源。"
+    }
+  ]
+}

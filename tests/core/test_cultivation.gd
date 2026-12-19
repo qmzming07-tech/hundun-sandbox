@@ -76,7 +76,7 @@ func test_refine_consumes_stone_after_delay() -> void:
 	assert_eq(c.item_count(STONE), 2)
 	for i in 10:
 		got += c.refine_step(1.0 / 60.0, stone)
-	assert_eq(got, 10.0)
+	assert_eq(got, c.refine_gain(stone), "一块的所得（作者定：下品回 80）")
 	assert_eq(c.item_count(STONE), 1)
 
 

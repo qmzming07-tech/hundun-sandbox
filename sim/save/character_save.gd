@@ -2,14 +2,15 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 5）：
-## {"kind": "character", "version": 5, "id": "c_…", "name": str, "difficulty": "default",
+## 文档结构（version 6）：
+## {"kind": "character", "version": 6, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
 ##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
 ##  "cultivation": {"realm", "conversion_bp", "lingji",           # 转化率为整数基点（v5，规格书 K3）
 ##                  "guard", "vitality",                          # 护体、体魄当前值
 ##                  "guard_slow_left", "body_slow_left",          # 受损降速还剩几秒，0 = 常态
-##                  "rebuild_left"},                              # 护体重构剩余秒数，-1 = 不在重构
+##                  "rebuild_left",                               # 护体重构剩余秒数，-1 = 不在重构
+##                  "gather_quota"},                              # 瞬时额度当前值（v6，B1）：读档原样恢复，不刷新
 ##  (计时都是有界的有限数；类型错或非有限数拒绝读档，越界截到合法范围。缺 guard 按满护体。)
 ##  "behavior": {...}}                             # BehaviorLog，一点真的原料
 ## 位置、速度、重生点属于“角色 × 世界”，在关联档（LinkSave）里。
@@ -21,9 +22,13 @@ extends RefCounted
 ## v4 → v5（A2）：cultivation.conversion（小数）改为 conversion_bp = 截断(conversion × 10000)；
 ## cultivation.items（id → 数量）移到 inventory.legacy_counts，读档时按堆叠放进随身包，放不下或物品不存在时
 ## 读档失败、原档不动（存档库只追加新版本，不覆盖旧文件）。
+## v5 → v6（B1）：cultivation 加 gather_quota。迁移不补值，读档时按满额。校验按源版本（审查 0014 F1）：
+## v5 档仍必须带齐它当时就有的八项修行字段与 inventory，只有 gather_quota 允许缺；v6 缺任何一项拒绝；
+## v1–v4 维持原有的宽松迁移规则（required_cultivation_keys）。pending 格式不变：B1 起新产出不再进 pending（改为世界掉落），
+## 旧档里已有的 pending 照旧自动收回。
 
 const KIND := "character"
-const FORMAT_VERSION := 5
+const FORMAT_VERSION := 6
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -39,12 +44,33 @@ class Result extends RefCounted:
 	var legacy_motion: Dictionary = {}
 
 
+## 各源版本的角色档 cultivation 必须带齐的字段（审查 0014 F1）。升版本时在这里加一行：
+## 新版本给 Cultivation.SAVE_KEYS，上一版本改成它当时的字段表，不要用“是否经过迁移”笼统判断。
+## v4 及更早没有严格字段表（审查 0011 前写的档），缺字段由迁移与 apply_dict 补默认值。
+const _V5_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left"]
+
+
+static func required_cultivation_keys(source_version: int) -> Array[String]:
+	if source_version >= FORMAT_VERSION:
+		return Cultivation.SAVE_KEYS
+	if source_version == 5:
+		return _V5_CULTIVATION_KEYS
+	var none: Array[String] = []
+	return none
+
+
+## 从哪个版本起角色档必须带 cultivation 与 inventory 两个顶层结构（A2 起，审查 0011）
+const STRICT_STRUCTURE_SINCE := 5
+
+
 static func migrator() -> SaveMigrator:
 	var m := SaveMigrator.new(KIND, FORMAT_VERSION)
 	m.register(1, _v1_to_v2)
 	m.register(2, _v2_to_v3)
 	m.register(3, _v3_to_v4)
 	m.register(4, _v4_to_v5)
+	m.register(5, _v5_to_v6)
 	return m
 
 
@@ -102,8 +128,20 @@ static func _v4_to_v5(doc: Dictionary) -> Dictionary:
 	return doc
 
 
+## v5（A2）没有瞬时额度：只升版本号，读档时按满额（规格书：不能靠切换存档刷新额度——
+## 这只发生一次，之后额度随档保存）。
+static func _v5_to_v6(doc: Dictionary) -> Dictionary:
+	doc["version"] = 6
+	return doc
+
+
+## quota_refund：队列里已扣额度、尚未执行的格数（PowerController.save_quota_refund），按退还后写进档，
+## 读档时这些作业不存在，额度不能因此丢失或凭空多出（审查 0014 F2）。
 static func serialize(id: String, name: String, cultivation: Cultivation, behavior: BehaviorLog,
-		difficulty: String = DEFAULT_DIFFICULTY) -> Dictionary:
+		difficulty: String = DEFAULT_DIFFICULTY, quota_refund: float = 0.0) -> Dictionary:
+	var cd := cultivation.to_dict()
+	if quota_refund > 0.0:
+		cd["gather_quota"] = minf(cultivation.quota.max_value, float(cd["gather_quota"]) + quota_refund)
 	return {
 		"kind": KIND,
 		"version": FORMAT_VERSION,
@@ -112,7 +150,7 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 		"difficulty": difficulty,
 		"start_rewards_granted": true,
 		"inventory": cultivation.inventory.to_dict(),
-		"cultivation": cultivation.to_dict(),
+		"cultivation": cd,
 		"behavior": behavior.to_dict() if behavior != null else {},
 	}
 
@@ -120,7 +158,7 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 ## 把文档写进 cultivation（含其随身储物）与 behavior（都可为 null）。只有从 v1 迁移来的空 cultivation
 ## 字典表示开局修行状态；v2–v5 的空或缺失 cultivation 一律拒绝，当前版本缺字段也拒绝（审查 0011 F2、0012 F1）。储物与行为日志先读进临时对象，
 ## 修行状态先校验后提交，所以出错时传入的对象保持原样，也不发信号（审查 0010 F3、0011 F3）。
-## 当前版本（v5）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
+## 当前版本（v6）的文档必须带 cultivation 与 inventory；只有从 v4 及更早迁移来的文档才接受旧的物品计数。
 static func apply(doc: Variant, cultivation: Cultivation = null, behavior: BehaviorLog = null) -> Result:
 	var r := Result.new()
 	var mig := migrator().migrate(doc)
@@ -129,10 +167,12 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 		return r
 	var d := mig.doc
 	var migrated_from_v4 := mig.applied.has(4)
-	if mig.applied.is_empty():
+	# 源版本：没经过迁移就是当前版本，否则是迁移链的第一步（审查 0014 F1：按源版本校验）
+	var source_version: int = FORMAT_VERSION if mig.applied.is_empty() else int(mig.applied[0])
+	if source_version >= STRICT_STRUCTURE_SINCE:
 		for k: String in ["cultivation", "inventory"]:
 			if not d.has(k):
-				r.error = "当前版本的角色档缺少 %s" % k
+				r.error = "角色档 v%d 缺少 %s" % [source_version, k]
 				return r
 	# 空或缺失的 cultivation 只有从 v1（还没有修行）迁移来时才表示开局状态。v2–v4 的文档当初写盘时
 	# 必定带着修行数据，空或缺失说明旧档残缺，不能按默认值补成有效角色（审查 0012 F1）。
@@ -143,8 +183,8 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 		var empty := cd0 == null or (typeof(cd0) == TYPE_DICTIONARY and (cd0 as Dictionary).is_empty())
 		if empty:
 			if not mig.applied.has(1):
-				if mig.applied.is_empty():
-					r.error = "当前版本的角色档修行数据为空"
+				if source_version >= STRICT_STRUCTURE_SINCE:
+					r.error = "角色档 v%d 的修行数据为空" % source_version
 				else:
 					r.error = "角色档 v%d 缺少修行数据（残缺旧档）" % mig.applied[0]
 				return r
@@ -177,8 +217,8 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 			# 只有 v1（阶段 1–2，还没有修行）迁移来的空字典表示开局修行状态（审查 0011 F2、0012 F1）
 			cultivation.reset()
 		else:
-			# 当前版本必须带齐字段；失败时 cultivation 不变（apply_dict 先校验后提交，审查 0011 F3）
-			r.error = cultivation.apply_dict(cd, mig.applied.is_empty())
+			# 按源版本要求带齐字段（审查 0014 F1）；失败时 cultivation 不变（apply_dict 先校验后提交，审查 0011 F3）
+			r.error = cultivation.apply_dict(cd, required_cultivation_keys(source_version))
 			if r.error != "":
 				return r
 		cultivation.inventory.assign_from(tmp_inv)
