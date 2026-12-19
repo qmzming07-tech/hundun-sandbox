@@ -110,14 +110,14 @@ func test_crawler_attack_guarded_without_cost() -> void:
 	_cleanup()
 
 
-func test_knockout_returns_to_spawn_and_keeps_most() -> void:
+func test_knockout_returns_to_spawn_and_keeps_half() -> void:
 	var c: Cultivation = main.cultivation
 	var b: Body = main.body
 	c.lingji = 100.0
 	var spawn := b.position
 	b.position.x += 30.0
 	main._knockout("creature.spirit_beast")
-	assert_eq(c.lingji, 75.0, "前期重伤只丢四分之一（阶段 3 试玩反馈）")
+	assert_eq(c.lingji, 50.0, "B3 默认死亡损失一半")
 	assert_eq(c.vitality, c.max_vitality())
 	assert_true(absf(b.position.x - spawn.x) < 0.01, "回到出生点")
 	assert_eq(main.knockouts, 1)

@@ -30,7 +30,7 @@ func _char_doc(bk: BlueprintBook) -> Dictionary:
 
 func test_character_v7_round_trips_blueprints() -> void:
 	var doc := _char_doc(_book())
-	assert_eq(int(doc["version"]), 7)
+	assert_eq(int(doc["version"]), CharacterSave.FORMAT_VERSION)
 	var got := BlueprintBook.new()
 	assert_eq(CharacterSave.apply(doc, SimFixture.cultivation(), BehaviorLog.new(), got, reg.has_id).error, "")
 	assert_eq(got.size(), 1)

@@ -251,7 +251,7 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 			r.error = cerr
 			return r
 		r.drops = WorldDrops.new(catalog, shape)
-		var derr := r.drops.apply_array(d["drops"])
+		var derr := r.drops.apply_array(d["drops"], r.id)
 		if derr != "":
 			r.error = derr
 			return r
