@@ -1,0 +1,125 @@
+extends TestCase
+
+const MainScene := preload("res://game/main.tscn")
+const LOW := "item.lingshi.low"
+const LAMP := "item.spirit_lamp"
+var main: Node
+
+
+func before_each() -> void:
+	main = MainScene.instantiate()
+	main.store = SaveStore.new("user://test_store_b3")
+	main.store.remove_all()
+	(Engine.get_main_loop() as SceneTree).root.add_child(main)
+
+
+func _cleanup() -> void:
+	main.queue_free()
+	(Engine.get_main_loop() as SceneTree).root.remove_child(main)
+	main.store.remove_all()
+
+
+func test_confirmation_keeps_draft_and_grants_once() -> void:
+	main._show_start_screen()
+	var screen: StartScreen = main._start_screen
+	screen._name.text = "行脚人"
+	screen._past.select(2)
+	screen._seed.text = "123"
+	screen._confirm("", "", 2)
+	assert_eq(main.store.generation(), 0)
+	screen._show(2)
+	assert_eq(screen._seed.text, "123")
+	screen._confirm("", "", 2)
+	screen.chosen.emit("", screen.role_name(), "", screen._number)
+	assert_eq(main._start_screen, null)
+	assert_eq(main.grid.world_seed, 123)
+	assert_eq(main.cultivation.inventory.count(LAMP), 1)
+	assert_eq(main.store.list("characters").size(), 1)
+	var cid: String = main.character_id
+	main._show_start_screen()
+	main._on_start_chosen(cid, "", "", 321)
+	assert_eq(main.store.list("worlds").size(), 2)
+	assert_eq(main.cultivation.inventory.count(LAMP), 1)
+	assert_eq(main.cultivation.origin, ["plain", "walker"])
+	_cleanup()
+
+
+func test_t11_cross_world_and_same_name_actor() -> void:
+	var cid: String = main.character_id
+	var wid: String = main.world_id
+	var inv: Inventory = main.cultivation.inventory
+	inv.reset()
+	inv.add(LOW, 7)
+	main.cultivation.lingji = 31.0
+	main.body.position.x -= 32
+	main._knockout("creature.spirit_beast")
+	assert_true(main._journey != null)
+	assert_false(main._save_game())
+	main._journey.revive.emit("")
+	assert_true(main._save_game())
+	main._new_world(456)
+	assert_eq(main.session.world_drops.size(), 0)
+	assert_true(main._save_game())
+	main._show_start_screen()
+	main._on_start_chosen("", main.character_name, wid, 0)
+	assert_ne(main.character_id, cid)
+	var e: WorldDrops.Entry = main.session.world_drops.entries()[0]
+	var pos := Vector2(e.cell) + Vector2(0.5, 0.5)
+	assert_eq(main.session.world_drops.pickup(pos, inv, main.character_id, wid), {})
+	assert_true(main._enter(cid, wid))
+	assert_eq(inv.count(LOW), 4)
+	assert_eq(main.cultivation.lingji, 16.0)
+	main.body.position = pos - main.body.size * 0.5
+	main.session.creatures_enabled = false
+	main.session.step(0.01, {})
+	assert_eq(inv.count(LOW), 7)
+	assert_eq(main.session.world_drops.size(), 0)
+	assert_true(main._save_game())
+	assert_true(main._enter(cid, wid))
+	main.session.step(0.01, {})
+	assert_eq(inv.count(LOW), 7)
+	assert_eq(main.session.world_drops.size(), 0)
+	_cleanup()
+
+
+func test_menu_write_error_does_not_publish_half_pair() -> void:
+	main._show_start_screen()
+	main.store.fail_at = 2
+	main._on_start_chosen("", "新角色", "", 771)
+	assert_true(main._start_screen != null)
+	main.store.reload()
+	assert_eq(main.store.list("characters").size(), 0)
+	assert_eq(main.store.list("worlds").size(), 0)
+	_cleanup()
+
+
+func test_chest_panel_and_close() -> void:
+	var cell := Vector2i(main.body.center().floor())
+	var e: WorldContainers.Entry = main.session.containers.create(cell, "item.rock_chest")
+	main.cultivation.inventory.reset()
+	main.cultivation.inventory.add(LOW, 2)
+	main._open_chest(cell)
+	main._journey.transfer.emit(true, 0)
+	assert_eq(e.container.count(LOW), 2)
+	main._journey.transfer.emit(false, 0)
+	assert_eq(e.container.count(LOW), 0)
+	main._journey.closed.emit()
+	assert_eq(main._journey, null)
+	_cleanup()
+
+
+func test_compact_pack_and_gather_preference() -> void:
+	main.cultivation.inventory.reset()
+	main.cultivation.inventory.add("item.storage_bag", 1)
+	main._open_pack()
+	main._journey.slot_action.emit("carry", 0, "use")
+	assert_eq(main.cultivation.inventory.bags().size(), 1)
+	main._journey.closed.emit()
+	main._open_gather()
+	main._journey.route_changed.emit(true)
+	assert_true(main.power.queue.presets["restrained"].refine.has("category:lingshi"))
+	assert_true(main._save_game())
+	main.cultivation.refine_stones = false
+	assert_true(main._load_game())
+	assert_true(main.cultivation.refine_stones)
+	_cleanup()

@@ -12,6 +12,7 @@ extends RefCounted
 ## - 横向坐标按世界环绕规整，接缝两侧是同一堆。坐标与 WorldContainers 用同一条校验规则。
 ## 以后的“明确消散计时”、死亡掉落（B3，绑定角色与掉落实例）可以在 Entry 上加字段并升世界档版本。
 
+const DEATH := "death.v1"
 const MERGE_RADIUS := 3.0
 const PICKUP_RADIUS := 1.75
 ## 单堆单种物品的数量上限（防坏档溢出；与 Inventory.MAX_COUNT 一致）
@@ -22,6 +23,8 @@ class Entry extends RefCounted:
 	var id: String
 	var cell: Vector2i
 	var category: String
+	var owner := ""
+	var world := ""
 	## 物品 id -> 数量（严格正整数）
 	var items: Dictionary = {}
 
@@ -63,6 +66,7 @@ static func _center(cell: Vector2i) -> Vector2:
 	return Vector2(cell.x + 0.5, cell.y + 0.5)
 
 
+## 遗落包使用独立类别 death.v1，旧读档器因类别不符而拒绝，不能按普通散落物领取。
 ## 在 cell 放下 n 个 item_id。返回所在的那一堆；物品不存在、数量不合法或位置越界时返回 null，什么都不改。
 ## 调用方拿到 null 必须自己保留物品（不能当作已经放下）。
 func add(cell: Vector2i, item_id: String, n: int) -> Entry:
@@ -93,12 +97,41 @@ func add(cell: Vector2i, item_id: String, n: int) -> Entry:
 
 
 ## 把 center（格坐标，连续值）附近的掉落尽量收进 inv 的随身包。返回 物品 id -> 实际收进的数量。
-func pickup(center: Vector2, inv: Inventory) -> Dictionary:
+func leave_stones(cell: Vector2i, inv: Inventory, owner: String, world: String) -> Entry:
+	if owner.is_empty() or world.is_empty() or InventoryTx.covering(inv):
+		return null
+	var e := Entry.new()
+	e.cell = _key(cell)
+	e.cell.y = clampi(e.cell.y, 0, shape.height_cells - 1)
+	e.category = DEATH
+	e.owner = owner
+	e.world = world
+	for item: String in catalog.ids():
+		if catalog.category(item) == "lingshi":
+			var n := inv.consumable_count(item) >> 1
+			if n > 0:
+				e.items[item] = n
+	if e.items.is_empty():
+		return null
+	var err := InventoryTx.run([inv], func() -> String:
+		for item: String in e.items:
+			if not inv.remove(item, e.items[item]):
+				return "missing"
+		e.id = "wd_death_" + Crypto.new().generate_random_bytes(16).hex_encode()
+		_entries.append(e)
+		return "")
+	return e if err == "" else null
+
+
+func pickup(center: Vector2, inv: Inventory, owner: String = "", world: String = "") -> Dictionary:
 	var got := {}
-	if inv == null:
+	if inv == null or InventoryTx.covering(inv):
 		return got
 	var keep: Array[Entry] = []
 	for e in _entries:
+		if e.category == DEATH and (owner != e.owner or world != e.world):
+			keep.append(e)
+			continue
 		if _dist(_center(e.cell), center) <= PICKUP_RADIUS:
 			var ids := e.items.keys()
 			ids.sort()
@@ -134,18 +167,22 @@ func to_array() -> Array:
 		ids.sort()
 		for id: String in ids:
 			items[id] = int(e.items[id])
-		out.append({"id": e.id, "cell": [e.cell.x, e.cell.y], "category": e.category, "items": items})
+		var row := {"id": e.id, "cell": [e.cell.x, e.cell.y], "category": e.category, "items": items}
+		if e.category == DEATH:
+			row["owner"] = e.owner
+			row["world"] = e.world
+		out.append(row)
 	return out
 
 
 ## 当前状态能否读回（存档前调用，读不回来的状态不得成为最新提交）。返回错误，"" 表示可以。
-func validate() -> String:
-	return WorldDrops.new(catalog, shape).apply_array(to_array())
+func validate(expected_world: String = "") -> String:
+	return WorldDrops.new(catalog, shape).apply_array(to_array(), expected_world)
 
 
 ## 从世界档读入（先读进临时表，全部合法才替换）。返回错误信息，"" 表示成功。
 ## 物品必须在当前数据里存在、数量是严格正整数、类别与物品一致；空堆拒绝（存档不会写出空堆）。
-func apply_array(list: Variant) -> String:
+func apply_array(list: Variant, expected_world: String = "") -> String:
 	if typeof(list) != TYPE_ARRAY:
 		return "世界掉落格式错误"
 	var tmp: Array[Entry] = []
@@ -178,11 +215,20 @@ func apply_array(list: Variant) -> String:
 		e.id = id
 		e.cell = cell
 		e.category = str(d.get("category", ""))
+		if e.category == DEATH:
+			if not id.begins_with("wd_death_") or not (d.get("owner") is String) or not (d.get("world") is String):
+				return "遗落灵石缺少归属"
+			e.owner = d.owner
+			e.world = d.world
+			if e.owner.is_empty() or e.world.is_empty() or (expected_world != "" and expected_world != e.world):
+				return "遗落灵石归属错误"
+		elif id.begins_with("wd_death_") or d.has("owner") or d.has("world"):
+			return "掉落类别与归属不匹配"
 		for item: Variant in items:
 			var iid := str(item)
 			if not catalog.has(iid):
 				return "世界掉落 %s 的物品 %s 在当前数据中不存在" % [id, iid]
-			if catalog.category(iid) != e.category:
+			if catalog.category(iid) != ("lingshi" if e.category == DEATH else e.category):
 				return "世界掉落 %s 的物品 %s 类别与这一堆（%s）不符" % [id, iid, e.category]
 			if not Inventory.valid_count(items[item]):
 				return "世界掉落 %s 的物品 %s 数量不合法" % [id, iid]

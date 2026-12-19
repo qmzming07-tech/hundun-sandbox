@@ -28,6 +28,104 @@ const RULE_VERSION := 3
 ## 转化率的整数精度：10000 基点 = 100%
 const BP_SCALE := 10000
 
+var refine_stones := false
+
+
+func set_refine_stones(enabled: bool) -> void:
+	refine_stones = enabled
+
+
+func _equipped(inv: Inventory, key: String) -> bool:
+	if inv == null or not params.has("loadout"):
+		return false
+	var item: String = params.loadout[key]
+	var kind := inv.catalog.equip_slot(item)
+	return inv.equip.has(kind) and (inv.equip[kind] as ItemContainer).count(item) > 0
+
+
+func _guard_params(inv: Inventory) -> Dictionary:
+	var p: Dictionary = params.get("guard", {}).duplicate()
+	if _equipped(inv, "robe"):
+		p.max += float(params.loadout.guard_bonus)
+	return p
+
+
+func sync_gear() -> void:
+	vitals.guard_params = _guard_params(inventory)
+	vitals.body_params = _body_params(origin, inventory)
+	guard = minf(guard, max_guard())
+	vitality = minf(vitality, max_vitality())
+
+
+func scan_scale() -> float:
+	return float(params.loadout.scan_scale) if _equipped(inventory, "crown") else 1.0
+
+
+func slot_action(kind: String, i: int, command: String) -> String:
+	if InventoryTx.covering(inventory):
+		return "库存操作进行中"
+	if i < 0:
+		return "请先选定物品"
+	if command == "use" and kind == "carry":
+		return use_slot(i)
+	if command == "off" and inventory.equip.has(kind):
+		var err := inventory.unequip(kind, i)
+		if err == "":
+			sync_gear()
+		return err
+	if command == "move" and kind in ["carry", "bag"] and not inventory.bags().is_empty():
+		var bag: ItemContainer = inventory.bags()[0]
+		if InventoryTx.covering_container(bag):
+			return "库存操作进行中"
+		return Inventory.move(inventory.carry, i, bag) if kind == "carry" else Inventory.move(bag, i, inventory.carry)
+	return "该位置不支持此操作"
+
+
+func use_slot(i: int) -> String:
+	if InventoryTx.covering(inventory):
+		return "库存操作进行中"
+	var st := inventory.carry.at(i)
+	if st == null:
+		return "空格"
+	if st.id == params.loadout.pill:
+		if lingji >= capacity():
+			return "灵机已满"
+		if not st.plain():
+			return "无法服用"
+		st.count -= 1
+		if st.count == 0:
+			inventory.carry.slots[i] = null
+		gain(float(params.loadout.restore))
+		return ""
+	var err := inventory.equip_from(inventory.carry, i)
+	if err == "":
+		sync_gear()
+	return err
+
+
+var origin: Array = ["plain", "unknown"]
+
+
+func _body_params(ids: Array, inv: Inventory = null) -> Dictionary:
+	var p: Dictionary = params.get("vitality", {}).duplicate()
+	if params.has("origin"):
+		p["max"] = roundf(float(p["max"]) * OriginPlan.factor(ids, params.origin.rates, ["strong", "frail"]))
+	if _equipped(inv, "belt"):
+		p.max += float(params.loadout.body_bonus)
+	return p
+
+
+func start_as(ids: Array) -> String:
+	var err := OriginPlan.check(ids, params.origin)
+	if err != "":
+		return err
+	reset()
+	origin = ids.duplicate()
+	vitals.body_params = _body_params(ids)
+	vitals.reset()
+	return ""
+
+
 var params: Dictionary = {}
 var realm: Dictionary = {}
 var rank: RankValue
@@ -115,6 +213,10 @@ func problems() -> PackedStringArray:
 
 ## 回到开局状态（新角色）。
 func reset() -> void:
+	refine_stones = false
+	vitals.guard_params = _guard_params(null)
+	origin = ["plain", "unknown"]
+	vitals.body_params = _body_params(origin)
 	load_epoch += 1
 	conversion_bp = start_bp()
 	vitals.reset()
@@ -238,7 +340,7 @@ func absorb_rate(veins: int, base_scale: float = 1.0) -> float:
 
 
 func absorb_radius() -> int:
-	return int(params.get("absorb", {}).get("radius", 8))
+	return int(params.get("absorb", {}).get("radius", 8)) + (int(params.origin.rates.sense) if "sense" in origin else 0)
 
 
 ## 一块物品炼化后得到的灵机（有限炼化：只取其中一部分），不超过物品的 refine_cap（B1）。
@@ -281,8 +383,13 @@ func condense_seconds(item: Dictionary) -> float:
 
 
 ## 飞行参数（flight 块）。
-func flight_params() -> Dictionary:
-	return params.get("flight", {})
+func flight_params(accelerating: bool = false) -> Dictionary:
+	var f: Dictionary = params.get("flight", {}).duplicate()
+	if params.has("origin"):
+		f.boost_accel_mult = float(f.get("boost_accel_mult", 3.0)) * OriginPlan.factor(origin, params.origin.rates, ["swift", "slow"])
+	if accelerating and _equipped(inventory, "boots"):
+		f.boost_cost_per_s = float(f.boost_cost_per_s) * float(params.loadout.accel_cost_scale)
+	return f
 
 
 func refine_seconds() -> float:
@@ -489,7 +596,8 @@ func convert_step(dt: float) -> int:
 		_convert_credit = 0.0
 		return 0
 	var price := bp_price(conversion_bp)
-	_convert_credit += float(params.get("convert", {}).get("lingji_per_s", 0.0)) * maxf(0.0, dt)
+	var rate := OriginPlan.factor(origin, params.origin.rates, ["clear", "late"]) if params.has("origin") else 1.0
+	_convert_credit += rate * float(params.get("convert", {}).get("lingji_per_s", 0.0)) * maxf(0.0, dt)
 	var bought := 0
 	while conversion_bp < stage_cap_bp() and price > 0.0 and _convert_credit + 1e-9 >= price and lingji + 1e-6 >= price:
 		_convert_credit -= price
@@ -582,10 +690,10 @@ func regen(dt: float) -> void:
 	vitals.step(dt)
 
 
-## 重伤：保留一部分灵机，体魄回满（日常死亡的完整处理随难度模式在阶段 4 做）。返回损失的灵机。
+## 重伤：保留一部分灵机，体魄回满，损失向下取整。返回损失的灵机。
 func knockout() -> float:
 	var keep := float(params.get("knockout", {}).get("lingji_keep", 0.5))
-	var lost := lingji * (1.0 - keep)
+	var lost := floorf(lingji * (1.0 - keep))
 	lingji -= lost
 	vitals.reset()
 	refine_left = -1.0
@@ -599,6 +707,8 @@ func to_dict() -> Dictionary:
 	# 物品不在这里：随身储物由 CharacterSave 单独写成 "inventory"（角色档 v5）
 	var d := {"realm": str(realm.get("id", "")), "conversion_bp": conversion_bp, "lingji": lingji}
 	# 护体、体魄与三项计时（guard_slow_left / body_slow_left / rebuild_left，审查 0008 F3）
+	d["origin_v1"] = origin.duplicate()
+	d["refine_stones"] = refine_stones
 	d.merge(vitals.to_dict())
 	# 瞬时额度当前值（角色档 v6，B1）：读档原样恢复，不刷新
 	d["gather_quota"] = quota.value
@@ -613,7 +723,7 @@ var load_epoch := 0
 ## 当前版本存档里 cultivation 必须有的字段（审查 0011 F2）。旧版本各自必须有哪些见
 ## CharacterSave.required_cultivation_keys。
 const SAVE_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
-	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota", "origin_v1", "refine_stones"]
 
 
 ## 从存档恢复。返回错误信息，空字符串表示成功。
@@ -622,7 +732,7 @@ const SAVE_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "
 ## required：文档必须带齐的字段，缺一个就拒绝，不按默认值补（审查 0011 F2）。由调用方按文档的
 ## 源版本给出（CharacterSave.required_cultivation_keys）：当前版本给 SAVE_KEYS，v5 给它当时就有的
 ## 八项（审查 0014 F1），v4 及更早给空数组、按默认值补缺。
-func apply_dict(d: Variant, required: Array[String] = []) -> String:
+func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = null) -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return "修行状态格式错误"
 	for k: String in required:
@@ -645,7 +755,15 @@ func apply_dict(d: Variant, required: Array[String] = []) -> String:
 	var g := float(d.get("guard", max_guard()))
 	if not (is_finite(l) and is_finite(v) and is_finite(g)):
 		return "修行状态不是有限数"
-	var nv := Vitals.from_params(vitals.guard_params, vitals.body_params)
+	var ids: Variant = d.get("origin_v1", ["plain", "unknown"])
+	if params.has("origin"):
+		var why := OriginPlan.check(ids, params.origin)
+		if why != "":
+			return why
+	if typeof(d.get("refine_stones", false)) != TYPE_BOOL:
+		return "采集预设格式错误"
+	var gear := incoming if incoming != null else inventory
+	var nv := Vitals.from_params(_guard_params(gear), _body_params(ids, gear))
 	nv.vitality = clampf(v, 1.0, nv.max_vitality())
 	nv.guard = clampf(g, 0.0, nv.max_guard())
 	# 受伤计时随档恢复，读档不能跳过降速或重构（审查 0008 F3）
@@ -663,6 +781,10 @@ func apply_dict(d: Variant, required: Array[String] = []) -> String:
 		# 旧档（角色档 v3 及更早）没有 rebuild_left：护体为 0 时重新开始重构
 		nv.rebuild_left = float(nv.guard_params.get("rebuild_s", 5.0))
 	# ---- 全部合法，提交 ----
+	origin = ids.duplicate()
+	vitals.body_params = nv.body_params
+	vitals.guard_params = nv.guard_params
+	refine_stones = d.get("refine_stones", false)
 	conversion_bp = clampi(int(bp_raw), start_bp(), stage_cap_bp())
 	lingji = clampf(l, 0.0, capacity())
 	vitals.guard = nv.guard
