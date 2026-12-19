@@ -1,0 +1,33 @@
+{
+  "packet":"0014",
+  "reviewer":"Codex",
+  "verdict":"changes_requested",
+  "summary":"PR #22，基线 344ade0，数值提交 30e94e5，按重新生成的最新审查包 66a5ec3a97eb12f45f0dd2051e14f3f056ec0b9394a8ae5f6249607a539cec19 审查，world-data 7e597a7。tools/run_tests.sh 退出 0，Godot 4.8 共 388 例零失败，绕星 3119 帧完成，脚本错误 0。独立核对下、中、上品收益 80、340、1440，分别低于凝聚成本 100、400、1600。当前自身容量上限 600，上品无法整块接收时保留物品，接入测试用 LingjiSink 后实收 1440（自身 600，容器 840）。最低浓度常速飞 10 秒灵机保持 3，高速耗尽后自动降速。接缝两侧掉落合堆，世界档 JSON 往返后领取 5，再次领取 0。补测发现 v5 迁移校验退化、存读档影响采集时序和额度、预览与结算不一致。以下为隔离接口复现及主流程代码核对，未做长时手玩，未修改玩家存档。建议修复后复审。",
+  "findings":[
+    {
+      "id":"F1","severity":"major","category":"correctness","file":"sim/save/character_save.gd","line":193,
+      "issue":"升级 v6 后，mig.applied.is_empty() 对所有 v5 档都为 false，连 v5 原有必填字段也变成可选。独立对照 0013，v5 分别删 conversion_bp、guard、lingji 原本均被拒绝，本版三者均加载成功。仅删 conversion_bp 时原 8200 基点被默认成 5000，重新保存可能固化损失。有效 v5 档可正常补满 24 格额度。",
+      "suggestion":"按源版本验证。v5 仍要求其原有八个修行字段，只给缺失的 gather_quota 补角色配置上限，v6 完整校验，保留 v1–v4 既有迁移规则。回归覆盖逐项缺失、失败时角色与信号不变、合法 v5 升级后消耗额度再重开。"
+    },
+    {
+      "id":"F2","severity":"major","category":"correctness","file":"game/power/power_controller.gd","line":249,
+      "issue":"保存调用 queue.flush()，会把尚未到持续处理时间的作业全部立即结算。实测额度为 0 时登记 8 格收敛采矿，同一世界时刻调度器空闲后有 8 格待处理、灵石 0、灵机 100。仅调用 before_save() 就变成待处理 0、灵石 8、灵机 92，绕过每秒 8 格限制。此步骤还早于存档验证和提交。",
+      "suggestion":"区分已到期与未来作业。保存时不要提前执行未到期采集，可保留原块并取消未执行作业、清理账本与预留，或持久化剩余等待时间。测试额度耗尽后立即保存、反复保存、保存失败及重开，世界时间未推进时不得凭空完成采集。"
+    },
+    {
+      "id":"F3","severity":"major","category":"correctness","file":"game/main.gd","line":397,
+      "issue":"_enter 先把新档写入复用的 cultivation，随后 _bind_grid 调用 power.set_world 清理旧队列。旧队列持有同一个 cultivation，clear 会把旧任务的预留额度退给刚加载的角色。按此顺序独立复现，旧队列有 1 格已扣额度但未执行的任务，目标档额度 0.25，调用 set_world 后变成 1.25。仅在切换时尚有此类待执行任务触发。",
+      "suggestion":"目标角色、世界、关联档全部校验通过后，在覆盖当前角色前清理旧队列并退还旧角色额度，或使队列持有独立的所属角色。测试带未调度任务读档、换角色及读档失败路径，目标额度必须精确等于存档值。"
+    },
+    {
+      "id":"F4","severity":"major","category":"correctness","file":"game/power/power_controller.gd","line":378,
+      "issue":"全力档预览用当前 _strike_seed，实际出手在第 176 行先加 1，边缘起伏导致预览与真实范围不一致。固定中心、范围内只在偏移 (-6,8) 放一格风化砂岩，初始种子 1 预览落地 1，实际种子 2 登记 0 格。反向差异也可能影响玩家未预期破坏的边缘格。",
+      "suggestion":"让预览和实际出手共用下一击种子，预览只读，真正出手时才推进。覆盖多次预览、取消蓄力、连续两击，逐格核对边缘目标与产物。"
+    },
+    {
+      "id":"F5","severity":"minor","category":"correctness","file":"sim/power/dissolve_queue.gd","line":205,
+      "issue":"预览在判定去向前累加花费。满包 3960 枚灵石时预览单格下品矿脉已显示保留原块，仍预计消耗 1。实际结算矿格保留，灵机保持 92，花费为 0。",
+      "suggestion":"让预览按实际去向累计净花费，排除 KEEP_BLOCK，并覆盖背包满、炼化空间不足和正常采集的预览与结算对照。"
+    }
+  ]
+}
