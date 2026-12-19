@@ -87,7 +87,7 @@ func test_world_v5_round_trips_zones_across_seam() -> void:
 	var z := ProtectZones.new(shape)
 	assert_eq(z.add(Vector2i(-3, 70), Vector2i(2, 75), "c_1"), "")
 	var doc := _world_doc(z)
-	assert_eq(int(doc["version"]), 5)
+	assert_eq(int(doc["version"]), WorldSave.FORMAT_VERSION)
 	var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat)
 	assert_true(r.ok, r.error)
 	assert_true(r.zones.protects(Vector2i(shape.width_cells - 1, 72)), "接缝左侧")

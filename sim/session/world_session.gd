@@ -54,6 +54,9 @@ var world_drops: WorldDrops
 var zones: ProtectZones
 ## 建造（B2b）：计划与原子提交
 var builder: Builder
+## 设施（B2c1，随世界档 v6）与设施、世界容器的放置与拆除
+var facilities: WorldFacilities
+var placer: FacilityPlacer
 ## 当前星球的灵气浓度条目（draft-data/aura.json）
 var aura: Dictionary = {}
 var actors: Array[Actor] = []
@@ -84,6 +87,7 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 				continue
 			drops[t] = str(item["id"])
 	builder = Builder.new(self)
+	placer = FacilityPlacer.new(self)
 	recipes = RecipeBook.from_data(data, catalog)
 	problems.append_array(recipes.problems())
 	_index_place_tiles()
@@ -146,7 +150,7 @@ func find_actor(actor_id: String) -> Actor:
 ## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。世界容器、世界掉落换成读档得到的
 ## p_containers / p_drops，没给时为空表（新世界）。
 func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: WorldDrops = null,
-		p_zones: ProtectZones = null) -> void:
+		p_zones: ProtectZones = null, p_facilities: WorldFacilities = null) -> void:
 	scheduler.clear()
 	grid = g
 	if streamer == null:
@@ -162,6 +166,7 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: W
 	world_drops = p_drops if p_drops != null else WorldDrops.new(catalog, grid.shape)
 	creatures.world_drops = world_drops
 	zones = p_zones if p_zones != null else ProtectZones.new(grid.shape)
+	facilities = p_facilities if p_facilities != null else WorldFacilities.new(catalog, grid.shape)
 	world_time = 0.0
 	# 换世界或读档：进行中的制作作废（材料从未预扣，见 CraftJob）
 	for a in actors:
@@ -267,11 +272,19 @@ func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 	return d.length() <= reach
 
 
+## 格子被世界容器或设施占用（前景为空，但不能落块、不能被托举放下的地形压住）。
+func occupied(cell: Vector2i) -> bool:
+	return (containers != null and containers.at(cell) != null) or (facilities != null and facilities.at(cell) != null)
+
+
 ## 修士 a 在 cell 放置一件 item_id（逐格建造）：地形修改的统一入口，走 Builder 的原子提交（B2b，ADR 0015）。
 ## 先判全部条件、再扣一件、再落块，任何一步不成都不动库存（禁止负库存）。被同一角色的外层库存事务包裹时
 ## 返回 PLACE_IN_TX，什么都不写（审查 0016 F2）。不能放进任何修士的身体里（按最短路比较，接缝两侧都算）。
 ## 出手距离由调用方判断。返回原因码（PLACE_*），"" 表示放下。
-func place_item(a: Actor, cell: Vector2i, item_id: String) -> String:
+func place_item(a: Actor, cell: Vector2i, item_id: String, owner: String = "") -> String:
+	# 设施与世界容器（引灵灯、归息台、岩匣）：以 cell 为左上角放下（B2c1）
+	if catalog.world_footprint(item_id) != Vector2i.ZERO:
+		return placer.place(a, cell, item_id, owner)
 	var p := builder.plan_place(a, [cell] as Array[Vector2i], item_id)
 	if p.writes.is_empty():
 		return _single_reason(p)
@@ -280,6 +293,8 @@ func place_item(a: Actor, cell: Vector2i, item_id: String) -> String:
 
 ## 放置前的判定（不改任何东西），返回原因码。与 place_item 同一份计划。
 func place_check(a: Actor, cell: Vector2i, item_id: String) -> String:
+	if catalog.world_footprint(item_id) != Vector2i.ZERO:
+		return placer.check_place(a, cell, item_id)
 	var p := builder.plan_place(a, [cell] as Array[Vector2i], item_id)
 	if p.writes.is_empty():
 		return _single_reason(p)
@@ -290,7 +305,7 @@ func place_check(a: Actor, cell: Vector2i, item_id: String) -> String:
 static func _single_reason(p: BuildPlan) -> String:
 	for k: Vector2i in p.cell_reasons:
 		var why := str(p.cell_reasons[k])
-		return PLACE_OCCUPIED if why == Builder.SAME or why == Builder.CONTAINER else why
+		return PLACE_OCCUPIED if why in [Builder.SAME, Builder.CONTAINER, Builder.FACILITY] else why
 	return PLACE_OUT_OF_WORLD
 
 

@@ -61,7 +61,7 @@ func active() -> bool:
 func toggle() -> void:
 	visible = not visible
 	cancel()
-	said.emit("建造模式：%s（T 换工具 · Q 换材料 · 左键拖动预览、再点确认 · 右键取消 · G 退出）" % _status() if visible else "退出建造模式")
+	said.emit("建造模式：%s（T 换工具 · Q 换材料 · 左键拖动预览、再点确认 · 右键取消 · 逐格工具右键点设施拆除 · G 退出）" % _status() if visible else "退出建造模式")
 
 
 func item() -> String:
@@ -156,7 +156,7 @@ func press(cell: Vector2i) -> void:
 		said.emit("太远了（建造距离 %d 格）" % int(REACH))
 		return
 	if tool == T.SINGLE:
-		var why := session.place_item(actor, cell, item())
+		var why := session.place_item(actor, cell, item(), owner_id)
 		if why != "":
 			said.emit("放不了：%s" % reason_text(why))
 		return
@@ -216,6 +216,15 @@ func cancel_or_remove(cell: Vector2i) -> void:
 		return
 	if tool == T.ZONE and session.zones.remove_at(cell, session_owner()):
 		said.emit("已删除保护区")
+		queue_redraw()
+		return
+	# 逐格工具右键点设施或岩匣：拆除，物品收回随身包（B2c1；岩匣只拆空的）
+	if tool == T.SINGLE and session.occupied(cell):
+		if not _in_reach(cell):
+			said.emit("太远了（建造距离 %d 格）" % int(REACH))
+			return
+		var why := session.placer.dismantle(actor, cell)
+		said.emit("已拆除，收回随身包" if why == "" else "拆不了：%s" % reason_text(why))
 		queue_redraw()
 
 
@@ -318,7 +327,9 @@ const REASONS := {
 	"no_item": "材料不够", "not_placeable": "这种物品不能放置", "out_of_world": "越出世界上下边界",
 	"occupied": "那里已有方块", "body": "会压到人", "rank": "位格不足", "in_transaction": "正在进行别的库存操作",
 	"nothing": "没有要改的格子", "same": "已是同种方块", "container": "有容器", "unbuildable": "蓝图里有不能放置的方块",
-	"space": "随身包放不下换下来的东西", "gather": "有产物的方块要先化尘采集", "write_failed": "写入失败", "too_big": "范围太大",
+	"space": "随身包放不下", "facility": "有设施", "no_floor": "下面要有实心方块承托",
+	"not_world": "不能放进世界", "nothing_here": "这里没有设施", "not_empty": "岩匣里还有东西，先取出来",
+	"register_failed": "登记失败", "gather": "有产物的方块要先化尘采集", "write_failed": "写入失败", "too_big": "范围太大",
 }
 
 

@@ -77,6 +77,7 @@ var _power_hud: PowerHud
 var _cult_hud: CultivationHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
+var _facility_view: FacilityView
 ## 采集预览刷新计时（不必每帧算）
 var _preview_left := 0.0
 var _preview_cell := Vector2i(1 << 30, 0)
@@ -173,7 +174,8 @@ func _ready() -> void:
 		_fatal("配方或放置数据有误：\n" + "\n".join(session.problems))
 		return
 	for item: Dictionary in data.table("items"):
-		if session.place_tiles.has(str(item["id"])):
+		# 方块与设施、世界容器（B2c1：引灵灯、归息台、岩匣）都能用 Q 选中放置
+		if session.place_tiles.has(str(item["id"])) or session.catalog.world_footprint(str(item["id"])) != Vector2i.ZERO:
 			_place_choices.append(str(item["id"]))
 	session.creatures_enabled = not _cli.has("no_creatures")
 	session.add_actor(player)
@@ -206,6 +208,8 @@ func _ready() -> void:
 	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
+	_facility_view = FacilityView.new()
+	add_child(_facility_view)
 	_drops_view = DropsView.new()
 	add_child(_drops_view)
 	_creature_view = CreatureView.new()
@@ -344,9 +348,12 @@ func _bind_grid() -> void:
 		_renderer.bind_grid(grid)
 	power.creatures = creatures
 	power.world_drops = session.world_drops
-	power.set_world(grid, session.zones)
+	power.set_world(grid, session.zones, session.occupied)
 	_drops_view.drops = session.world_drops
 	_drops_view.shape = grid.shape
+	_facility_view.facilities = session.facilities
+	_facility_view.containers = session.containers
+	_facility_view.shape = grid.shape
 	_creature_view.field = creatures
 	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
@@ -374,13 +381,15 @@ func _save_game() -> void:
 	var bad := session.containers.validate()
 	if bad == "":
 		bad = session.world_drops.validate()
+	if bad == "":
+		bad = session.facilities.validate()
 	if bad != "":
 		_say("存档失败：" + bad)
 		return
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
 			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints), "name": character_name}},
-		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones), "name": world_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones, session.facilities), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
 	})
@@ -430,7 +439,7 @@ func _enter(cid: String, wid: String) -> bool:
 	character_name = cr.name
 	world_id = wid
 	world_name = r.name
-	session.install_grid(r.grid, r.containers, r.drops, r.zones)
+	session.install_grid(r.grid, r.containers, r.drops, r.zones, r.facilities)
 	session.world_time = r.world_time
 	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
 	_bind_grid()
@@ -550,6 +559,7 @@ func _process(delta: float) -> void:
 	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 else Color.WHITE
 	_creature_view.camera_x = _camera.position.x
 	_drops_view.camera_x = _camera.position.x
+	_facility_view.camera_x = _camera.position.x
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
@@ -691,7 +701,7 @@ func _handle_edit_input() -> void:
 		if _place_choices.is_empty():
 			continue
 		var item := _place_choices[_place_index]
-		var reason := "out_of_reach" if not _in_reach(c) else session.place_item(player, c, item)
+		var reason := "out_of_reach" if not _in_reach(c) else session.place_item(player, c, item, character_id)
 		if reason != WorldSession.PLACE_OK:
 			_say_place_fail(reason, item)
 
@@ -704,6 +714,7 @@ func _body_rect() -> Rect2:
 ## --demo=full：第 10 帧在主角右下方全力一击；--demo=lift：第 5 帧托起脚下右侧的地形，然后举到头顶上方。
 ## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
 ## --demo=build：建造模式矩形预览（材料不够时整批标红）与一块保护区。
+## --demo=facility：主角右侧放下引灵灯、归息台、岩匣，看设施画法。
 ## --demo=craft：打开制作面板、放入原料并开始做一件，看面板布局。
 ## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
@@ -726,6 +737,20 @@ func _run_demo() -> void:
 				_build.press(c + Vector2i(3, -6))
 				_build.update(c + Vector2i(7, -3))
 				_build.release(c + Vector2i(7, -3))
+		"facility":
+			# B2c1：主角右侧放一盏灯、一座归息台、一个岩匣（截图用）
+			if f == 2:
+				for item: String in ["item.spirit_lamp", "item.rest_altar", "item.rock_chest"]:
+					cultivation.add_item(item, 1)
+				var x := c.x + 3
+				for item: String in ["item.spirit_lamp", "item.rest_altar", "item.rock_chest"]:
+					var y := 0
+					while y < grid.shape.height_cells - 1 and grid.get_fg(x, y + 1) == TileRegistry.AIR:
+						y += 1
+					var why := session.place_item(player, Vector2i(x, y), item, character_id)
+					if why != "":
+						_say("demo 放置 %s 失败：%s" % [item, why])
+					x += 3
 		"craft":
 			# B2：打开制作面板并放入原料，看面板布局（截图用）
 			if f == 2:
@@ -1107,6 +1132,11 @@ const PLACE_FAIL_TEXT := {
 	"body": "会压到人，放不了%s",
 	"rank": "位格不足，放不了%s",
 	"out_of_reach": "太远了，放不了%s",
+	"container": "那里有岩匣，放不了%s",
+	"facility": "那里已有设施，放不了%s",
+	"no_floor": "%s下面要有实心方块承托",
+	"not_world": "%s不能放进世界",
+	"in_transaction": "正在进行别的库存操作，放不了%s",
 }
 const CRAFT_FAIL_TEXT := {
 	"missing": "材料不够",

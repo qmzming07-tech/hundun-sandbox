@@ -22,7 +22,8 @@ const UNBUILDABLE := "unbuildable"    # 蓝图里的方块没有对应的可放�
 const SPACE := "space"                # 替换收回的产物放不下
 const WRITE_FAILED := "write_failed"
 const TOO_BIG := "too_big"
-const GATHER := "gather"              # 替换遇到有产物的方块：先化尘采集
+const GATHER := "gather"
+const FACILITY := "facility"          # 设施所在的格（B2c1）              # 替换遇到有产物的方块：先化尘采集
 
 var session: WorldSession
 ## 测试用：写到第几格时模拟写入失败（-1 = 不模拟）
@@ -35,6 +36,15 @@ func _init(p_session: WorldSession) -> void:
 
 func _key(c: Vector2i) -> Vector2i:
 	return Vector2i(session.grid.shape.wrap_x(c.x), c.y)
+
+
+## 格子被谁占用：世界容器 → CONTAINER，设施 → FACILITY，都没有 → ""。占用的格不能写、不能被移动、不进蓝图。
+func _occupant(k: Vector2i) -> String:
+	if session.containers != null and session.containers.at(k) != null:
+		return CONTAINER
+	if session.facilities != null and session.facilities.at(k) != null:
+		return FACILITY
+	return ""
 
 
 func _rank_ok(a: Actor, tile: int) -> bool:
@@ -134,8 +144,9 @@ func _plan_items(a: Actor, p: BuildPlan, want: Dictionary, replace: bool) -> voi
 		if not _rank_ok(a, tile):
 			p.skip(k, WorldSession.PLACE_RANK)
 			continue
-		if session.containers != null and session.containers.at(k) != null:
-			p.skip(k, CONTAINER)
+		var occ := _occupant(k)
+		if occ != "":
+			p.skip(k, occ)
 			continue
 		if cur != TileRegistry.AIR:
 			if not replace:
@@ -183,9 +194,10 @@ func _plan_move(a: Actor, p: BuildPlan) -> void:
 		if src.has(k):
 			continue
 		# 世界容器独立于前景存在：先查容器再跳过空格，选区含容器（哪怕前景为空）整批拒绝（审查 0018 F6）
-		if session.containers != null and session.containers.at(k) != null:
-			p.error = CONTAINER
-			p.cell_reasons[k] = CONTAINER
+		var occ := _occupant(k)
+		if occ != "":
+			p.error = occ
+			p.cell_reasons[k] = occ
 			return
 		var t := grid.get_fg(k.x, k.y)
 		if t == TileRegistry.AIR:
@@ -205,8 +217,8 @@ func _plan_move(a: Actor, p: BuildPlan) -> void:
 		var why := ""
 		if not grid.shape.in_bounds_y(c.y):
 			why = WorldSession.PLACE_OUT_OF_WORLD
-		elif session.containers != null and session.containers.at(dk) != null:
-			why = CONTAINER
+		elif _occupant(dk) != "":
+			why = _occupant(dk)
 		elif not src.has(dk) and grid.get_fg(dk.x, dk.y) != TileRegistry.AIR:
 			why = WorldSession.PLACE_OCCUPIED
 		elif _hits_body(c):
@@ -235,7 +247,7 @@ func capture(cells: Array[Vector2i], bp_name: String) -> Blueprint:
 		if seen.has(k):
 			continue
 		seen[k] = true
-		if session.containers != null and session.containers.at(k) != null:
+		if _occupant(k) != "":
 			continue
 		var t := session.grid.get_fg(k.x, k.y)
 		if t != TileRegistry.AIR and session.tile_items.has(t):

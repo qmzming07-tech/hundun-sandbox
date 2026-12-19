@@ -268,7 +268,9 @@ def check_items(manifest: dict, draft: Path, ids: dict) -> list[str]:
         stack = e.get("stack")
         if not isinstance(stack, int) or stack < 1:
             errors.append(f"{eid}：stack 必须是正整数")
-        special = [k for k in ("equip", "container", "places") if k in e]
+        special = [k for k in ("equip", "container") if k in e]
+        if e.get("places", {}).get("kind") == "world_container":
+            special.append("places.world_container")
         if special and stack != 1:
             errors.append(f"{eid}：带 {'/'.join(special)} 的物品 stack 必须为 1")
         if "equip" in e and e["equip"].get("slot") not in slot_kinds:
@@ -281,12 +283,27 @@ def check_items(manifest: dict, draft: Path, ids: dict) -> list[str]:
                 errors.append(f"{eid}：物品自带的空间不能再装容器（禁止递归储物）")
         if "places" in e:
             pl = e["places"]
-            if pl.get("kind") != "world_container":
-                errors.append(f"{eid}：places.kind 目前只支持 world_container")
-            else:
+            if pl.get("support", "floor") not in ("floor", "none"):
+                errors.append(f"{eid}：places.support 只能是 floor 或 none")
+            if pl.get("kind") == "world_container":
                 err = _slots_error(pl.get("container"))
                 if err:
                     errors.append(f"{eid}：places.container {err}")
+            elif pl.get("kind") == "facility":
+                size = pl.get("size", [1, 1])
+                if not (isinstance(size, list) and len(size) == 2
+                        and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 8 for v in size)):
+                    errors.append(f"{eid}：places.size 必须是两个 1–8 的整数")
+                light = pl.get("light")
+                if light is not None and not (isinstance(light, dict) and isinstance(light.get("radius"), (int, float))
+                                              and not isinstance(light.get("radius"), bool) and 0 < light["radius"] <= 32):
+                    errors.append(f"{eid}：places.light.radius 必须在 (0, 32] 内")
+                if "respawn" in pl and not isinstance(pl["respawn"], bool):
+                    errors.append(f"{eid}：places.respawn 必须是布尔值")
+                if "place_tile" in e:
+                    errors.append(f"{eid}：设施物品不能同时有 place_tile")
+            else:
+                errors.append(f"{eid}：places.kind 只能是 world_container 或 facility")
         if "retired" in e and not isinstance(e["retired"], bool):
             errors.append(f"{eid}：retired 必须是布尔值")
     return errors
