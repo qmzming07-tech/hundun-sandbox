@@ -50,6 +50,10 @@ var problems: PackedStringArray = []
 var containers: WorldContainers
 ## 世界掉落（B1）：随世界档保存
 var world_drops: WorldDrops
+var world_id := ""
+var fallen: Actor
+var last_loss: WorldDrops.Entry
+var _settling := false
 ## 自伤保护区（B2b，随世界档）
 var zones: ProtectZones
 ## 建造（B2b）：计划与原子提交
@@ -172,6 +176,9 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: W
 	creatures.enabled = creatures_enabled
 	creatures.player_invulnerable = invulnerable
 	containers = p_containers if p_containers != null else WorldContainers.new(catalog, grid.shape)
+	world_id = ""
+	fallen = null
+	last_loss = null
 	world_drops = p_drops if p_drops != null else WorldDrops.new(catalog, grid.shape)
 	creatures.world_drops = world_drops
 	zones = p_zones if p_zones != null else ProtectZones.new(grid.shape)
@@ -216,7 +223,7 @@ func set_invulnerable(on: bool) -> void:
 
 ## 推进一个物理步。intents：actor.id → Actor.Intent（缺的按空意图）。frozen 为顿帧：修士与敌人都停住。
 func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
-	if grid == null:
+	if grid == null or fallen != null:
 		return
 	world_time += dt
 	for a in actors:
@@ -241,7 +248,7 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 		if a.cultivation != null:
 			# 瞬时额度只随模拟步恢复（不随面板、读档、渲染帧）
 			a.cultivation.quota.advance(dt)
-			var picked := world_drops.pickup(a.body.center(), a.cultivation.inventory)
+			var picked := world_drops.pickup(a.body.center(), a.cultivation.inventory, a.character_id, world_id)
 			if not picked.is_empty():
 				picked_any(a, picked)
 	if actors.is_empty():
@@ -270,17 +277,66 @@ func update_activities(dt: float, intents: Dictionary, allowed: Dictionary = {})
 
 
 ## 重伤：损失一部分灵机，回到出生点，周围的敌人清空。返回损失的灵机。
-## （日常死亡的完整处理与死亡掉落在第 2c 步做，审查 0004 F12。）
+## 有存档身份时进入待选状态，模拟暂停，只有一次重生机会。
 func knockout(a: Actor, by_id: String) -> float:
+	if fallen != null or _settling or InventoryTx.covering(a.cultivation.inventory):
+		return 0.0
+	_settling = true
 	knocking_out.emit(a)
+	last_loss = world_drops.leave_stones(Vector2i(a.body.center().floor()), a.cultivation.inventory, a.character_id, world_id)
+	if not a.character_id.is_empty() and not world_id.is_empty():
+		fallen = a
 	a.behavior.record("knockout.%s" % by_id)
 	var lost := a.cultivation.knockout()
 	a.stop_activity()
 	a.craft = null
 	put_at_spawn(a)
 	creatures.clear()
+	_settling = false
 	knocked_out.emit(a, by_id, lost)
 	return lost
+
+
+## 只按当前登记解析，设施失效、上方被封或脚下悬空时留在出生点。
+func altar_position(a: Actor, e: WorldFacilities.Entry) -> Variant:
+	var floor_y := e.cell.y + e.size.y
+	if not grid.shape.in_bounds_y(floor_y):
+		return null
+	var x := e.cell.x + (e.size.x - a.body.size.x) * 0.5
+	var pos := Vector2(grid.shape.wrap_xf(x), floor_y - a.body.size.y - 0.01)
+	if pos.y < 0.0 or BodyPhysics.overlaps(grid, pos, a.body.size):
+		return null
+	for col in range(floori(x), ceili(x + a.body.size.x)):
+		if not grid.is_solid(col, floor_y):
+			return null
+	return pos
+
+
+func respawn(a: Actor, altar_id: String) -> bool:
+	if fallen != a or a == null:
+		return false
+	fallen = null
+	put_at_spawn(a)
+	for e in facilities.respawn_points():
+		if e.id == altar_id:
+			var pos: Variant = altar_position(a, e)
+			if pos != null:
+				a.body.position = pos
+				return true
+			break
+	return altar_id.is_empty()
+
+
+func transfer_chest(a: Actor, box: WorldContainers.Entry, deposit: bool, index: int, reach: float) -> String:
+	if box == null or containers.at(box.cell) != box or not in_reach(a, box.cell, reach) or fallen != null:
+		return "unavailable"
+	var inv := a.cultivation.inventory
+	if InventoryTx.covering(inv) or InventoryTx.covering_container(box.container):
+		return PLACE_IN_TX
+	var src := inv.carry if deposit else box.container
+	var dst := box.container if deposit else inv.carry
+	return InventoryTx.run([src, dst], func() -> String:
+		return Inventory.move(src, index, dst))
 
 
 ## cell 是否在修士的出手距离 reach（格）以内。按最短路计算 x，跨接缝也对。

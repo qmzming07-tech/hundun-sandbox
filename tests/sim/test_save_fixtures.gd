@@ -4,7 +4,7 @@ extends TestCase
 ## 储物、蓝图、行为记录都不变、不发信号。未登记必填表的严格版本不能自动降为宽松解析。
 
 const DIR := "res://tests/fixtures/saves/"
-const CHAR_VERSIONS := [5, 6, 7]
+const CHAR_VERSIONS := [5, 6, 7, 8]
 const WORLD_VERSIONS := [3, 4, 5, 6, 7]
 
 var reg: TileRegistry

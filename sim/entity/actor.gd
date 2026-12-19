@@ -25,6 +25,8 @@ class Intent extends PlayerMotor.Intent:
 
 
 var id: String
+## 持久角色 ID，不能用运行时的 player 代替。
+var character_id := ""
 var body := Body.new()
 var motor := PlayerMotor.new()
 ## 位格只有一份：cultivation 推进小境界时就地修改，所有判定立即按新位格算
@@ -86,7 +88,7 @@ func scan_aura(dt: float, count_veins: Callable) -> void:
 	_vein_scan_left -= dt
 	if _vein_scan_left > 0.0:
 		return
-	_vein_scan_left = VEIN_SCAN_INTERVAL
+	_vein_scan_left = VEIN_SCAN_INTERVAL * (cultivation.scan_scale() if activity == "absorb" else 1.0)
 	var limit := int(cultivation.params.get("absorb", {}).get("max_veins", 40))
 	veins_near = int(count_veins.call(Vector2i(body.center().floor()), cultivation.absorb_radius(), limit))
 
@@ -103,7 +105,7 @@ func step_motion(intent: Intent, grid: WorldGrid, dt: float, count_veins: Callab
 	if cultivation == null:
 		motor.step(body, intent, grid, dt)
 		return
-	var f := cultivation.flight_params()
+	var f := cultivation.flight_params(intent.boost and body.velocity.length() < motor.fly_speed)
 	var passive := passive_rate()
 	var will_fly := body.flying != intent.toggle_fly
 	var want := FlightRule.mode_of(will_fly, intent.boost)

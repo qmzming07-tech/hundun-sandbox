@@ -1,130 +1,230 @@
 class_name StartScreen
 extends CanvasLayer
-## 开始页面（灰盒）：继续上次、选或新建角色、选或新建世界，然后进入。
-##
-## 角色与世界可以自由组合（设计总纲第 9 节）：同一个角色可以去不同世界，随身修为与物品跟着角色走；
-## 第一次进入某个世界时站在该世界的出生点。正式美术与完整创角（天赋、经历）在第 3 步。
-## 只发信号，不读写存档：main 收到 chosen 后去存档库读。
-
-## character_id 为 "" 表示新建角色（名字 new_name）；world_id 为 "" 表示新建世界（种子 new_seed）
+## 所有页面复用同一组草稿控件。这里只读摘要，最后确认才通知主场景。
 signal chosen(character_id: String, new_name: String, world_id: String, new_seed: int)
 
-const BG := Color("#1f1a18")
-const TEXT := Color("#c9bba9")
-const GOLD := Color("#ffe6a0")
+var rules: Dictionary
+var store: SaveStore
+var _pages: Array[VBoxContainer] = []
+var _chars := ItemList.new()
+var _worlds := ItemList.new()
+var _name := LineEdit.new()
+var _seed := LineEdit.new()
+var _size := OptionButton.new()
+var _talent := OptionButton.new()
+var _past := OptionButton.new()
+var _traits: Array[CheckBox] = []
+var _points := Label.new()
+var _summary := Label.new()
+var _error := Label.new()
+var _char_ids := [""]
+var _world_ids := [""]
+var _cid := ""
+var _wid := ""
+var _number := 0
+var _back := 2
 
-var _chars: ItemList
-var _worlds: ItemList
-var _name: LineEdit
-var _seed: LineEdit
-var _continue: Button
-var _char_ids: PackedStringArray = []
-var _world_ids: PackedStringArray = []
-var _last := {}
+
+func _button(box: Control, title: String, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = title
+	b.custom_minimum_size.y = 34
+	b.pressed.connect(action)
+	box.add_child(b)
+	return b
 
 
-func _init() -> void:
+func _page(title: String, box: Control) -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 9)
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(col)
+	var h := Label.new()
+	h.text = title
+	h.add_theme_font_size_override("font_size", 26)
+	h.add_theme_color_override("font_color", Color("#f3d79e"))
+	col.add_child(h)
+	_pages.append(col)
+	return col
+
+
+func _show(i: int) -> void:
+	for j in _pages.size():
+		_pages[j].visible = j == i
+	_error.text = ""
+
+
+func fail(msg: String) -> void:
+	_error.text = msg
+
+
+func _list(page: Control, list: ItemList, entries: Array[Dictionary], ids: Array, title: String) -> void:
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list.custom_minimum_size.y = 76
+	page.add_child(list)
+	list.add_item("＋  新建" + title)
+	for row in entries:
+		ids.append(row.id)
+		list.add_item("%s    ·    %s" % [row.name, str(row.id).right(8)])
+	list.select(0)
+
+
+func setup(db: SaveStore, options: Dictionary) -> void:
+	store = db
+	rules = options
 	layer = 50
+	var bg := ColorRect.new()
+	bg.color = Color("#121c23")
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var layout := VBoxContainer.new()
+	bg.add_child(layout)
+	layout.set_anchor_and_offset(SIDE_LEFT, 0.16, 0)
+	layout.set_anchor_and_offset(SIDE_RIGHT, 0.84, 0)
+	layout.set_anchor_and_offset(SIDE_TOP, 0.07, 0)
+	layout.set_anchor_and_offset(SIDE_BOTTOM, 0.93, 0)
+	var home := _page("混沌七天    /    荒星", layout)
+	home.alignment = BoxContainer.ALIGNMENT_CENTER
+	var last: Dictionary = db.manifest.get("last", {})
+	if db.has("characters", last.get("character", "")) and db.has("worlds", last.get("world", "")):
+		_button(home, "继续上次组合", func() -> void: _confirm(last.character, last.world, 0))
+	_button(home, "选择角色与世界", func() -> void: _show(1))
+	_button(home, "默认散修  ·  新世界", func() -> void:
+		_defaults()
+		_chars.select(0)
+		_chars.item_selected.emit(0)
+		_worlds.select(0)
+		_worlds.item_selected.emit(0)
+		_name.text = CharacterSave.DEFAULT_NAME
+		_seed.clear()
+		_size.select(0)
+		_confirm("", "", 0))
+	var hint := Label.new()
+	hint.text = "I 行囊    ·    O 岩匣    ·    P 采集    ·    F5 保存    ·    F2 保存并返回此页"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	home.add_child(hint)
+	var role := _page("01    选择角色", layout)
+	_list(role, _chars, db.list("characters"), _char_ids, "角色")
+	var options_box := VBoxContainer.new()
+	role.add_child(options_box)
+	_name.placeholder_text = "姓名（留空为散修）"
+	_name.max_length = 24
+	options_box.add_child(_name)
+	for id: String in OriginPlan.APTITUDE:
+		_talent.add_item("资质    " + _title(id))
+	for id: String in OriginPlan.PAST:
+		_past.add_item("过往    " + _title(id))
+	for select: OptionButton in [_talent, _past]:
+		options_box.add_child(select)
+		select.item_selected.connect(func(_i: int) -> void: _refresh())
+	var row := HFlowContainer.new()
+	options_box.add_child(row)
+	for id: String in OriginPlan.TRAITS:
+		var b := CheckBox.new()
+		b.text = _title(id)
+		b.toggled.connect(func(_on: bool) -> void: _refresh())
+		row.add_child(b)
+		_traits.append(b)
+	options_box.add_child(_points)
+	_chars.item_selected.connect(func(i: int) -> void: options_box.visible = i == 0)
+	_button(role, "选择世界    →", func() -> void:
+		_cid = _char_ids[_chars.get_selected_items()[0]]
+		if _cid != "" or _refresh():
+			_show(2))
+	_button(role, "返回主菜单", func() -> void: _show(0))
+	var worlds := _page("02    选择世界", layout)
+	_list(worlds, _worlds, db.list("worlds"), _world_ids, "世界")
+	_seed.placeholder_text = "种子（整数，留空随机）"
+	worlds.add_child(_seed)
+	_size.add_item("中型    2400 × 896")
+	_size.add_item("大型    4800 × 896")
+	worlds.add_child(_size)
+	_worlds.item_selected.connect(func(i: int) -> void:
+		_seed.visible = i == 0
+		_size.visible = i == 0)
+	_button(worlds, "核对组合    →", func() -> void: _confirm(_cid, _world_ids[_worlds.get_selected_items()[0]], 2))
+	_button(worlds, "返回角色", func() -> void: _show(1))
+	var final_page := _page("03    确认启程", layout)
+	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	final_page.add_child(_summary)
+	_button(final_page, "确认并进入", func() -> void: chosen.emit(_cid, role_name(), _wid, _number))
+	_button(final_page, "返回修改", func() -> void: _show(_back))
+	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error.add_theme_color_override("font_color", Color("#ffb395"))
+	layout.add_child(_error)
+	_defaults()
+	_show(0)
+	fail("\n".join(db.warnings))
 
 
-## characters / worlds：SaveStore.list() 的结果；last：{"character", "world"}；warnings：存档库的提示。
-func setup(characters: Array[Dictionary], worlds: Array[Dictionary], last: Dictionary, warnings: PackedStringArray) -> void:
-	var root := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = BG
-	root.add_theme_stylebox_override("panel", sb)
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(root)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
-	var margin := MarginContainer.new()
-	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 48)
-	margin.add_child(box)
-	root.add_child(margin)
-
-	var title := Label.new()
-	title.text = "混沌七天 · 荒星"
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", GOLD)
-	box.add_child(title)
-	for w in warnings:
-		box.add_child(_label(w))
-
-	_last = last
-	_continue = Button.new()
-	_continue.disabled = last.is_empty()
-	_continue.text = "继续：%s · %s" % [_name_of(characters, str(last.get("character", ""))),
-		_name_of(worlds, str(last.get("world", "")))] if not last.is_empty() else "继续（还没有存档）"
-	_continue.pressed.connect(func() -> void: chosen.emit(str(_last["character"]), "", str(_last["world"]), 0))
-	box.add_child(_continue)
-
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 24)
-	box.add_child(cols)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_child(left)
-	left.add_child(_label("角色"))
-	_chars = ItemList.new()
-	_chars.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_chars.add_item("＋ 新角色")
-	_char_ids.append("")
-	for c in characters:
-		_chars.add_item(str(c.get("name", c["id"])))
-		_char_ids.append(str(c["id"]))
-	_chars.select(0)
-	left.add_child(_chars)
-	_name = LineEdit.new()
-	_name.text = CharacterSave.DEFAULT_NAME
-	_name.placeholder_text = "新角色的名字"
-	left.add_child(_name)
-
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_child(right)
-	right.add_child(_label("世界"))
-	_worlds = ItemList.new()
-	_worlds.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_worlds.add_item("＋ 新世界")
-	_world_ids.append("")
-	for w in worlds:
-		_worlds.add_item(str(w.get("name", w["id"])))
-		_world_ids.append(str(w["id"]))
-	_worlds.select(0)
-	right.add_child(_worlds)
-	_seed = LineEdit.new()
-	_seed.placeholder_text = "新世界的种子（留空随机）"
-	right.add_child(_seed)
-
-	var go := Button.new()
-	go.text = "进入"
-	go.pressed.connect(_on_go)
-	box.add_child(go)
-	box.add_child(_label("同一个角色可以去不同的世界：修为与随身物品跟着角色走，箱子与地形改动留在原来的世界。"))
+func _defaults() -> void:
+	_talent.select(0)
+	_past.select(0)
+	for b in _traits:
+		b.button_pressed = false
+	_refresh()
 
 
-func _on_go() -> void:
-	var ci := _chars.get_selected_items()
-	var wi := _worlds.get_selected_items()
-	var cid := _char_ids[ci[0]] if not ci.is_empty() else ""
-	var wid := _world_ids[wi[0]] if not wi.is_empty() else ""
-	var seed := int(_seed.text) if _seed.text.strip_edges().is_valid_int() else (randi() & 0x7FFFFFFF)
-	var nm := _name.text.strip_edges()
-	chosen.emit(cid, nm if nm != "" else CharacterSave.DEFAULT_NAME, wid, seed)
+func _title(id: String) -> String:
+	return "%s (%+d)" % [rules.options[id][0], rules.options[id][1]]
 
 
-func _label(t: String) -> Label:
-	var l := Label.new()
-	l.text = t
-	l.add_theme_color_override("font_color", TEXT)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return l
+func plan() -> Array:
+	var ids := [OriginPlan.APTITUDE[_talent.selected], OriginPlan.PAST[_past.selected]]
+	for i in _traits.size():
+		if _traits[i].button_pressed:
+			ids.append(OriginPlan.TRAITS[i])
+	return ids
 
 
-static func _name_of(list: Array[Dictionary], id: String) -> String:
-	for e in list:
-		if str(e["id"]) == id:
-			return str(e.get("name", id))
-	return id
+func _refresh() -> bool:
+	var err := OriginPlan.check(plan(), rules)
+	_points.text = err if err != "" else "剩余 %d 点    /    可留点启程" % [int(rules.budget) - OriginPlan.cost(plan(), rules)]
+	return err == ""
+
+
+func role_name() -> String:
+	return CharacterSave.DEFAULT_NAME if _name.text.strip_edges().is_empty() else _name.text.strip_edges()
+
+
+func shape() -> WorldShape:
+	return WorldShape.new(150 if _size.selected == 1 else 75, 28)
+
+
+func _confirm(cid: String, wid: String, back: int) -> void:
+	var seed_text := _seed.text.strip_edges()
+	if wid == "" and seed_text != "" and (not seed_text.is_valid_int() or seed_text.length() > 11 or absi(int(seed_text)) > 2147483647):
+		fail("种子请填写 ±2147483647 范围内的整数")
+		return
+	var c: Variant = store.read("characters", cid) if cid != "" else {}
+	var w: Variant = store.read("worlds", wid) if wid != "" else {}
+	if not c is Dictionary or not w is Dictionary:
+		fail("存档读取失败，请检查存档库")
+		return
+	_cid = cid
+	_wid = wid
+	_back = back
+	if w.has("seed") and not typeof(w.seed) in [TYPE_INT, TYPE_FLOAT]:
+		fail("世界种子损坏")
+		return
+	_number = int(w.get("seed", int(seed_text) if seed_text != "" else randi() & 0x7fffffff))
+	var sh := shape()
+	var dims: Variant = w.get("shape", {})
+	var stats: Variant = c.get("cultivation", {})
+	if not dims is Dictionary or not stats is Dictionary:
+		fail("存档摘要损坏")
+		return
+	for field: String in ["width_chunks", "height_chunks"]:
+		if dims.has(field) and not typeof(dims[field]) in [TYPE_INT, TYPE_FLOAT]:
+			fail("世界大小数据损坏")
+			return
+	var width := int(dims.get("width_chunks", sh.width_chunks)) * WorldShape.CHUNK_SIZE
+	var height := int(dims.get("height_chunks", sh.height_chunks)) * WorldShape.CHUNK_SIZE
+	var raw: Variant = stats.get("conversion_bp", 5000)
+	if not typeof(raw) in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(raw)):
+		fail("修为数据损坏")
+		return
+	var bp := int(raw)
+	_summary.text = "%s  %s    ·    蜕凡 %s\n\n%s  %s    ·    %d × %d\n种子    %d\n\n死亡时损失当前灵机的一半，随身各品灵石各掉一半，均向下取整。独立袋保留。仅原角色可在原世界取回。" % [c.get("name", role_name()), cid.right(8), Cultivation.format_bp(bp), w.get("name", WorldSave.DEFAULT_NAME), wid.right(8), width, height, _number]
+	_show(3)
