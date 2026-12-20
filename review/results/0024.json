@@ -1,0 +1,44 @@
+{
+  "packet": "0024",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #29 B2c2，基线 fca748e，实作 390d6c3，送审头 6db9c7f16447c55cf7fdb22ad51b24eefb3e1a91d2ac5ec33f21f0433118e56f。隔离执行 tools/run_tests.sh 成功，Godot 530 例零失败，无窗口绕星完成、脚本错误 0，6 帧超过 25ms，未手动验收画面。额外测试确认 v7 存档可写入却读不回，以及占用计时、旧档安全采集点、生成标记一致性问题。建议修复后复审。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "blocker",
+      "category": "correctness",
+      "file": "sim/world/world_sources.gd",
+      "line": 246,
+      "issue": "合法再生进度写入 JSON 后可能被舍入到周期上限，导致已成功提交的世界档无法载入。Godot 4.8，SimFixture.small_shape()、种子 20261217、出生 x=200，采第一处韧草一次，执行 2568 次 step(0.043, {}, true) 再执行 126 次 step(0.076, {}, true)。进度略低于 120，sources.validate() 通过，SaveStore.commit 返回成功，但 JSON 写成 120.0。store.reload 后 read 再 WorldSave.deserialize 报产地 ws_6 的补足进度不合法。此例未直接改写进度，使用可变步长复现，未在默认固定帧率下观察到。",
+      "suggestion": "统一进度结算和持久化精度，确保序列化后的值仍然满足 0 <= progress < regen_seconds。可在接近边界时按统一精度结算并清理尾差，或使用稳定的定点时间表示。保留非法输入校验。增加实际 SaveStore 提交、重载及继续再生的回归，覆盖三种周期临界值，确认不重复发放或丢失存量。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/session/world_session.gd",
+      "line": 226,
+      "issue": "每秒结算仅采样最后一刻的占用状态，导致整段时间被错算。独立测试从韧草库存 2/3、进度 0 开始，每轮用岩匣覆盖 0.99 秒，移除后空置 0.01 秒，重复 120 轮。实际只空置 1.2 秒，却恢复到 3/3。反过来，只在结算瞬间盖住就能抹掉此前的空置进度。全局累计时间还可能把收取前的满库存时间算给刚采过的产地。",
+      "suggestion": "按产地记录实际可再生时间，在收取和占用变更时先按旧状态结算至当前世界时间，或对活跃产地逐步累计。补测同一秒内反复遮挡、解除遮挡、临近结算才首次收取及存读后续算。"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/world/world_sources.gd",
+      "line": 184,
+      "issue": "安全点检查只验证种类和距离，没有确认该点可采。用 small_shape、种子 20261217、出生 x=200，在唯一近处韧草坐标通过 place_item 放置岩匣，构造保留岩匣的 v6 世界档并迁移。ensure_sources 仍将箱下韧草计入安全点，出生左右 48 格可采韧草为 0。该点按 source_blocked 规则无法收取。",
+      "suggestion": "生成时给安全点检查和补选传入设施、容器占用判定，已有点被挡时继续寻找空闲候选。保留正常游戏中后来覆盖产地会暂停的规则。补测 v6 岩匣、归息台跨接缝占用及附近仍有空地的情况。"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/world/world_sources.gd",
+      "line": 323,
+      "issue": "v7 接受 sources_seeded=false 与非空 sources 同时出现。将测试档的 9 处产地只保留 1 条并设为 false，读档成功，ensure_sources 将其补为 9 处，缺失条目均以满库存生成。该矛盾状态需要异常档触发，正常 v6 迁移为空表加 false。",
+      "suggestion": "若未生成状态仅供新世界和旧档初始化使用，在读写共用校验中拒绝 false 加非空列表。补测异常组合拒绝且不改变当前世界，正常 v6 空表仍只生成一次。"
+    }
+  ]
+}

@@ -4,8 +4,8 @@ extends TestCase
 ## 储物、蓝图、行为记录都不变、不发信号。未登记必填表的严格版本不能自动降为宽松解析。
 
 const DIR := "res://tests/fixtures/saves/"
-const CHAR_VERSIONS := [5, 6, 7]
-const WORLD_VERSIONS := [3, 4, 5]
+const CHAR_VERSIONS := [5, 6, 7, 8]
+const WORLD_VERSIONS := [3, 4, 5, 6, 7, 8]
 
 var reg: TileRegistry
 var cat: ItemCatalog
@@ -14,6 +14,10 @@ var cat: ItemCatalog
 func before_each() -> void:
 	reg = SimFixture.registry()
 	cat = ItemCatalog.from_data(SimFixture.data())
+
+
+func _source_kinds() -> Dictionary:
+	return WorldSources.kinds_from_table(SimFixture.data().table("material_sources"), cat.has)[0]
 
 
 func _load(name: String) -> Dictionary:
@@ -119,7 +123,7 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 	for v: int in WORLD_VERSIONS:
 		var doc := _load("world_v%d.json" % v)
 		assert_eq(int(doc.get("version")), v)
-		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat)
+		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat, _source_kinds())
 		assert_true(r.ok, "世界 v%d 样本可读：%s" % [v, r.error])
 		if not r.ok:
 			continue
@@ -132,7 +136,11 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 		var chest := r.containers.entries()[0]
 		assert_eq(chest.kind, "item.rock_chest")
 		assert_eq(chest.container.count("item.rock_brick"), 7)
-		if v >= 4:
+		if v >= 8:
+			assert_eq(r.drops.size(), 2)
+			assert_eq(r.drops.tally(), {"item.weathered_sand": 9, "item.lingshi.low": 3})
+			assert_eq(r.drops.entries()[1].owner, "c_fixture")
+		elif v >= 4:
 			assert_eq(r.drops.size(), 1)
 			assert_eq(r.drops.tally(), {"item.weathered_sand": 9})
 		else:
@@ -144,12 +152,53 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 			assert_true(r.zones.protects(Vector2i(0, z.y)), "跨接缝的保护区")
 		else:
 			assert_eq(r.zones.size(), 0, "v%d 迁移补空保护区" % v)
+		if v >= 6:
+			assert_eq(r.facilities.tally(), {"item.spirit_lamp": 1, "item.rest_altar": 1})
+			assert_eq(r.facilities.at(Vector2i(0, 51)).kind, "item.rest_altar", "跨接缝的归息台占到 0 列")
+			assert_eq(r.facilities.respawn_points().size(), 1)
+			assert_eq(r.facilities.at(Vector2i(22, 52)).owner, "c_fixture")
+		else:
+			assert_eq(r.facilities.size(), 0, "v%d 迁移补空设施" % v)
+		if v >= 7:
+			assert_true(r.sources.seeded)
+			assert_eq(r.sources.size(), 2)
+			var g := r.sources.at(Vector2i(40, 70))
+			assert_true(g != null and g.kind == "source.tough_grass" and g.stock == 1 and g.progress == 30.5)
+			assert_eq(r.sources.at(Vector2i(-2, 53)).kind, "source.wind_plume", "跨接缝写法")
+		else:
+			assert_false(r.sources.seeded, "v%d 迁移：进世界时补生成产地" % v)
+			assert_eq(r.sources.size(), 0)
 
 
-func test_world_v5_fixture_rejects_missing_structures() -> void:
-	var good := _load("world_v5.json")
-	for k: String in ["containers", "drops", "zones"]:
-		var d := good.duplicate(true)
-		d.erase(k)
-		var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat)
-		assert_false(r.ok, "v5 缺 %s 拒绝" % k)
+func test_world_fixtures_reject_missing_structures() -> void:
+	var required := {3: ["containers"], 4: ["containers", "drops"], 5: ["containers", "drops", "zones"],
+		6: ["containers", "drops", "zones", "facilities"],
+		7: ["containers", "drops", "zones", "facilities", "sources", "sources_seeded"]}
+	required[8] = required[7]
+	for v: int in required:
+		var good := _load("world_v%d.json" % v)
+		for k: String in required[v]:
+			var d := good.duplicate(true)
+			d.erase(k)
+			var r := WorldSave.deserialize(d, reg, SimFixture.make_terrain, cat, _source_kinds())
+			assert_false(r.ok, "v%d 缺 %s 拒绝" % [v, k])
+
+
+func test_world_legacy_rejects_death_fields_and_v7_roundtrip() -> void:
+	for v: int in range(1, 8):
+		for field: Dictionary in [{"category": WorldDrops.DEATH}, {"owner": "c_fixture"}, {"world": "w_fixture"}]:
+			var bad := _load("world_v7.json")
+			bad.version = v
+			bad.drops[0].merge(field, true)
+			var before := bad.duplicate(true)
+			var rejected := WorldSave.deserialize(bad, reg, SimFixture.make_terrain, cat, _source_kinds())
+			assert_false(rejected.ok)
+			assert_eq(bad, before)
+	var doc := _load("world_v7.json")
+	var expected := doc.duplicate(true)
+	expected.version = 8
+	for i in range(2):
+		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat, _source_kinds())
+		assert_true(r.ok)
+		doc = WorldSave.serialize(r.grid, doc.data_version, doc, r.containers, r.drops, r.zones, r.facilities, r.sources)
+		assert_eq(JSON.parse_string(JSON.stringify(doc)), JSON.parse_string(JSON.stringify(expected)))

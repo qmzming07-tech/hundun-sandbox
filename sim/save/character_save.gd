@@ -2,8 +2,8 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 7）：
-## {"kind": "character", "version": 7, "id": "c_…", "name": str, "difficulty": "default",
+## 文档结构（version 8，B3 增加 cultivation.origin_v1）：
+## {"kind": "character", "version": 8, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
 ##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
 ##  "cultivation": {"realm", "conversion_bp", "lingji",           # 转化率为整数基点（v5，规格书 K3）
@@ -30,7 +30,7 @@ extends RefCounted
 ## v6 → v7（B2b）：加 blueprints，迁移补明确的空表；v7 起缺失或格式错拒绝读档，任何一张蓝图不合法也拒绝（原档不动）。
 
 const KIND := "character"
-const FORMAT_VERSION := 7
+const FORMAT_VERSION := 8
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -57,7 +57,9 @@ const _V6_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji",
 ## v7（B2b）只加了顶层 blueprints，修行字段与 v6 相同
 const _V7_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
 	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
-const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: _V7_CULTIVATION_KEYS}
+const _V8_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota", "origin_v1", "refine_stones"]
+const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: _V7_CULTIVATION_KEYS, 8: _V8_CULTIVATION_KEYS}
 
 
 ## 源版本的必填字段表。严格版本没登记时返回 null（调用方拒绝读档，不降为宽松）。
@@ -80,6 +82,7 @@ static func migrator() -> SaveMigrator:
 	m.register(4, _v4_to_v5)
 	m.register(5, _v5_to_v6)
 	m.register(6, _v6_to_v7)
+	m.register(7, _v7_to_v8)
 	return m
 
 
@@ -144,7 +147,17 @@ static func _v5_to_v6(doc: Dictionary) -> Dictionary:
 	return doc
 
 
-## v6（B1–B2a）没有蓝图。
+## v7 角色沿用默认散修与保留灵石的采集策略。
+static func _v7_to_v8(doc: Dictionary) -> Dictionary:
+	doc["version"] = 8
+	# 不补造缺失的修行数据，保留旧档的严格校验及 v1 空档语义。
+	var cd: Variant = doc.get("cultivation")
+	if cd is Dictionary and not cd.is_empty():
+		cd["origin_v1"] = ["plain", "unknown"]
+		cd["refine_stones"] = false
+	return doc
+
+
 static func _v6_to_v7(doc: Dictionary) -> Dictionary:
 	doc["version"] = 7
 	doc["blueprints"] = []
@@ -251,7 +264,7 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 			if keys == null:
 				r.error = "角色档 v%d 没有登记必填字段表（不按宽松规则读）" % source_version
 				return r
-			r.error = cultivation.apply_dict(cd, keys)
+			r.error = cultivation.apply_dict(cd, keys, tmp_inv)
 			if r.error != "":
 				return r
 		cultivation.inventory.assign_from(tmp_inv)
