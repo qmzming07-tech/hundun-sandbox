@@ -113,11 +113,14 @@ def _check_extended(spec: dict) -> list[str]:
     def frame_ok(i) -> bool:
         return _is_int(i) and 0 <= i < count
 
+    ranges_ok = True
     for k in sorted(RANGE_KEYS & set(spec)):
         r = spec[k]
         if not (isinstance(r, list) and len(r) == 2 and frame_ok(r[0]) and frame_ok(r[1]) and r[0] <= r[1]):
             out.append(f"{k} {r} 应为 [起, 止]，0 ≤ 起 ≤ 止 < {count}")
-    if "loop_range" in spec and "finish_range" in spec and spec["finish_range"][0] <= spec["loop_range"][1]:
+            ranges_ok = False
+    # 区间本身不合法时不再比较前后（审查 0030 F1：否则空数组会下标越界崩溃）
+    if ranges_ok and "loop_range" in spec and "finish_range" in spec and spec["finish_range"][0] <= spec["loop_range"][1]:
         out.append("finish_range 应在 loop_range 之后")
     if "event_frame" in spec:
         ev = spec["event_frame"]
