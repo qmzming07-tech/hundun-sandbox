@@ -1,0 +1,100 @@
+{
+  "kind": "world",
+  "version": 6,
+  "id": "w_fixture",
+  "name": "样本荒星",
+  "spawn_x": 30.0,
+  "world_time": 12.5,
+  "seed": 424242,
+  "generator": {
+    "id": "huangxing.layers",
+    "version": 2
+  },
+  "shape": {
+    "width_chunks": 8,
+    "height_chunks": 6,
+    "chunk_size": 32
+  },
+  "data_version": "fixture",
+  "palette": [
+    "",
+    "tile.weathered_sand",
+    "tile.red_shale",
+    "tile.ruin_brick",
+    "tile.dense_basalt",
+    "tile.lingshi_vein.low",
+    "tile.dimai_seal_rock"
+  ],
+  "chunks": [
+    {
+      "x": 0,
+      "y": 1,
+      "enc": "sparse",
+      "idx": "igIAACwDAAA=",
+      "val": "AwAAAQAAAAA="
+    }
+  ],
+  "containers": [
+    {
+      "id": "wc_1",
+      "cell": [
+        20,
+        52
+      ],
+      "kind": "item.rock_chest",
+      "items": {
+        "slots": 20,
+        "stacks": [
+          {
+            "id": "item.rock_brick",
+            "count": 7,
+            "slot": 0
+          }
+        ]
+      }
+    }
+  ],
+  "drops": [
+    {
+      "id": "wd_1",
+      "cell": [
+        255,
+        52
+      ],
+      "category": "material",
+      "items": {
+        "item.weathered_sand": 9
+      }
+    }
+  ],
+  "zones": [
+    {
+      "id": "pz_1",
+      "owner": "c_fixture",
+      "x": 253,
+      "y": 48,
+      "w": 8,
+      "h": 7
+    }
+  ],
+  "facilities": [
+    {
+      "id": "wf_1",
+      "kind": "item.spirit_lamp",
+      "cell": [
+        22,
+        52
+      ],
+      "owner": "c_fixture"
+    },
+    {
+      "id": "wf_2",
+      "kind": "item.rest_altar",
+      "cell": [
+        255,
+        51
+      ],
+      "owner": "c_fixture"
+    }
+  ]
+}

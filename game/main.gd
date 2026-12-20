@@ -65,6 +65,9 @@ var character_name := CharacterSave.DEFAULT_NAME
 var world_id := ""
 var world_name := WorldSave.DEFAULT_NAME
 var _start_screen: StartScreen
+var _journey: JourneyPanel
+var _wait_release := false
+var _pack_zoom := 1.0
 var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
 var settings := GameSettings.new()
@@ -81,6 +84,7 @@ var _cult_hud: CultivationHud
 var _status_hud: StatusHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
+var _facility_view: FacilityView
 ## 采集预览刷新计时（不必每帧算）
 var _preview_left := 0.0
 var _preview_cell := Vector2i(1 << 30, 0)
@@ -177,7 +181,8 @@ func _ready() -> void:
 		_fatal("配方或放置数据有误：\n" + "\n".join(session.problems))
 		return
 	for item: Dictionary in data.table("items"):
-		if session.place_tiles.has(str(item["id"])):
+		# 方块与设施、世界容器（B2c1：引灵灯、归息台、岩匣）都能用 Q 选中放置
+		if session.place_tiles.has(str(item["id"])) or session.catalog.world_footprint(str(item["id"])) != Vector2i.ZERO:
 			_place_choices.append(str(item["id"]))
 	session.creatures_enabled = not _cli.has("no_creatures")
 	session.add_actor(player)
@@ -210,6 +215,8 @@ func _ready() -> void:
 	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
+	_facility_view = FacilityView.new()
+	add_child(_facility_view)
 	_drops_view = DropsView.new()
 	add_child(_drops_view)
 	_creature_view = CreatureView.new()
@@ -335,9 +342,9 @@ func _fatal(text: String) -> void:
 
 # ---- 世界的建立与替换 ----
 
-func _new_world(seed: int) -> void:
+func _new_world(seed: int, requested: WorldShape = null) -> void:
 	# 出生点放在接缝左侧不远处，向右走几步就能验证接缝
-	var shape := WorldShape.new()
+	var shape := requested if requested != null else WorldShape.new()
 	session.new_world(seed, float(_cli.get("x", shape.width_cells - 40)), shape)
 	world_id = SaveStore.new_id("w")
 	world_name = "%s（种子 %d）" % [WorldSave.DEFAULT_NAME, seed]
@@ -353,6 +360,11 @@ func _new_world(seed: int) -> void:
 
 ## session 换了网格之后，把表现层接上新网格。
 func _bind_grid() -> void:
+	player.character_id = character_id
+	player.apply_flight_params()
+	session.world_id = world_id
+	_drops_view.character_id = character_id
+	_drops_view.world = world_id
 	session.set_invulnerable(autopilot.active)
 	if _renderer.grid == null:
 		_renderer.setup(grid, scheduler, _tile_art)
@@ -360,9 +372,14 @@ func _bind_grid() -> void:
 		_renderer.bind_grid(grid)
 	power.creatures = creatures
 	power.world_drops = session.world_drops
-	power.set_world(grid, session.zones)
+	power.set_world(grid, session.zones, session.occupied)
+	_sync_route()
 	_drops_view.drops = session.world_drops
 	_drops_view.shape = grid.shape
+	_facility_view.facilities = session.facilities
+	_facility_view.containers = session.containers
+	_facility_view.sources = session.sources
+	_facility_view.shape = grid.shape
 	_creature_view.field = creatures
 	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
@@ -383,61 +400,75 @@ func _after_teleport() -> void:
 
 
 ## 一次原子提交：角色档、世界档、关联档一起发布（ADR 0011）。
-func _save_game() -> void:
+func _save_game() -> bool:
+	if session.fallen != null:
+		return false
 	power.before_save()
 	var meta := {"id": world_id, "name": world_name, "spawn_x": session.spawn_x, "world_time": session.world_time}
 	# 读不回来的世界容器状态不得成为最新提交（审查 0010 F1）
 	var bad := session.containers.validate()
 	if bad == "":
-		bad = session.world_drops.validate()
+		bad = session.world_drops.validate(world_id)
+	if bad == "":
+		bad = session.facilities.validate()
+	if bad == "":
+		bad = session.facilities.world_error(grid, session.containers)
+	if bad == "":
+		bad = session.sources.validate()
 	if bad != "":
 		_say("存档失败：" + bad)
-		return
+		return false
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
 			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints), "name": character_name}},
-		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones), "name": world_name}},
+		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones, session.facilities, session.sources), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
 	})
 	_say("已存档（%d 个改动过的 chunk）" % grid.modified_chunks().size() if err == "" else "存档失败：" + err)
+	return err == ""
 
 
 ## 读当前角色与当前世界的最近一次存档。
 func _load_game() -> bool:
+	if session.fallen != null or (_journey != null and _journey.retrying_save):
+		return false
 	store.reload()
 	return _enter(character_id, world_id)
 
 
 ## 让角色 cid 进入世界 wid（都必须已在存档库里）。角色第一次进这个世界时站在世界的出生点。
 ## 先全部读进临时对象，校验通过才替换当前状态。
-func _enter(cid: String, wid: String) -> bool:
-	var cdoc: Variant = store.read("characters", cid)
+func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
+	var cdoc: Variant = draft if draft != null else store.read("characters", cid)
 	var wdoc: Variant = store.read("worlds", wid)
 	if cdoc == null or wdoc == null:
 		_say("读档失败：存档库里没有这个%s" % ("角色" if cdoc == null else "世界"))
 		return false
-	var r := WorldSave.deserialize(wdoc, registry, session.make_generator, session.catalog)
-	if not r.ok:
-		_say("读档失败：" + r.error)
+	var r := WorldSave.deserialize(wdoc, registry, session.make_generator, session.catalog, session.source_kinds)
+	if not r.ok or (r.id != "" and r.id != wid):
+		_say("读档失败：" + (r.error if not r.ok else "世界标识不一致"))
 		return false
 	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
 	var probe_log := BehaviorLog.new()
 	var probe_bp := BlueprintBook.new()
 	var cr := CharacterSave.apply(cdoc, probe_cult, probe_log, probe_bp, registry.has_id)
-	if cr.error != "":
-		_say("读档失败：" + cr.error)
+	if cr.error != "" or (cr.id != "" and cr.id != cid):
+		_say("读档失败：" + (cr.error if cr.error != "" else "角色标识不一致"))
 		return false
 	var probe := Body.new()
 	var ldoc: Variant = store.read_link(cid, wid)
 	if ldoc != null:
+		if not ldoc is Dictionary or ldoc.get("character") != cid or ldoc.get("world") != wid:
+			_say("关联档与角色或世界不匹配")
+			return false
 		var err := LinkSave.apply(ldoc, probe, r.grid.shape)
 		if err != "":
 			_say("读档失败：" + err)
 			return false
 	# 全部校验通过：先丢弃旧队列（额度退给旧角色），再覆盖当前角色（审查 0014 F3）
 	power.discard_pending()
-	cultivation.apply_dict(probe_cult.to_dict())
+	cultivation.apply_dict(probe_cult.to_dict(), [], probe_cult.inventory)
 	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
 	player.blueprints.items = probe_bp.items
@@ -446,9 +477,11 @@ func _enter(cid: String, wid: String) -> bool:
 	character_name = cr.name
 	world_id = wid
 	world_name = r.name
-	session.install_grid(r.grid, r.containers, r.drops, r.zones)
+	session.install_grid(r.grid, r.containers, r.drops, r.zones, r.facilities, r.sources)
 	session.world_time = r.world_time
 	session.spawn_x = float(r.spawn_x) if r.spawn_x != null else r.grid.shape.wrap_xf(r.grid.shape.width_cells - 40.0)
+	# v6 及更早的世界第一次进来：按地形补生成材料产地（B2c2）
+	session.ensure_sources()
 	_bind_grid()
 	if ldoc != null:
 		body.position = probe.position
@@ -468,48 +501,50 @@ func _show_start_screen() -> void:
 		if str(res["error"]) != "":
 			store.warnings.append("旧存档导入失败（旧文件未改动）：" + str(res["error"]))
 	_start_screen = StartScreen.new()
-	_start_screen.setup(store.list("characters"), store.list("worlds"), store.manifest.get("last", {}), store.warnings)
+	_start_screen.setup(store, cultivation.params.origin)
 	_start_screen.chosen.connect(_on_start_chosen)
 	add_child(_start_screen)
 
 
 func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int) -> void:
+	var draft: Variant = null
 	if cid == "":
-		# 新角色：开局状态与行为历史只在这里发一次（换世界不重发）
-		character_id = SaveStore.new_id("c")
-		character_name = new_name
-		power.discard_pending()
-		cultivation.reset()
-		player.behavior.apply_dict({})
-		player.blueprints = BlueprintBook.new()
+		var fresh := Cultivation.from_data(data, CULTIVATION_ID)
+		var why := fresh.start_as(_start_screen.plan())
+		if why != "":
+			_start_screen.fail(why)
+			return
+		var book := BlueprintBook.new()
+		OriginPlan.grant(fresh, book)
+		cid = SaveStore.new_id("c")
+		draft = CharacterSave.serialize(cid, new_name, fresh, BehaviorLog.new(), CharacterSave.DEFAULT_DIFFICULTY, 0.0, book)
 	if wid == "":
-		if cid != "" and not _load_character_only(cid):
+		if not _load_character_only(cid, draft):
+			_start_screen.fail("角色存档无效，未写入")
 			return
-		_new_world(new_seed)
-	elif cid == "":
-		# 新角色进已有世界：先把新角色存进库，再按普通进入处理
-		var err := store.commit({"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name,
-			cultivation, player.behavior), "name": character_name}}})
-		if err != "" or not _enter(character_id, wid):
-			_say("进入失败：" + err)
-			return
-	elif not _enter(cid, wid):
+		_new_world(new_seed, _start_screen.shape())
+	elif not _enter(cid, wid, draft):
+		_start_screen.fail("组合加载失败，请检查存档")
+		return
+	if (draft != null or wid.is_empty()) and not _save_game():
+		_start_screen.fail("写档失败，未发布新组合。请重试")
 		return
 	_start_screen.queue_free()
 	_start_screen = null
+	_clear_strokes()
 
 
 ## 只读角色（去新世界时）。
-func _load_character_only(cid: String) -> bool:
+func _load_character_only(cid: String, draft: Variant = null) -> bool:
 	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
 	var probe_log := BehaviorLog.new()
 	var probe_bp := BlueprintBook.new()
-	var cr := CharacterSave.apply(store.read("characters", cid), probe_cult, probe_log, probe_bp, registry.has_id)
-	if cr.error != "":
+	var cr := CharacterSave.apply(draft if draft != null else store.read("characters", cid), probe_cult, probe_log, probe_bp, registry.has_id)
+	if cr.error != "" or (cr.id != "" and cr.id != cid):
 		_say("读取角色失败：" + cr.error)
 		return false
 	power.discard_pending()
-	cultivation.apply_dict(probe_cult.to_dict())
+	cultivation.apply_dict(probe_cult.to_dict(), [], probe_cult.inventory)
 	cultivation.inventory.apply_dict(probe_cult.inventory.to_dict())
 	player.behavior.apply_dict(probe_log.to_dict())
 	player.blueprints.items = probe_bp.items
@@ -521,6 +556,8 @@ func _load_character_only(cid: String) -> bool:
 # ---- 每帧 ----
 
 func _physics_process(dt: float) -> void:
+	if _start_screen != null or _journey != null:
+		return
 	if grid == null:
 		return
 	var t0 := Time.get_ticks_usec()
@@ -543,6 +580,8 @@ func _physics_process(dt: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if _start_screen != null or _journey != null:
+		return
 	if grid == null:
 		return
 	var now := Time.get_ticks_usec()
@@ -573,6 +612,7 @@ func _process(delta: float) -> void:
 			_fx.rebuild_done()
 	_creature_view.camera_x = _camera.position.x
 	_drops_view.camera_x = _camera.position.x
+	_facility_view.camera_x = _camera.position.x
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
@@ -641,7 +681,26 @@ func _save_screenshot(path: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _journey != null and not _journey.retrying_save and session.fallen == null and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_pack")):
+		_close_journey()
+		return
+	if _start_screen != null or _journey != null:
+		return
 	if grid == null:
+		return
+	if event.is_action_pressed("return_start") and not autopilot.active:
+		if _save_game():
+			_clear_strokes()
+			_show_start_screen()
+		return
+	if event.is_action_pressed("toggle_pack") and not _build.active():
+		_open_pack()
+		return
+	if event.is_action_pressed("open_gather") and not _build.active():
+		_open_gather()
+		return
+	if event.is_action_pressed("open_chest") and not _build.active():
+		_open_chest(_mouse_cell())
 		return
 	if _build.active() and _build_input(event):
 		return
@@ -679,7 +738,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("load_game"):
 		_load_game()
 	elif event.is_action_pressed("new_world"):
-		_new_world(randi() & 0x7FFFFFFF)
+		if _save_game():
+			_new_world(randi() & 0x7FFFFFFF)
 	elif event.is_action_pressed("cycle_shake"):
 		settings.cycle_shake()
 		settings.apply(feel)
@@ -718,6 +778,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## 每帧处理挖掘与放置：点击在输入事件里登记，拖动时补上两帧之间经过的格子。
 func _handle_edit_input() -> void:
+	if _wait_release:
+		_wait_release = Input.is_action_pressed("break_block") or Input.is_action_pressed("place_block")
+		return
 	# 收敛档：逐格化尘（经化尘队列与帧预算）；全力档的出手在 _unhandled_input 里登记
 	var over_ui := (_craft_panel != null and _craft_panel.has_mouse()) or (_build != null and _build.active())
 	var breaking := not autopilot.active and not over_ui and not power.tier.is_area() and not power.lift.holding() \
@@ -727,13 +790,17 @@ func _handle_edit_input() -> void:
 			continue
 		if _player_view.anim != "cast":
 			_player_view.play_once("cast", int(signf(grid.shape.delta_x(body.center().x, c.x + 0.5))))
+		# 产地点（韧草、凝露、风翎）：徒手收取一件，不化尘（B2c2）
+		if session.sources.at(c) != null and not session.source_blocked(c):
+			_harvest(c)
+			continue
 		power.restrained_break(c)
 	var placing := not autopilot.active and not over_ui and not power.lift.holding() and Input.is_action_pressed("place_block")
 	for c in _place_stroke.collect(placing, _hover_cell):
 		if _place_choices.is_empty():
 			continue
 		var item := _place_choices[_place_index]
-		var reason := "out_of_reach" if not _in_reach(c) else session.place_item(player, c, item)
+		var reason := "out_of_reach" if not _in_reach(c) else session.place_item(player, c, item, character_id)
 		if reason != WorldSession.PLACE_OK:
 			_say_place_fail(reason, item)
 
@@ -746,6 +813,7 @@ func _body_rect() -> Rect2:
 ## --demo=full：第 10 帧在主角右下方全力一击；--demo=lift：第 5 帧托起脚下右侧的地形，然后举到头顶上方。
 ## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
 ## --demo=build：建造模式矩形预览（材料不够时整批标红）与一块保护区。
+## --demo=facility：主角右侧放下引灵灯、归息台、岩匣，看设施画法。
 ## --demo=craft：打开制作面板、放入原料并开始做一件，看面板布局。
 ## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
@@ -768,6 +836,20 @@ func _run_demo() -> void:
 				_build.press(c + Vector2i(3, -6))
 				_build.update(c + Vector2i(7, -3))
 				_build.release(c + Vector2i(7, -3))
+		"facility":
+			# B2c1：主角右侧放一盏灯、一座归息台、一个岩匣（截图用）
+			if f == 2:
+				for item: String in ["item.spirit_lamp", "item.rest_altar", "item.rock_chest"]:
+					cultivation.add_item(item, 1)
+				var x := c.x + 3
+				for item: String in ["item.spirit_lamp", "item.rest_altar", "item.rock_chest"]:
+					var y := 0
+					while y < grid.shape.height_cells - 1 and grid.get_fg(x, y + 1) == TileRegistry.AIR:
+						y += 1
+					var why := session.place_item(player, Vector2i(x, y), item, character_id)
+					if why != "":
+						_say("demo 放置 %s 失败：%s" % [item, why])
+					x += 3
 		"craft":
 			# B2：打开制作面板并放入原料，看面板布局（截图用）
 			if f == 2:
@@ -1019,7 +1101,98 @@ func _knockout(by_id: String) -> void:
 func _on_knocked_out(_a: Actor, by_id: String, lost: float) -> void:
 	knockouts += 1
 	_after_teleport()
-	_say("被%s打成重伤，失去 %d 灵机，回到出生点" % [data.text(by_id), roundi(lost)], IMPORTANT_MESSAGE_HOLD)
+	_say("被%s打成重伤，失去 %d 灵机" % [data.text(by_id), int(lost)], IMPORTANT_MESSAGE_HOLD)
+	_clear_strokes()
+	_journey = JourneyPanel.new()
+	add_child(_journey)
+	_journey.death(session, player, data, world_name, lost)
+	_journey.revive.connect(_revive)
+
+
+func _clear_strokes() -> void:
+	_break_stroke = EditStroke.new()
+	_place_stroke = EditStroke.new()
+	_wait_release = true
+
+
+func _close_journey() -> void:
+	if is_instance_valid(_journey._grids):
+		_pack_zoom = _journey.zoom
+	_journey.queue_free()
+	_journey = null
+	_clear_strokes()
+
+
+func _revive(id: String) -> void:
+	if _journey == null:
+		return
+	var fallback := false
+	if not _journey.retrying_save:
+		if session.fallen != player:
+			return
+		fallback = not session.respawn(player, id)
+		_after_teleport()
+	if not _save_game():
+		_journey.show_save_retry()
+		return
+	if fallback:
+		_say("归息台失效，已回到初始安全点并存档")
+	_close_journey()
+
+
+func _open_pack() -> void:
+	_journey = JourneyPanel.new()
+	add_child(_journey)
+	_journey.zoom = _pack_zoom
+	_journey.pack(cultivation, data)
+	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
+	_journey.slot_action.connect(func(kind: String, index: int, command: String) -> void:
+		var err := cultivation.slot_action(kind, index, command)
+		_journey.refresh_pack(cultivation, data, err))
+
+
+func _sync_route() -> void:
+	# 预览和执行共用队列副本，角色切换时从未修改的表重新派生。
+	var presets: Dictionary = power.gather_presets.duplicate(true)
+	var refine: Array = presets["restrained"]["refine"]
+	for item: String in session.catalog.ids():
+		if session.catalog.category(item) == "lingshi":
+			refine.erase(item)
+	refine.erase("category:lingshi")
+	if cultivation.refine_stones:
+		refine.append("category:lingshi")
+	power.queue.presets = presets
+
+
+func _open_gather() -> void:
+	_journey = JourneyPanel.new()
+	add_child(_journey)
+	var cell := _mouse_cell()
+	var preview := power.preview_text(cell) if _in_reach(cell, power.tier.reach) else "目标超出范围"
+	_journey.gather(preview, cultivation.refine_stones, power.queue.pending() > 0)
+	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
+	_journey.route_changed.connect(func(enabled: bool) -> void:
+		if power.queue.pending() > 0:
+			_journey.show_busy()
+			return
+		cultivation.set_refine_stones(enabled)
+		_sync_route()
+		_close_journey())
+
+
+func _open_chest(cell: Vector2i) -> void:
+	var box := session.containers.at(cell)
+	if box == null or not _in_reach(cell):
+		_say("请靠近并指向岩匣，再按 O")
+		return
+	_journey = JourneyPanel.new()
+	add_child(_journey)
+	_journey.chest()
+	_journey.refresh(cultivation.inventory, box.container, data)
+	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
+	_journey.transfer.connect(func(deposit: bool, index: int) -> void:
+		var err := session.transfer_chest(player, box, deposit, index, REACH_CELLS)
+		_journey.refresh(cultivation.inventory, box.container, data, err))
 
 
 ## 出手打到敌人：被挡下放位格无效特效，击杀放化尘。
@@ -1224,6 +1397,12 @@ const PLACE_FAIL_TEXT := {
 	"body": "会压到人，放不了%s",
 	"rank": "位格不足，放不了%s",
 	"out_of_reach": "太远了，放不了%s",
+	"container": "那里有岩匣，放不了%s",
+	"facility": "那里已有设施，放不了%s",
+	"no_floor": "%s下面要有实心方块承托",
+	"not_world": "%s不能放进世界",
+	"ids_exhausted": "这个世界的设施编号已用尽，放不了%s",
+	"in_transaction": "正在进行别的库存操作，放不了%s",
 }
 const CRAFT_FAIL_TEXT := {
 	"missing": "材料不够",
@@ -1233,6 +1412,21 @@ const CRAFT_FAIL_TEXT := {
 	"unknown": "没有这个配方",
 	"no_inventory": "没有储物",
 }
+
+
+func _harvest(c: Vector2i) -> void:
+	var e := session.sources.at(c)
+	var k := session.sources.kind_of(e)
+	var why := session.harvest(player, c)
+	match why:
+		"":
+			_say("收取 %s ×1（此处还剩 %d/%d）" % [data.text(k.item), e.stock, k.stock_max])
+		"empty":
+			_say("%s已采空，留根再生（约 %d 秒补一件）" % [data.text(k.item), ceili(k.regen_seconds - e.progress)])
+		"space":
+			_say("随身包放不下%s" % data.text(k.item))
+		_:
+			_say("收不了：%s" % why)
 
 
 func _say_place_fail(reason: String, item: String) -> void:

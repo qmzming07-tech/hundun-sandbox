@@ -1,0 +1,17 @@
+{
+  "packet": "0022",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #26 B2c1，复审范围 a8ed067..52704ec34531ae5c240acdfe5404d20827a61c2bd12917fb518aab3e345223b1，修复提交 29188aa。0021 F1–F4 原复现均已修复。独立复测仅覆盖岩匣的外层事务及嵌套事务，拆除均返回 in_transaction，回滚后原箱和灯仍在，角色未获得岩匣。跨表重叠、埋入前景、缺 owner、负序号均被拒绝，v5 迁移正常。tools/run_tests.sh 通过，Godot 515 例零失败，含 5 例新增回归，绕星通过。额外测试发现最大合法 ID 读入后继续放置会导致无法保存，建议修复后再合并。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/world/world_facilities.gd",
+      "line": 90,
+      "issue": "读档允许 wf_2147483646，apply_array 随后把 _next 设为 2147483647。add_error 只检查在场数量等条件，add 直接使用 _next。实测在地面高度 64 的 v6 档中载入位于 (31,63) 的上限编号引灵灯，初始 validate 通过。通过 FacilityPlacer.place 在 (32,63) 再放一盏灯，返回成功、库存从 1 降到 0，却生成了 _seq 明确拒绝的 wf_2147483647。此时 validate 失败，game/main.gd 的写档检查会拒绝保存后续进度。触发条件罕见，原磁盘档仍可读。现有 test_owner_and_id_are_strict 只断言上限档能读入。",
+      "suggestion": "在 add_error 和实际分配路径共用序号范围约束。若序号耗尽，在扣物和登记前明确拒绝，或按稳定 ID 规则分配合法且无冲突的编号。不要只把上限减一。补测上限前一号与上限号读档后连续放置，成功时断言可保存并读回，失败时断言库存、登记、行为记录均不变且仍可保存。"
+    }
+  ]
+}

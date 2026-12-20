@@ -46,6 +46,8 @@ var cultivation: Cultivation = null
 var spent := 0
 ## 累计因放下时重叠而碾碎的格数
 var crushed := 0
+## 格子被世界容器或设施占用（B2c1）：func(cell: Vector2i) -> bool。放下时这些格算挡住、碾碎，不压到设施或箱子上。
+var occupied: Callable = Callable()
 
 
 func _init(p_grid: WorldGrid, p_actor_rank: RankValue) -> void:
@@ -113,7 +115,8 @@ func drop(top_left: Vector2i, avoid := Rect2()) -> Dictionary:
 	for l: Vector2i in p.filled():
 		var c := top_left + l
 		var tile := p.tile_at(l.x, l.y)
-		var blocked := not grid.shape.in_bounds_y(c.y) or grid.get_fg(c.x, c.y) != TileRegistry.AIR
+		var blocked := not grid.shape.in_bounds_y(c.y) or grid.get_fg(c.x, c.y) != TileRegistry.AIR \
+			or (occupied.is_valid() and bool(occupied.call(c)))
 		if not blocked and avoid.has_area() and _overlaps(c, avoid):
 			blocked = true
 		if blocked or not grid.place_cell(c.x, c.y, tile):

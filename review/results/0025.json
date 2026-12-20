@@ -1,0 +1,71 @@
+{
+  "packet": "0025",
+  "reviewer": "Claude Opus 5.5",
+  "verdict": "changes_requested",
+  "summary": "PR #32 B3（Codex 编写），基线 4d04ada，送审头 936076a5562636ad2c47f6128d482d0891bb6ccba11353edbd57aae0e5dc6c94。本次无单独审查包，直接审 PR 差异（26 个文件，+1431/-196），对照 AGENTS.md、规格书 v0.9 第 01/02/03/06 章、差异审计 K5 与 docs/rules-draft/b3.md。隔离工作树执行 tools/run_tests.sh 全过：Godot 528 例零失败，无窗口绕星完成、脚本错误 0（hitch 85 帧属容器噪声）。未做人工画面与手感验收。核对通过的部分：T11 黄金例（灵机 31→16、随身 7→4、袋内 9 不动、世界 3）；死亡堆用 InventoryTx 包裹，扣物与建堆同一事务，consumable_count 与 remove 同口径只动普通叠，带实例数据和装备、待领不动；拾取按 owner+world 过滤，满包剩余留原地、空堆删除，不会重复领取；读档 world 字段与世界 ID 交叉校验；角色档 v8 迁移只给非空修行补字段，保留 v1 空档语义，必填表已登记、固定样本已加；新角色组合在 _save_game 一次原子提交前不写库，写失败不发布半套；创角奖励只在建档路径发放；fallen 期间禁止存档、读档、F2 和关闭死亡面板；装备加成在读档时按传入库存计算。与其他 PR 的冲突：和 PR #29 在 game/main.gd（_save_game 写前校验链）与 tests/sim/test_save_fixtures.gd（版本表）有文本冲突，都容易解决，但见 F1 的版本号问题；与美术链 #27/#28/#30/#31 试合并无文本冲突，按键 I/O/P/F2 不与输入表或美术分支冲突，B3 布局检查已覆盖 #28 的 1920×1080 视口；#30 的 StatusHud 也绘制随身包，合并后会短期存在两套背包显示，需在接正式 HUD 时收拢。无 blocker，三条 major 建议修复后复审。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "architecture",
+      "file": "sim/save/world_save.gd",
+      "line": 30,
+      "issue": "世界档结构变了但版本号没升。B3 给 drops 增加了 death.v1 类别和 owner、world 两个字段，FORMAT_VERSION 仍是 6，也没有新增带死亡堆的世界样本（WORLD_VERSIONS 仍为 [3,4,5,6]）。结果是同一个“v6”对应两种格式：B3 写出的含死亡堆的 v6 世界档，main 当前的 v6 读取器会以“类别不符”拒绝整份世界档，迁移器也无从按版本区分。这违反 0018 复审后定下的约定（升存档格式必须升版本、加样本、登记）。PR 说明以“避免抢用 #29 的 v7”为由保留 v6，但 #29 尚未通过复审（0024 有 blocker），两个 PR 先后合并时这个选择会让 v6/v7 的语义更难说清。",
+      "suggestion": "等 #29 合并后把 B3 变基到其上，把世界档升到 v8：登记 v7→v8 迁移（drops 原样保留，补空即可），新增 world_v8.json 样本，至少含一堆普通掉落和一堆 death.v1 掉落，并把 8 加入 WORLD_VERSIONS；补一条测试确认 v7 及更早的档里出现 death.v1 类别会被拒绝。若作者希望 B3 先于 #29 合并，则 B3 先占 v7、#29 改用 v8，二者择一，但不能沿用 v6。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 690,
+      "issue": "死亡损失没有落盘，重生后按 F9 就能撤销。重伤时灵石已从随身包移到死亡堆、灵机已扣，但这些只在内存里；_save_game 在 fallen 期间被拒绝，重生后也不自动提交。玩家选完重生点立刻按 F9，会读回死亡前的最近一次存档，灵石和灵机全部回来，世界里也没有死亡堆；在死亡面板期间直接关闭游戏效果相同。规格书 02 第 55 行要求“取回标识绑定角色、世界与掉落实例，拾取和移除要同一次提交”，T11 也以死亡后换世界再回来为验收前提，现在的实现让默认难度的死亡惩罚可以零成本回避。此条按代码路径推断（_revive → _close_journey 不存档；load_game 动作读 store 最近提交），未单独写测试复现。",
+      "suggestion": "在玩家选定重生点后（session.respawn 成功或回退出生点之后）立即做一次 _save_game 原子提交，把扣灵机、扣灵石、死亡堆一起写入；提交失败时提示并保持可重试，而不是静默继续。更稳的做法是在 knockout 结算完成时就提交（此时角色已在出生点）。补测试：重伤 → 重生 → load_game，断言灵机、随身灵石与死亡堆都保持死亡后的状态。若作者有意保留手动存档下的回避空间，请写进 ADR 并在确认页的死亡规则说明里写明。"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "category": "architecture",
+      "file": "sim/world/world_drops.gd",
+      "line": 100,
+      "issue": "死亡结算是规则改动，但没有按 AGENTS.md 第 32–33 条走规则说明加黄金用例，也没有 ADR。K5 的损失计算（灵机向下取整、各品随身灵石右移一位、独立袋与带实例物品不动）直接写在 WorldDrops.leave_stones 与 Cultivation.knockout 里，测试只在 sim 层断言 T11 一个例子。此外角色档 v8、death.v1 类别与世界档版本选择、创角点数表、装备效果参数都是需要后续会话沿用的决定，之前每一步（ADR 0009–0017）都有 ADR，本步没有；docs/HANDOFF.md 也没有更新 B3 状态。",
+      "suggestion": "在 docs/rules-draft/ 写死亡结算说明，在 core/ 提供 resolve_dict 入口（输入灵机、随身与袋内各品灵石，输出各项损失与掉落），tests/core/golden/ 至少放 T11、灵机为奇数、某品只有 1 枚、随身为空四例，leave_stones 改为调用它。新增 ADR 0018 记录 v8、death.v1、世界档版本处理（见 F1）和创角规则，并更新 HANDOFF。"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "category": "canon",
+      "file": "game/ui/journey_panel.gd",
+      "line": 76,
+      "issue": "重生点不按所有者过滤。WorldFacilities.respawn_points() 返回世界里所有归息台，死亡面板全部列出，session.respawn 也不检查 owner，所以同一世界里的另一个角色放的归息台可以被当作自己的重生点。设施本身有必填的 owner 字段（审查 0021），规格书只说“重生设施可设置多处”，没有说可以借用他人的。",
+      "suggestion": "请作者定：只能用自己的归息台，还是同世界都能用。若只能用自己的，respawn_points 增加 owner 参数，面板与 respawn 共用同一过滤，并补一条测试。"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 535,
+      "issue": "打开行囊（I）、岩匣（O）或采集预设（P）时 _physics_process 直接返回，整个模拟暂停，包括敌人攻击。战斗中可以随时按 I 暂停，穿上行云袍或服用归元丹后再继续，等于无代价的战斗暂停。规格书 02 没有说背包界面暂停世界。",
+      "suggestion": "请作者定背包是否暂停。若不暂停，面板打开时只屏蔽角色移动与出手输入，模拟照常推进；若暂停，至少在 ADR 里写明并考虑战斗中禁止换装或服丹。"
+    },
+    {
+      "id": "F6",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "game/main.gd",
+      "line": 1026,
+      "issue": "_sync_route 每次直接改写 power.gather_presets[\"restrained\"] 的 refine 列表，用代码覆盖数据表 gather.json 里的预设。现在原值是空表所以无损，但以后数据里给收敛档预设加了别的炼化项，会被这里整表清掉。另外作业未清时切换开关会被静默忽略并关闭面板，玩家看不到原因。",
+      "suggestion": "把“灵石入包或炼化”做成叠加在预设之上的角色偏好，在取预设时合并，不改原表；作业未清时保持面板打开并提示“作业未清，暂不能切换”。"
+    },
+    {
+      "id": "F7",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "core/cultivation/cultivation.gd",
+      "line": 784,
+      "issue": "apply_dict 只在 params 有 origin 时校验 origin_v1。数据缺少 origin 块时，非数组的 origin_v1 会走到 ids.duplicate() 引发运行期错误，而不是返回读档错误。当前数据都有 origin 块，影响有限。另外新按键 I/O/P/F2 用硬编码 keycode，不走输入表，和现有操作不一致，以后不能改键。",
+      "suggestion": "无论有没有 origin 规则都先检查 origin_v1 是字符串数组；新按键登记到 project.godot 的输入表，用 is_action_pressed 判断。"
+    }
+  ]
+}
