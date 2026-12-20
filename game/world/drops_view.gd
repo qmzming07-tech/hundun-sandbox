@@ -11,6 +11,8 @@ const COLORS := {
 const DEFAULT_COLOR := Color("#c9bba9")
 const OUTLINE := Color("#1f1a18")
 
+var character_id := ""
+var world := ""
 var drops: WorldDrops
 var shape: WorldShape
 ## 镜头中心 x（像素，可视坐标）
@@ -28,10 +30,15 @@ func _draw() -> void:
 	var bob := sin(Time.get_ticks_msec() / 300.0) * 1.5
 	var font := ThemeDB.fallback_font
 	for e in drops.entries():
+		if e.category == WorldDrops.DEATH and (character_id != e.owner or world != e.world):
+			continue
 		var p := (Vector2(e.cell) + Vector2(0.5, 0.5)) * TILE
 		p.x = camera_x + wrapf(p.x - camera_x, -w_px * 0.5, w_px * 0.5)
 		p.y += bob
 		var col: Color = COLORS.get(e.category, DEFAULT_COLOR)
+		if e.category == WorldDrops.DEATH:
+			col = Color("#ffd481")
+			draw_arc(p, 10, 0, TAU, 24, col, 1.5)
 		var pts := PackedVector2Array([p + Vector2(0, -5), p + Vector2(5, 0), p + Vector2(0, 5), p + Vector2(-5, 0)])
 		draw_colored_polygon(pts, col)
 		pts.append(pts[0])
