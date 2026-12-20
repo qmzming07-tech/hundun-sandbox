@@ -166,28 +166,34 @@ func _near_macro_tile(x: int, y: int) -> bool:
 
 ## 一个 chunk 刚加载：相邻 chunk 朝向它的那一排格子此前把它当作“相连”画的，要按真实内容重画。
 func _on_chunk_loaded(coord: Vector2i) -> void:
+	# 只处理有视图的相邻 chunk，没有就什么都不用做（大多数加载都是这样）
+	if _art == null or _art.macro_src.is_empty():
+		_refresh_band(coord, 1, false)
+		return
+	# 大图案跨 chunk：块可能跨进对角的 chunk（3×3 块的外圈落在斜邻 chunk 里），所以八个相邻 chunk 里
+	# 离新 chunk 不超过 MACRO_REACH + 1 格的格子都要重画（审查 0035 F1：原来只重画上下左右四边）
+	_refresh_band(coord, TileArt.MACRO_REACH + 1, true)
+
+
+## 重画新加载的 chunk 周围 depth 格宽的一圈（diagonal 为 true 时含四角），只处理有视图的相邻 chunk。
+func _refresh_band(coord: Vector2i, depth: int, diagonal: bool) -> void:
 	var n := WorldShape.CHUNK_SIZE
 	var x0 := coord.x * n
 	var y0 := coord.y * n
-	# 先看四个相邻 chunk 有没有正在显示的视图，没有就什么都不用做（大多数加载都是这样）
-	# 大图案跨 chunk：边上 MACRO_REACH 格以内的块此前因读不到邻格按普通块画，也要重画
-	var depth := TileArt.MACRO_REACH + 1 if _art != null and not _art.macro_src.is_empty() else 1
-	if _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x - 1), coord.y)):
-		for k in depth:
-			for i in n:
-				_refresh_cell(x0 - 1 - k, y0 + i)
-	if _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x + 1), coord.y)):
-		for k in depth:
-			for i in n:
-				_refresh_cell(x0 + n + k, y0 + i)
-	if _by_logical.has(Vector2i(coord.x, coord.y - 1)):
-		for k in depth:
-			for i in n:
-				_refresh_cell(x0 + i, y0 - 1 - k)
-	if _by_logical.has(Vector2i(coord.x, coord.y + 1)):
-		for k in depth:
-			for i in n:
-				_refresh_cell(x0 + i, y0 + n + k)
+	for dy in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			if dx == 0 and dy == 0:
+				continue
+			if not diagonal and dx != 0 and dy != 0:
+				continue
+			if not _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x + dx), coord.y + dy)):
+				continue
+			# 该相邻 chunk 里贴着新 chunk 的那一段
+			var xs := range(x0 - depth, x0) if dx < 0 else (range(x0 + n, x0 + n + depth) if dx > 0 else range(x0, x0 + n))
+			var ys := range(y0 - depth, y0) if dy < 0 else (range(y0 + n, y0 + n + depth) if dy > 0 else range(y0, y0 + n))
+			for y: int in ys:
+				for x: int in xs:
+					_refresh_cell(x, y)
 
 
 func _refresh_cell(x: int, y: int) -> void:

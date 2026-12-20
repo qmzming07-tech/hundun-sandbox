@@ -110,3 +110,53 @@ func test_macro_source_ids_fit_tilemap_cell() -> void:
 		for n: int in art.macro_src[t]:
 			assert_true(int(art.macro_src[t][n][0]) < 32768)
 			assert_true(art.fg_set.has_source(int(art.macro_src[t][n][0])))
+
+
+func _full(t: TileArt, tile: int, w: int, h: int, read: Callable) -> Dictionary:
+	var out := {}
+	for y in h:
+		for x in w:
+			var m := t.macro_cell(tile, x, y, w, read, {})
+			if not m.is_empty():
+				out[Vector2i(x, y)] = m
+	return out
+
+
+func test_review_0035_f1_two_level_dependency_reaches_4() -> void:
+	# 审查 0035 F1：3×3 块失效会解除对相邻 2×2 的排斥，影响可达距离 4。找一个这样的实例，确认重画半径覆盖它
+	var t := TileArt.new(3)
+	t.macro_src[1] = {2: [2, 1], 3: [3, 1]}
+	var far := 0
+	for sd in range(1, 80):
+		t.macro_seed = sd
+		var hole := [Vector2i(-99, -99)]   # 用数组：lambda 按值捕获局部变量
+		var read := func(x: int, y: int) -> int: return 0 if Vector2i(x, y) == hole[0] else 1
+		var before := _full(t, 1, 24, 24, read)
+		hole[0] = Vector2i(12, 12)
+		var after := _full(t, 1, 24, 24, read)
+		for q: Vector2i in before.keys() + after.keys():
+			if str(before.get(q, [])) != str(after.get(q, [])):
+				far = maxi(far, maxi(absi(q.x - 12), absi(q.y - 12)))
+	assert_eq(far, 4, "两级依赖最远影响 4 格")
+	assert_true(TileArt.MACRO_REACH >= far, "重画半径覆盖两级依赖")
+
+
+func test_incremental_redraw_radius_covers_every_change() -> void:
+	# 随机挖空单格：增量重画范围（MACRO_REACH）以外的格子，结果必须与完整重算一致
+	for sd: int in SEEDS:
+		art.macro_seed = sd
+		var w := 48
+		var h := 30
+		var holes: Array = []
+		var base := _full(art, seal, w, h, _region(w, h, holes))
+		var rng := RandomNumberGenerator.new()
+		rng.seed = sd
+		for k in 12:
+			var c := Vector2i(rng.randi_range(1, w - 2), rng.randi_range(1, h - 2))
+			holes.append(c)
+			var now := _full(art, seal, w, h, _region(w, h, holes))
+			for q: Vector2i in base.keys() + now.keys():
+				if str(base.get(q, [])) != str(now.get(q, [])):
+					var d := maxi(absi(q.x - c.x), absi(q.y - c.y))
+					assert_true(d <= TileArt.MACRO_REACH, "种子 %d 挖 %s：%s 变了但距离 %d 超出重画半径" % [sd, str(c), str(q), d])
+			base = now

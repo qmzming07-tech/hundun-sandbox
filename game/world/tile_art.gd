@@ -31,8 +31,9 @@ var connect_group := PackedInt32Array()
 const MACRO_LEVELS := [3, 2]
 ## 每块铺大图案的概率（百分比）
 const MACRO_CHANCE := {3: 30, 2: 35}
-## 一格变化最多影响多远的大图案（块边长 3 + 外圈 1）
-const MACRO_REACH := 3
+## 一格变化最多影响多远的大图案：3×3 块边长 3 + 外圈 1，再加上 3×3 有无对相邻 2×2 的排斥（2×2 多伸出 1 格），
+## 共 4 格（审查 0035 F1：原来按 3 算，挖空后 4 格外的 2×2 没有重画，留下残片）
+const MACRO_REACH := 4
 ## tile -> {n: [源 id, 幅数]}
 var macro_src: Dictionary = {}
 ## 世界种子（ChunkRenderer 绑定网格时写入）
