@@ -8,7 +8,8 @@
     "inventory_layouts": "inventory.json",
     "gather_presets": "gather.json",
     "aura": "aura.json",
-    "recipes": "recipes.json"
+    "recipes": "recipes.json",
+    "material_sources": "sources.json"
   },
   "locales": {
     "zh_CN": "locale/zh_CN.json"

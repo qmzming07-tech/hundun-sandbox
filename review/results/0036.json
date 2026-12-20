@@ -1,0 +1,7 @@
+{
+  "packet": "0036",
+  "reviewer": "Codex",
+  "verdict": "approve",
+  "summary": "#29 6a35d9d 已合并，追补 0024 F1–F4 复核。用包含 #29 的 B3 工作树重跑旧探针，存盘可回读，v6 遮挡后仍有可采韧草，矛盾标记被拒绝。占用计时按步推进并由 test_sources 覆盖，B3 全量 561 例通过。未重做合并。",
+  "findings": []
+}

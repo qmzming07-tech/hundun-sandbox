@@ -3,7 +3,7 @@
 - 状态：建议稿（2026-12-17）。2026-12-18 更新：第一批已导入（见 [batch-01-import.md](batch-01-import.md)）；第七节两个待决事项已定：采用扩充色板（分类色组），主角先做一体版、阶段 3 末再拆层；主角帧改为 56×56。
 - 分工：素材由 GPT-6.3 Astra 主绘；Claude 负责导入代码、验收脚本和本清单的维护。双方在对方领域只审不改（见 `AGENTS.md`）。
 - 规范来源：`art/STYLE.md`（本次升级为 v1，定死图集布局、背景与动画规格）、`art/palette.json`。本清单与 STYLE.md 冲突时以 STYLE.md 为准。
-- 第一批可直接交给 Astra 的任务包见 [`astra-batch-01.md`](astra-batch-01.md)；第二批（阶段 2 收尾与阶段 3）见 [`astra-batch-02.md`](astra-batch-02.md)。
+- 第一批可直接交给 Astra 的任务包见 [`astra-batch-01.md`](astra-batch-01.md)；第二批（阶段 2 收尾与阶段 3）见 [`astra-batch-02.md`](astra-batch-02.md)。 第三批（960×540 基准，取代第二批第二组）见 [`astra-batch-03.md`](astra-batch-03.md)。
 
 ## 一、现状诊断：为什么看起来简陋
 
