@@ -36,6 +36,14 @@
 
 设定仓库 PR hundun-lore#2（措辞）要等 hundun-lore#1（CI 修复）合并后再合；合并并打标签后，再更新游戏仓库的子模块指针。
 
+## 第三批美术接入（2026-12-20 暂停时的状态）
+
+- 叠加链，按顺序合并：#27 管线与素材（审查包 0030）→ #28 视口 960×540（免审）→ #30 A/E/G（0031）→ #31 B/D（0032）→ #33 C/F（0033）→ #36 H/I/J（0035）。链开出时 PR #26 还没合进 main，合并前先与 main 同步。
+- #35 岩匣 2×1（0034）从 main 开出，可单独合并；它与美术链都合入后，把 `tile.rock_chest` 开合两帧接到 `FacilityView`。
+- 接入报告与 112 项逐项状态：`docs/art/batch-03-import.md`；实机截图 `docs/art/batch-03/ingame/`。
+- K/L 组四只生灵与 C1 数据表移交 Codex（工作区 `prompts/codex-art03-KL.md`、总表 `prompts/codex-todo-all.md`）。
+- 审查编号：Claude 连续号段已用到 0035；Codex 用 9xxx（9001 已用）。
+
 ## 下一步（按规格书调整后的计划，每步一个 PR，合并由作者操作）
 
 详见 `docs/audit/2026-12-18-spec-v0.9-diff.md` 第 3 节，Q1–Q6 作者已答复全部按建议（2026-12-18）。顺序：
