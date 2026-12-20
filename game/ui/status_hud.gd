@@ -170,7 +170,9 @@ func _draw_hud() -> void:
 	_draw_ring()
 	for i in 3:
 		_draw_bar(i)
-	_draw_minimap()
+	# 规格书第 2 章：装备与角色预览打开时小地图让位
+	if not panel_open:
+		_draw_minimap()
 
 
 func _draw_hotbar() -> void:

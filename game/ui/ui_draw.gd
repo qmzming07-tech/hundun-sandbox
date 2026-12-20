@@ -12,8 +12,9 @@ static func snap(v: Vector2) -> Vector2:
 
 ## 九宫格：src 为素材里的一帧，ltrb 为边宽（左、上、右、下，素材像素，ArtManifest.slice_ltrb 的顺序），
 ## dest 为屏幕矩形（会取整）。
+## center_alpha < 1 时只把中间区域画成半透明（作者定：界面面板半透明，边框、文字、图标保持清晰）。
 static func nine(ci: CanvasItem, tex: Texture2D, src: Rect2, ltrb: Vector4i, dest: Rect2, scale: float,
-		modulate: Color = Color.WHITE) -> void:
+		modulate: Color = Color.WHITE, center_alpha: float = 1.0) -> void:
 	if tex == null:
 		return
 	var d := Rect2(dest.position.round(), dest.size.round())
@@ -34,7 +35,10 @@ static func nine(ci: CanvasItem, tex: Texture2D, src: Rect2, ltrb: Vector4i, des
 			var s := Rect2(sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j])
 			var o := Rect2(dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j])
 			if s.size.x > 0.0 and s.size.y > 0.0 and o.size.x > 0.0 and o.size.y > 0.0:
-				ci.draw_texture_rect_region(tex, o, s, modulate)
+				var m := modulate
+				if i == 1 and j == 1:
+					m.a *= center_alpha
+				ci.draw_texture_rect_region(tex, o, s, m)
 
 
 ## 把 src 按 scale 放大后沿 x 平铺到 dest（屏幕像素，取整），最后一块截短。phase 为起始相位（素材像素，可滚动）。

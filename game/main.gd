@@ -270,6 +270,7 @@ func _ready() -> void:
 	_inv_panel.art = art
 	add_child(_inv_panel)
 	_inv_panel.setup(session, player, data)
+	_inv_panel.craft_toggled.connect(func() -> void: _craft_panel.toggle())
 	_craft_panel.craft_requested.connect(_on_craft_requested)
 	_craft_panel.fetch_requested.connect(_on_fetch_requested)
 	_craft_panel.cancel_requested.connect(func() -> void:
@@ -712,13 +713,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		# 第三批 F 组：B 开关背包（紧凑版 V2 原型），左下的制作面板随背包一起开关
 		if _inv_panel.has_art():
 			_inv_panel.toggle()
-			_craft_panel.visible = _inv_panel.visible
-			if _craft_panel.visible:
-				_craft_panel.refresh()
+			if not _inv_panel.visible:
+				_craft_panel.visible = false
 		else:
 			_craft_panel.toggle()
 	elif event.is_action_pressed("ui_cancel") and _inv_panel.back():
-		_craft_panel.visible = _inv_panel.visible
+		if not _inv_panel.visible:
+			_craft_panel.visible = false
 	elif event.is_action_pressed("build_mode"):
 		_build.owner_id = character_id
 		_build.toggle()
@@ -833,7 +834,10 @@ func _run_demo() -> void:
 					chest.container.add("item.rock_brick", 30)
 					chest.container.add("item.weathered_sand", 12)
 					_inv_panel.open_chest(InventoryOps.world_ref(cell))
-					_craft_panel.visible = true
+			if f == 20:
+				# 固定一格详情（点击固定的效果），鼠标放在背包右侧
+				_inv_panel._pinned = {"ref": "carry", "i": 2}
+				_inv_panel._mouse = Vector2(560, 300)
 		"moves":
 			# 第三批 B/D 组：按时间表模拟按键（走真实输入路径）演示跑、转身、跳、落地、纳灵、凝聚、修炼、出掌、常速与高速飞行
 			_demo_moves(f, c)
@@ -1019,8 +1023,6 @@ func _try_open_chest(cell: Vector2i) -> bool:
 		_say("离岩匣太远")
 		return true
 	_inv_panel.open_chest(ref)
-	_craft_panel.visible = true
-	_craft_panel.refresh()
 	return true
 
 
@@ -1051,6 +1053,8 @@ func _refresh_status_hud(delta: float) -> void:
 	h.registry = registry
 	h.player_cell = Vector2i(body.center().floor())
 	h.panel_open = _inv_panel != null and _inv_panel.visible
+	if h.panel_open:
+		_inv_panel.rank_text = h.rank_text
 	h.refresh(delta)
 
 

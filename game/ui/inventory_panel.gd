@@ -9,6 +9,8 @@ extends CanvasLayer
 ## Esc 逐层返回：固定的详情 → 岩匣 → 整个界面。
 
 signal closed
+## 背包上的“制作”按钮：开关左下的制作面板
+signal craft_toggled
 
 const SCALE := 2.0
 const SLOT := 28.0
@@ -25,7 +27,9 @@ const EQUIP_LEFT_X := 784.0
 const EQUIP_RIGHT_X := 909.0
 const EQUIP_TOP := 151.0
 const EQUIP_STEP := 32.0
-const PORTRAIT_TL := Vector2(830, 179) - Vector2(32, 40)
+const PORTRAIT_TL := Vector2(830, 180)
+## 面板底色透明度（作者定：界面半透明，具体数值待看样张；只作用于面板与详情框的底，不降低文字、图标、格子）
+const PANEL_ALPHA := 0.82
 const DRAG_THRESHOLD := 6.0
 const TEXT := Color("#e8ddcc")
 const TEXT_DIM := Color("#a8978a")
@@ -41,6 +45,8 @@ var data: WorldData
 var chest_ref := ""
 ## 当前页签："carry" 或 "bag"
 var tab := "carry"
+## 境界文字（立像下方），由 main 写入
+var rank_text := ""
 ## 最近一次操作的提示（失败原因）
 var status_text := ""
 
@@ -178,6 +184,7 @@ func _buttons() -> Dictionary:
 		"tab_carry": Rect2(BAG_RECT.position + Vector2(7, 7), Vector2(54, 14)),
 		"tab_bag": Rect2(BAG_RECT.position + Vector2(65, 7), Vector2(48, 14)),
 		"sort": Rect2(BAG_RECT.position + Vector2(BAG_RECT.size.x - 63, 7), Vector2(56, 14)),
+		"craft": Rect2(BAG_RECT.position + Vector2(BAG_RECT.size.x - 107, 7), Vector2(40, 14)),
 		"equip_close": Rect2(EQUIP_RECT.position + Vector2(EQUIP_RECT.size.x - 19, 7), Vector2(12, 12)),
 	}
 	if chest_ref != "":
@@ -295,6 +302,8 @@ func _click_button(key: String) -> void:
 				_say("没有装备储物袋")
 		"sort":
 			_result(InventoryOps.sort(session, actor, tab))
+		"craft":
+			craft_toggled.emit()
 		"take_all":
 			var r := InventoryOps.take_all(session, actor, chest_ref)
 			_result(str(r[1]))
@@ -361,7 +370,8 @@ func _draw_all() -> void:
 
 
 func _panel(r: Rect2) -> void:
-	UiDraw.nine(_root, art.texture("ui.panel"), art.frame_rect("ui.panel", 0), art.slice_ltrb("ui.panel"), SR(r), SCALE)
+	UiDraw.nine(_root, art.texture("ui.panel"), art.frame_rect("ui.panel", 0), art.slice_ltrb("ui.panel"), SR(r), SCALE,
+		Color.WHITE, PANEL_ALPHA)
 
 
 func _button(key: String, label: String, enabled := true) -> void:
@@ -385,6 +395,7 @@ func _draw_bag() -> void:
 	if c != null:
 		_text(S(BAG_RECT.position + Vector2(122, 19)), "%d / %d" % [c.size() - c.free_slots(), c.size()], 18, TEXT)
 	_button("sort", "一键整理")
+	_button("craft", "制作")
 	for s: Array in _slots():
 		if s[0] == tab:
 			_draw_slot(str(s[0]), int(s[1]), s[2])
@@ -423,7 +434,8 @@ func _draw_equip() -> void:
 	if art.has("char.player.idle"):
 		var src := art.frame_rect("char.player.idle", 0)
 		UiDraw.blit(_root, art.texture("char.player.idle"), src, S(PORTRAIT_TL + Vector2(4, 10)), SCALE)
-	_text(S(PORTRAIT_TL + Vector2(0, 92)), "红绫", 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 64 * SCALE)
+	_text(S(PORTRAIT_TL + Vector2(0, 74)), "红绫", 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 64 * SCALE)
+	_text(S(PORTRAIT_TL + Vector2(-8, 98)), rank_text, 16, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, 80 * SCALE)
 	var worn := 0
 	var total := 0
 	for s: Array in _slots():
@@ -506,7 +518,8 @@ func _draw_tooltip(ref: String, i: int) -> void:
 	anchor.x = minf(anchor.x, vp.x - w - 4)
 	anchor.y = minf(anchor.y, vp.y - h - 4)
 	var r := Rect2(anchor, Vector2(w, h))
-	UiDraw.nine(_root, art.texture("ui.tooltip"), art.frame_rect("ui.tooltip", 0), art.slice_ltrb("ui.tooltip"), SR(r), SCALE)
+	UiDraw.nine(_root, art.texture("ui.tooltip"), art.frame_rect("ui.tooltip", 0), art.slice_ltrb("ui.tooltip"), SR(r), SCALE,
+		Color.WHITE, minf(1.0, PANEL_ALPHA + 0.1))
 	for k in lines.size():
 		_text(S(r.position + Vector2(7, 14 + 11 * k)), lines[k], 18 if k == 0 else 15, TEXT if k == 0 else TEXT_DIM)
 
