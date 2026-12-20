@@ -18,7 +18,25 @@
       "convert": {"lingji_per_s": 8, "cost_per_percent": {"at": [0.5, 0.9], "value": [30, 90]}},
       "guard": {"max": 80, "regen_per_s": 6, "hurt_drop": 3, "hurt_delay": 2, "rebuild_s": 5, "rebuild_ratio": 0.3},
       "vitality": {"max": 100, "regen_per_s": 4, "hurt_drop": 3.5, "regen_delay": 4},
-      "knockout": {"lingji_keep": 0.75},
+      "knockout": {"lingji_keep": 0.5},
+      "loadout": {
+        "robe": "item.xingyun_robe", "guard_bonus": 16,
+        "belt": "item.xuansha_belt", "body_bonus": 20,
+        "boots": "item.wind_boots", "accel_cost_scale": 0.8,
+        "crown": "item.star_sand_crown", "scan_scale": 0.5,
+        "pill": "item.guiyuan_pill", "restore": 40
+      },
+      "origin": {
+        "budget": 6,
+        "options": {
+          "plain": ["平常", 0], "clear": ["澄明", 3], "late": ["迟悟", -2],
+          "sense": ["灵觉", 2], "strong": ["厚生", 2], "swift": ["敏行", 2],
+          "slow": ["迟滞", -1], "frail": ["薄身", -1],
+          "unknown": ["无名", 0], "builder": ["筑者 · 拱桥蓝图", 1], "walker": ["行脚 · 引灵灯", 1], "sword": ["习剑 · 飞剑预设（能力待开放）", 1]
+        },
+        "rates": {"clear": 1.15, "late": 0.9, "strong": 1.2, "frail": 0.85, "swift": 1.25, "slow": 0.8, "sense": 3},
+        "bridge": "tile.ruin_brick", "lamp": "item.spirit_lamp"
+      },
       "note": "全部为暂定参数。转化率 50%→90% 共需约 2400 灵机；荒星纳灵极慢（原作：灵机匮乏），主要靠炼化灵石。stage_cap 为阶段 3 上限，90% 以后（至 99% 与一点真）在阶段 4 开放。guard（护体）与 vitality（体魄）按规格书 v0.9 第 2 章试用值：护体 2 秒、重构 5 秒回 30%、体魄 4 秒独立计时；恢复速度与受损后降幅为 Claude 提案，试玩再调。flight（B1，规格书第 2 章）：常速每秒耗 cruise_cost_per_s；飞行时被动纳灵只抵飞行消耗、不入账，最低浓度（aura.base_scale = 1）下被动纳灵正好等于常速消耗，所以常速净零；高速另耗 boost_cost_per_s，付不起这一步就降回常速；施法另扣。gather_quota（瞬时额度）：采集可立刻处理 max 格，按世界时间每秒回 regen_per_s，用尽后按每秒 sustain_per_s 格持续处理；随角色档保存，开关面板、读档都不刷新。B1 数值为 Claude 试算。"
     }
   ]

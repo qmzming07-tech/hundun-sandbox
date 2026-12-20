@@ -1,0 +1,70 @@
+[
+  {
+    "name": "T11",
+    "input": {
+      "lingji": 31,
+      "loss_ratio": 0.5,
+      "carry": {
+        "low": 7
+      },
+      "bags": {
+        "low": 9
+      }
+    },
+    "expected": {
+      "lost": 15,
+      "drops": {
+        "low": 3
+      }
+    }
+  },
+  {
+    "name": "奇数灵机与多品",
+    "input": {
+      "lingji": 17,
+      "loss_ratio": 0.25,
+      "carry": {
+        "low": 3,
+        "mid": 5
+      },
+      "bags": {}
+    },
+    "expected": {
+      "lost": 4,
+      "drops": {
+        "low": 1,
+        "mid": 2
+      }
+    }
+  },
+  {
+    "name": "单枚",
+    "input": {
+      "lingji": 10,
+      "loss_ratio": 0.5,
+      "carry": {
+        "mid": 1
+      },
+      "bags": {}
+    },
+    "expected": {
+      "lost": 5,
+      "drops": {}
+    }
+  },
+  {
+    "name": "只有袋中有",
+    "input": {
+      "lingji": 0,
+      "loss_ratio": 0.5,
+      "carry": {},
+      "bags": {
+        "low": 18
+      }
+    },
+    "expected": {
+      "lost": 0,
+      "drops": {}
+    }
+  }
+]
