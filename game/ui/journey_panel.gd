@@ -2,6 +2,9 @@ class_name JourneyPanel
 extends CanvasLayer
 ## 独立于背包美术的模态页，操作仅发请求。列表可滚动，不随世界镜头缩放。
 
+var retrying_save := false
+var _revive_button: Button
+
 signal revive(id: String)
 signal transfer(deposit: bool, index: int)
 signal closed
@@ -52,12 +55,13 @@ func _init() -> void:
 	_other.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
-func _button(label: String, action: Callable) -> void:
+func _button(label: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = label
 	b.custom_minimum_size.y = 38
 	b.pressed.connect(action)
 	_box.add_child(b)
+	return b
 
 
 func death(s: WorldSession, a: Actor, data: WorldData, world: String, loss: float) -> void:
@@ -79,10 +83,20 @@ func death(s: WorldSession, a: Actor, data: WorldData, world: String, loss: floa
 		_ids.append(point.id)
 		_list.set_item_disabled(i, not ok)
 	_list.select(0)
-	_button("在选定位置重生", func() -> void:
+	_revive_button = _button("在选定位置重生", func() -> void:
+		if retrying_save:
+			revive.emit("")
+			return
 		var sel := _list.get_selected_items()
 		if not sel.is_empty():
 			revive.emit(_ids[sel[0]]))
+
+
+func show_save_retry() -> void:
+	retrying_save = true
+	_list.hide()
+	_note.text = "重生存档失败，死亡结算已保留在内存中。请重试，关闭游戏将丢失本次进度。"
+	_revive_button.text = "重试存档"
 
 
 func chest() -> void:

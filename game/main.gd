@@ -415,6 +415,8 @@ func _save_game() -> bool:
 
 ## 读当前角色与当前世界的最近一次存档。
 func _load_game() -> bool:
+	if session.fallen != null or (_journey != null and _journey.retrying_save):
+		return false
 	store.reload()
 	return _enter(character_id, world_id)
 
@@ -637,7 +639,7 @@ func _save_screenshot(path: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _journey != null and session.fallen == null and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_I)):
+	if _journey != null and not _journey.retrying_save and session.fallen == null and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_I)):
 		_close_journey()
 		return
 	if _start_screen != null or _journey != null:
@@ -997,7 +999,7 @@ func _on_knocked_out(_a: Actor, by_id: String, lost: float) -> void:
 	_journey = JourneyPanel.new()
 	add_child(_journey)
 	_journey.death(session, player, data, world_name, lost)
-	_journey.revive.connect(_revive, CONNECT_ONE_SHOT)
+	_journey.revive.connect(_revive)
 
 
 func _clear_strokes() -> void:
@@ -1015,9 +1017,19 @@ func _close_journey() -> void:
 
 
 func _revive(id: String) -> void:
-	if not session.respawn(player, id):
-		_say("归息台失效，回到初始安全点")
-	_after_teleport()
+	if _journey == null:
+		return
+	var fallback := false
+	if not _journey.retrying_save:
+		if session.fallen != player:
+			return
+		fallback = not session.respawn(player, id)
+		_after_teleport()
+	if not _save_game():
+		_journey.show_save_retry()
+		return
+	if fallback:
+		_say("归息台失效，已回到初始安全点并存档")
 	_close_journey()
 
 

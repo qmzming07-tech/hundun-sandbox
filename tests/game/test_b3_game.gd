@@ -123,3 +123,47 @@ func test_compact_pack_and_gather_preference() -> void:
 	assert_true(main._load_game())
 	assert_true(main.cultivation.refine_stones)
 	_cleanup()
+
+
+func test_respawn_commits_before_reload_and_pickup_once() -> void:
+	var inv: Inventory = main.cultivation.inventory
+	inv.reset()
+	inv.add(LOW, 7)
+	main.cultivation.lingji = 31
+	assert_true(main._save_game())
+	main._knockout("creature.spirit_beast")
+	main._journey.revive.emit("")
+	assert_true(main._load_game())
+	assert_eq(main.cultivation.lingji, 16.0)
+	assert_eq(inv.count(LOW), 4)
+	var drops: WorldDrops = main.session.world_drops
+	assert_eq(drops.size(), 1)
+	var pos := Vector2(drops.entries()[0].cell) + Vector2(0.5, 0.5)
+	assert_eq(drops.pickup(pos, inv, main.character_id, main.world_id), {LOW: 3})
+	assert_eq(drops.pickup(pos, inv, main.character_id, main.world_id), {})
+	_cleanup()
+
+
+func test_respawn_interrupted_commit_retries_without_second_loss() -> void:
+	var inv: Inventory = main.cultivation.inventory
+	inv.reset()
+	inv.add(LOW, 7)
+	main.cultivation.lingji = 31
+	assert_true(main._save_game())
+	main._knockout("creature.spirit_beast")
+	main.store.fail_at = 2
+	main._journey.revive.emit("missing_altar")
+	assert_true(main._journey.retrying_save)
+	assert_true(main._journey._note.text.contains("重试"))
+	assert_false(main._load_game())
+	assert_eq(main.cultivation.lingji, 16.0)
+	assert_eq(inv.count(LOW), 4)
+	var drop_id: String = main.session.world_drops.entries()[0].id
+	main.store.fail_at = 0
+	main._journey._revive_button.pressed.emit()
+	assert_eq(main._journey, null)
+	assert_true(main._load_game())
+	assert_eq(main.cultivation.lingji, 16.0)
+	assert_eq(inv.count(LOW), 4)
+	assert_eq(main.session.world_drops.entries()[0].id, drop_id)
+	_cleanup()
