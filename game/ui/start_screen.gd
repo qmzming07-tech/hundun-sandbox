@@ -3,6 +3,7 @@ extends CanvasLayer
 ## 所有页面复用同一组草稿控件。这里只读摘要，最后确认才通知主场景。
 signal chosen(character_id: String, new_name: String, world_id: String, new_seed: int)
 
+var _frame := JourneyMenuFrame.new()
 var rules: Dictionary
 var store: SaveStore
 var _pages: Array[VBoxContainer] = []
@@ -25,7 +26,7 @@ var _back := 2
 func _button(box: Control, title: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = title
-	b.custom_minimum_size.y = 34
+	JourneyMenuFrame.skin(b, not title.begins_with("返回"))
 	b.pressed.connect(action)
 	box.add_child(b)
 	return b
@@ -50,6 +51,8 @@ func _show(i: int) -> void:
 	for j in _pages.size():
 		_pages[j].visible = j == i
 	_creation.visible = i == 4
+	_frame.visible = i != 4
+	_frame.step.text = ["荒星    /    启程", "荒星    /    选择角色", "荒星    /    选择世界", "荒星    /    确认启程", ""][i]
 	_error.text = ""
 
 
@@ -59,7 +62,8 @@ func fail(msg: String) -> void:
 
 func _list(page: Control, list: ItemList, entries: Array[Dictionary], ids: Array, title: String) -> void:
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	list.custom_minimum_size.y = 76
+	JourneyMenuFrame.skin(list)
+	list.custom_minimum_size.y = 100
 	page.add_child(list)
 	list.add_item("＋  新建" + title)
 	for row in entries:
@@ -73,17 +77,9 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 	rules = options
 	_name = _creation.name_edit
 	layer = 50
-	var bg := ColorRect.new()
-	bg.color = Color("#121c23")
-	add_child(bg)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var layout := VBoxContainer.new()
-	bg.add_child(layout)
-	layout.set_anchor_and_offset(SIDE_LEFT, 0.16, 0)
-	layout.set_anchor_and_offset(SIDE_RIGHT, 0.84, 0)
-	layout.set_anchor_and_offset(SIDE_TOP, 0.07, 0)
-	layout.set_anchor_and_offset(SIDE_BOTTOM, 0.93, 0)
-	var home := _page("混沌七天    /    荒星", layout)
+	add_child(_frame)
+	var layout := _frame.layout
+	var home := _page("荒星", layout)
 	home.alignment = BoxContainer.ALIGNMENT_CENTER
 	var last: Dictionary = db.manifest.get("last", {})
 	if db.has("characters", last.get("character", "")) and db.has("worlds", last.get("world", "")):
@@ -111,20 +107,40 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 	_button(role, "返回主菜单", func() -> void: _show(0))
 	var worlds := _page("02    选择世界", layout)
 	_list(worlds, _worlds, db.list("worlds"), _world_ids, "世界")
-	_seed.placeholder_text = "种子（整数，留空随机）"
-	worlds.add_child(_seed)
+	_seed.placeholder_text = "输入整数，留空随机生成"
+	JourneyMenuFrame.skin(_seed)
+	var seed_row := HBoxContainer.new()
+	var caption := Label.new()
+	caption.text = "世界种子"
+	caption.add_theme_font_size_override("font_size", 20)
+	caption.add_theme_color_override("font_color", CreationPage.GOLD)
+	seed_row.add_theme_constant_override("separation", 20)
+	seed_row.add_child(caption)
+	_seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seed_row.add_child(_seed)
+	worlds.add_child(seed_row)
 	_size.add_item("中型    2400 × 896")
 	_size.add_item("大型    4800 × 896")
+	JourneyMenuFrame.skin(_size)
 	worlds.add_child(_size)
 	_worlds.item_selected.connect(func(i: int) -> void:
+		seed_row.visible = i == 0
 		_seed.visible = i == 0
 		_size.visible = i == 0)
 	_button(worlds, "核对组合    →", func() -> void: _confirm(_cid, _world_ids[_worlds.get_selected_items()[0]], 2))
 	_button(worlds, "返回角色", func() -> void: _show(4 if _cid == "" else 1))
 	var final_page := _page("03    确认启程", layout)
+	_summary.add_theme_font_size_override("font_size", 21)
+	_summary.add_theme_constant_override("line_spacing", 7)
+	_summary.add_theme_color_override("font_color", Color("#e9e5d7"))
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	final_page.add_child(_summary)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_summary)
+	final_page.add_child(scroll)
 	_button(final_page, "确认并进入", func() -> void: chosen.emit(_cid, role_name(), _wid, _number))
 	_button(final_page, "返回修改", func() -> void: _show(_back))
 	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -191,5 +207,5 @@ func _confirm(cid: String, wid: String, back: int) -> void:
 		fail("修为数据损坏")
 		return
 	var bp := int(raw)
-	_summary.text = "%s  %s    ·    蜕凡 %s\n\n%s  %s    ·    %d × %d\n种子    %d\n\n死亡时损失当前灵机的一半，随身各品灵石各掉一半，均向下取整。独立袋保留。仅原角色可在原世界取回。" % [c.get("name", role_name()), cid.right(8), Cultivation.format_bp(bp), w.get("name", WorldSave.DEFAULT_NAME), wid.right(8), width, height, _number]
+	_summary.text = "角色    %s  %s    ·    蜕凡 %s\n\n世界    %s  %s    ·    %d × %d\n种子    %d\n\n◆  重伤与取回\n死亡时损失当前灵机的一半，随身各品灵石各掉一半，均向下取整。独立袋保留。仅原角色可在原世界取回。选定重生点后自动存档。" % [c.get("name", role_name()), cid.right(8), Cultivation.format_bp(bp), w.get("name", WorldSave.DEFAULT_NAME), wid.right(8), width, height, _number]
 	_show(3)
