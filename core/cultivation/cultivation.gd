@@ -693,7 +693,7 @@ func regen(dt: float) -> void:
 ## 重伤：保留一部分灵机，体魄回满，损失向下取整。返回损失的灵机。
 func knockout() -> float:
 	var keep := float(params.get("knockout", {}).get("lingji_keep", 0.5))
-	var lost := floorf(lingji * (1.0 - keep))
+	var lost: float = DeathLoss.resolve_dict({"lingji": lingji, "loss_ratio": 1.0 - keep}).lost
 	lingji -= lost
 	vitals.reset()
 	refine_left = -1.0

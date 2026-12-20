@@ -106,11 +106,11 @@ func leave_stones(cell: Vector2i, inv: Inventory, owner: String, world: String) 
 	e.category = DEATH
 	e.owner = owner
 	e.world = world
+	var carry := {}
 	for item: String in catalog.ids():
 		if catalog.category(item) == "lingshi":
-			var n := inv.consumable_count(item) >> 1
-			if n > 0:
-				e.items[item] = n
+			carry[item] = inv.consumable_count(item)
+	e.items = DeathLoss.resolve_dict({"carry": carry}).drops
 	if e.items.is_empty():
 		return null
 	var err := InventoryTx.run([inv], func() -> String:
