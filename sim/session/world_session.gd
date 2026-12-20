@@ -61,8 +61,8 @@ var placer: FacilityPlacer
 var sources: WorldSources
 var source_kinds: Dictionary = {}
 ## 产地再生每隔多少秒世界时间结算一次（再生以分钟计，不必每帧算）
-const SOURCE_TICK := 1.0
-var _source_acc := 0.0
+## 产地再生按整数毫秒逐步推进，不足 1 毫秒的零头留到下一步（审查 0024 F2：每步按当时的占用判断）
+var _source_carry := 0.0
 ## 当前星球的灵气浓度条目（draft-data/aura.json）
 var aura: Dictionary = {}
 var actors: Array[Actor] = []
@@ -177,7 +177,7 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: W
 	zones = p_zones if p_zones != null else ProtectZones.new(grid.shape)
 	facilities = p_facilities if p_facilities != null else WorldFacilities.new(catalog, grid.shape)
 	sources = p_sources if p_sources != null else WorldSources.new(source_kinds, grid.shape)
-	_source_acc = 0.0
+	_source_carry = 0.0
 	world_time = 0.0
 	# 换世界或读档：进行中的制作作废（材料从未预扣，见 CraftJob）
 	for a in actors:
@@ -221,10 +221,11 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 	world_time += dt
 	for a in actors:
 		a.behavior.advance(dt)
-	_source_acc += dt
-	if _source_acc >= SOURCE_TICK:
-		sources.advance(_source_acc, source_blocked)
-		_source_acc = 0.0
+	_source_carry += dt * 1000.0
+	var ms := floori(_source_carry)
+	if ms > 0:
+		_source_carry -= ms
+		sources.advance_ms(ms, source_blocked)
 	if frozen:
 		return
 	_step_crafts(dt)
@@ -315,7 +316,7 @@ func ensure_sources() -> void:
 			if grid.get_fg(x, y) != TileRegistry.AIR:
 				return y
 		return grid.shape.height_cells - 1
-	sources.seed_world(grid.world_seed, probe, surface, registry, spawn_x)
+	sources.seed_world(grid.world_seed, probe, surface, registry, spawn_x, source_blocked)
 
 
 ## 从产地点 cell 徒手收取一件：不耗灵机、不占采集额度，只受存量限制。包里放不下就不收；被外层库存事务

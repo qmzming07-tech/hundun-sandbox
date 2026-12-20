@@ -3,7 +3,8 @@ extends RefCounted
 ## 材料产地点（B2c2，ADR 0017）：韧草、凝露、风翎这类“留根再生”的定点产出。随世界档保存（v7，sources）。
 ##
 ## 产地点不是方块：登记在一格空气上（与设施、世界容器同样独立于前景），徒手收取，只受每处存量限制。
-## 每处有存量 stock（0..stock_max）与补足进度 progress（秒，0..regen_seconds）。再生按世界时间推进（advance），
+## 每处有存量 stock（0..stock_max）与补足进度（内部按整数毫秒 progress_ms 记，0..regen_ms-1；存档写成秒，
+## 毫秒精度，存读前后一致，审查 0024 F1）。再生按世界时间逐步推进（advance_ms，每个模拟步都按当时的占用判断，F2），
 ## 与 chunk 是否加载无关，所以“离区按时间差补足”自然成立；所在格被方块、设施或岩匣占用时暂停（不顶掉方块）。
 ## 种类、存量与再生速度、生成位置都来自 draft-data/sources.json（material_sources 表），以后加产地只改表。
 
@@ -12,6 +13,8 @@ class Kind extends RefCounted:
 	var item: String
 	var stock_max: int
 	var regen_seconds: float
+	## 一份的再生时长（整数毫秒，计时与校验都用它）
+	var regen_ms: int
 	var placement: String
 	var spacing: int
 	var chance: float
@@ -27,7 +30,14 @@ class Entry extends RefCounted:
 	var kind: String
 	var cell: Vector2i
 	var stock: int
-	var progress: float
+	## 补足进度（整数毫秒，0 ≤ progress_ms < regen_ms）
+	var progress_ms: int
+	## 补足进度（秒）：progress_ms 的秒数视图
+	var progress: float:
+		get:
+			return progress_ms / 1000.0
+		set(v):
+			progress_ms = roundi(v * 1000.0)
 
 
 const PLACEMENTS := ["surface", "ceiling", "cliff"]
@@ -64,6 +74,7 @@ static func kinds_from_table(rows: Array, item_exists: Callable) -> Array:
 		k.item = str(d.get("item", ""))
 		k.stock_max = int(d.get("stock_max", 0))
 		k.regen_seconds = float(d.get("regen_seconds", 0))
+		k.regen_ms = roundi(k.regen_seconds * 1000.0) if is_finite(k.regen_seconds) else 0
 		k.placement = str(d.get("placement", ""))
 		k.spacing = int(d.get("spacing", 0))
 		k.chance = float(d.get("chance", 0))
@@ -76,7 +87,7 @@ static func kinds_from_table(rows: Array, item_exists: Callable) -> Array:
 			problems.append("产地 id 缺失或重复：%s" % k.id)
 		elif not item_exists.call(k.item):
 			problems.append("产地 %s 的物品 %s 不存在" % [k.id, k.item])
-		elif k.stock_max < 1 or k.regen_seconds <= 0.0 or k.spacing < 1 or k.chance < 0.0 or k.chance > 1.0:
+		elif k.stock_max < 1 or k.regen_ms < 1 or k.spacing < 1 or k.chance < 0.0 or k.chance > 1.0:
 			problems.append("产地 %s 的数值不合法" % k.id)
 		elif not (k.placement in PLACEMENTS):
 			problems.append("产地 %s 的 placement 不认识：%s" % [k.id, k.placement])
@@ -117,16 +128,23 @@ func add(cell: Vector2i, kind: String) -> Entry:
 	e.kind = kind
 	e.cell = _key(cell)
 	e.stock = k.stock_max
-	e.progress = 0.0
+	e.progress_ms = 0
 	_entries.append(e)
 	_by_cell[e.cell] = e
 	return e
 
 
-## 推进 dt 秒世界时间：每处未满、所在格没被占用的产地累积进度，满一份补一件，补满后进度清零。
-## occupied(cell) -> bool 判断所在格是否被方块、设施或岩匣占用（占用时暂停，不累积）。
+## 推进 dt 秒世界时间（换算成整数毫秒，见 advance_ms）。
 func advance(dt: float, occupied: Callable) -> void:
-	if dt <= 0.0:
+	if dt > 0.0 and is_finite(dt):
+		advance_ms(roundi(dt * 1000.0), occupied)
+
+
+## 推进 ms 毫秒世界时间：每处未满、所在格此刻没被占用的产地累积进度，满一份补一件，补满后进度清零。
+## occupied(cell) -> bool 判断所在格是否被方块、设施或岩匣占用（占用时暂停，不累积）。占用只在这一刻判断，
+## 所以调用方要按模拟步逐步推进（WorldSession.step 每步都调），不能攒一大段再一次结算（审查 0024 F2）。
+func advance_ms(ms: int, occupied: Callable) -> void:
+	if ms <= 0:
 		return
 	for e in _entries:
 		var k: Kind = kinds.get(e.kind)
@@ -134,12 +152,10 @@ func advance(dt: float, occupied: Callable) -> void:
 			continue
 		if occupied.is_valid() and bool(occupied.call(e.cell)):
 			continue
-		e.progress += dt
-		while e.progress >= k.regen_seconds and e.stock < k.stock_max:
-			e.progress -= k.regen_seconds
-			e.stock += 1
-		if e.stock >= k.stock_max:
-			e.progress = 0.0
+		var total := e.progress_ms + ms
+		var gained := mini(total / k.regen_ms, k.stock_max - e.stock)
+		e.stock += gained
+		e.progress_ms = 0 if e.stock >= k.stock_max else total - gained * k.regen_ms
 
 
 ## 收取前的数量账：世界里还在产地上的物品（守恒检查用）。
@@ -156,8 +172,10 @@ func tally() -> Dictionary:
 
 ## 按地形生成产地（新世界一次；旧世界读入后补一次）。probe(x, y) -> 前景方块序号；registry 用来认方块 id。
 ## 生成只放在空气格上（不顶掉方块），按世界种子确定，同一世界重复生成结果相同。spawn_x 附近保证每种
-## safe_spawn 的产地至少一处。surface_y(x) 给出该列地表第一格实心的 y。
-func seed_world(world_seed: int, probe: Callable, surface_y: Callable, registry: TileRegistry, spawn_x: float) -> void:
+## safe_spawn 的产地至少一处，而且这一处此刻能收（blocked(cell) 为 false：没被设施、岩匣或方块压住，审查 0024 F3；
+## 旧档迁移时箱下的产地照常登记，只是暂停，不算保底）。surface_y(x) 给出该列地表第一格实心的 y。
+func seed_world(world_seed: int, probe: Callable, surface_y: Callable, registry: TileRegistry, spawn_x: float,
+		blocked: Callable = Callable()) -> void:
 	seeded = true
 	var w := shape.width_cells
 	for id: String in _sorted_kinds():
@@ -181,13 +199,13 @@ func seed_world(world_seed: int, probe: Callable, surface_y: Callable, registry:
 				c = _candidate(k, x0 + r.randi_range(0, k.spacing - 1), probe, surface_y, tiles)
 			if c != null:
 				add(c, id)
-		if k.safe_spawn and not _has_near(id, spawn_x):
+		if k.safe_spawn and not _has_near(id, spawn_x, blocked):
 			# 出生点附近保证一处：从出生点向两侧逐列找第一个合格的位置
 			for d in SAFE_RADIUS:
 				var placed := false
 				for x: int in [floori(spawn_x) + d, floori(spawn_x) - d]:
 					var c: Variant = _candidate(k, x, probe, surface_y, tiles)
-					if c != null and add(c, id) != null:
+					if c != null and not _blocked(blocked, c) and add(c, id) != null:
 						placed = true
 						break
 				if placed:
@@ -206,11 +224,15 @@ func _rand(world_seed: int, id: String, x0: int) -> RandomNumberGenerator:
 	return r
 
 
-func _has_near(id: String, x: float) -> bool:
+func _has_near(id: String, x: float, blocked: Callable) -> bool:
 	for e in _entries:
-		if e.kind == id and absf(shape.delta_x(x, float(e.cell.x))) <= SAFE_RADIUS:
+		if e.kind == id and absf(shape.delta_x(x, float(e.cell.x))) <= SAFE_RADIUS and not _blocked(blocked, e.cell):
 			return true
 	return false
+
+
+static func _blocked(blocked: Callable, c: Vector2i) -> bool:
+	return blocked.is_valid() and bool(blocked.call(c))
 
 
 func _air(probe: Callable, x: int, y: int) -> bool:
@@ -243,7 +265,7 @@ func _candidate(k: Kind, x: int, probe: Callable, surface_y: Callable, tiles: Di
 func to_array() -> Array:
 	var out: Array = []
 	for e in _entries:
-		out.append({"id": e.id, "kind": e.kind, "cell": [e.cell.x, e.cell.y], "stock": e.stock, "progress": e.progress})
+		out.append({"id": e.id, "kind": e.kind, "cell": [e.cell.x, e.cell.y], "stock": e.stock, "progress": e.progress_ms / 1000.0})
 	return out
 
 
@@ -277,6 +299,9 @@ func apply_array(list: Variant, p_seeded: bool) -> String:
 		return "产地格式错误"
 	if (list as Array).size() > MAX_SOURCES:
 		return "产地数量超过上限 %d" % MAX_SOURCES
+	if not p_seeded and not (list as Array).is_empty():
+		# 未生成标记只用于新世界与旧档迁移（空表），之后补生成一次；非空却标未生成会被补出满存量的重复产地（审查 0024 F4）
+		return "产地未标记已生成，列表却不为空"
 	var tmp := WorldSources.new(kinds, shape)
 	var next := 1
 	var ids := {}
@@ -307,14 +332,18 @@ func apply_array(list: Variant, p_seeded: bool) -> String:
 			return "产地 %s 的存量不合法（0–%d）" % [id, k.stock_max]
 		var prog: Variant = d.get("progress")
 		if not (typeof(prog) in [TYPE_INT, TYPE_FLOAT]) or not is_finite(float(prog)) or float(prog) < 0.0 \
-				or float(prog) >= k.regen_seconds:
+				or float(prog) > 2147483.0:
+			return "产地 %s 的补足进度不合法" % id
+		# 存档写毫秒精度的秒数；读回按毫秒取整再判断范围（与 to_array 同一精度，写得出就读得回，审查 0024 F1）
+		var prog_ms := roundi(float(prog) * 1000.0)
+		if prog_ms >= k.regen_ms:
 			return "产地 %s 的补足进度不合法" % id
 		var e := Entry.new()
 		e.id = id
 		e.kind = k.id
 		e.cell = cell
 		e.stock = int(stock)
-		e.progress = float(prog) if e.stock < k.stock_max else 0.0
+		e.progress_ms = prog_ms if e.stock < k.stock_max else 0
 		tmp._entries.append(e)
 		tmp._by_cell[cell] = e
 	_entries = tmp._entries
