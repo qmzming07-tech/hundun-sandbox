@@ -167,3 +167,28 @@ func test_respawn_interrupted_commit_retries_without_second_loss() -> void:
 	assert_eq(inv.count(LOW), 4)
 	assert_eq(main.session.world_drops.entries()[0].id, drop_id)
 	_cleanup()
+
+
+func test_modal_pauses_world_enemy_and_quota_until_closed() -> void:
+	main.session.creatures_enabled = true
+	var mob: Creature = main.creatures.spawn_at("creature.sand_crawler", main.body.center() + Vector2(4, 0))
+	var cell := Vector2i(main.body.center().floor())
+	main.session.containers.create(cell, "item.rock_chest")
+	for mode: String in ["pack", "chest", "gather"]:
+		match mode:
+			"pack": main._open_pack()
+			"chest": main._open_chest(cell)
+			"gather": main._open_gather()
+		var now: float = main.session.world_time
+		mob.immune_left = 1.0
+		main.cultivation.quota.value = 0.0
+		main._physics_process(0.05)
+		assert_eq(main.session.world_time, now)
+		assert_eq(mob.immune_left, 1.0)
+		assert_eq(main.cultivation.quota.value, 0.0)
+		main._journey.closed.emit()
+		main._physics_process(0.05)
+		assert_true(main.session.world_time > now)
+		assert_true(mob.immune_left < 1.0)
+		assert_true(main.cultivation.quota.value > 0.0)
+	_cleanup()
