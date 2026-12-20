@@ -34,7 +34,7 @@ func _run() -> void:
 	pack.pack(c, SimFixture.data())
 	for dims: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1536, 864), Vector2i(1920, 1080)]:
 		view.size = dims
-		for page in 4:
+		for page in 5:
 			if page == 3:
 				menu._confirm("", "", 2)
 			else:
