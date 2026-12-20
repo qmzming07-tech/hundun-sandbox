@@ -29,7 +29,13 @@ func _steps(seconds: float) -> void:
 
 
 func test_place_choices_are_items_and_panel_lists_all_recipes() -> void:
-	assert_eq(main._place_choices, [SAND, BRICK] as Array[String], "只列可放置的物品")
+	# B2c1 起设施与岩匣也能放置；顺序按物品表
+	var want: Array[String] = []
+	for item: Dictionary in main.data.table("items"):
+		var id := str(item["id"])
+		if id in [SAND, BRICK, "item.rock_chest", "item.spirit_lamp", "item.rest_altar"]:
+			want.append(id)
+	assert_eq(main._place_choices, want, "只列可放置的物品（方块、设施、岩匣）")
 	var panel: CraftPanel = main._craft_panel
 	assert_eq(panel._rows.size(), main.session.recipes.ids().size())
 	_cleanup()

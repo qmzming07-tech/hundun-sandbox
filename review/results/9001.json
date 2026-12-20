@@ -1,0 +1,17 @@
+{
+  "packet": "9001",
+  "reviewer": "Claude Opus 5.5",
+  "verdict": "approve",
+  "summary": "PR #38（Codex 修复审查 0025），基于 main c135921（已含 PR #29），送审头 2a8fdc2。逐条对照 0025 F1–F7 与 docs/audit/0025-response.md 复核，全部处理到位。隔离工作树全量 tools/run_tests.sh 通过：Godot 561 例 0 失败，无窗口绕星完成、脚本错误 0（hitch 帧数属容器噪声）；check_b3_layout 700 个按钮越界 0。重点项：(1) 存档迁移：世界档升 v8，v7→v8 迁移只改版本号；deserialize 在迁移前用原始文档检查 v1–v7 中的 death.v1、owner、world 并拒绝，SaveMigrator 深拷贝不改原档，测试覆盖 v1–v7 × 三种字段；world_v8.json 由真实写入器生成，含普通堆与死亡堆；v7 样本往返两次与预期 v8 一致。角色档 v8 不变。(2) 死亡结算原子性：DeathLoss.resolve_dict 成为灵机与灵石损失的唯一计算入口，四组黄金用例；扣物与建堆仍在同一 InventoryTx；选定重生点或回落出生点后立即 _save_game 一次提交角色、世界、关联档，失败时面板锁定只允许重试存档，fallen 与重试期间 F9、F2、Esc 都被拦截，不会重复结算，也不能用 F9 回退。(3) 与 B2c2 兼容：_save_game 保留 #29 的产地写前校验，产地往返与坏档断言对 v7、v8 各跑一次，world_v8 样本保留产地与 sources_seeded。(4) 作者两项决定（归息台同世界通用、开背包暂停世界）已按现状保留，写入 ADR 0018 与 death_loss.md，并有对应测试。(5) 采集偏好改为给队列一份预设副本，原表不再被改写；set_world 之后再派生，换世界不丢偏好；作业未清时面板保留并提示。(6) origin_v1 无规则时也校验，I/O/P/F2 走输入表。创角页 PR #37：#38 保留了 StartScreen 的 setup/plan/shape/fail 接口，start_screen.gd 与旧分支完全相同。把 #37 自身的改动（不含旧 936076a）叠到 #38 上能干净应用，test_creation_page 4 例与 B3 相关 18 例 0 失败，布局检查 844 个按钮越界 0。但 #37 目前以旧分支 codex/b3-start-death 为目标、历史里带旧提交，需要在 #38 合并后从 main 重建或改目标后只保留自身提交。另：0025 答复指出任务单提到的“M4”不存在，是任务单笔误，以 M1–M3、m1–m4 为准。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 1027,
+      "issue": "重生后存档失败时，死亡面板进入“重试存档”状态，只剩重试一个按钮，Esc、F2、F9 都被拦截。偶发的写盘失败这样处理是对的；但如果失败是持续性的（例如写前校验因状态异常始终不通过，或磁盘满），玩家只能强行关闭游戏，面板里也看不到具体失败原因（原因只通过 _say 显示在被面板挡住的消息区）。不影响数据正确性，强退回到上次提交也已写进 ADR 0018。",
+      "suggestion": "在 show_save_retry 里显示 _save_game 返回的具体原因；可另加一个“返回主菜单（放弃本次死亡之后的进度）”选项，与强退等价但可见。可放到下一步（正式死亡界面接美术时）一起做，不阻塞合并。"
+    }
+  ]
+}
