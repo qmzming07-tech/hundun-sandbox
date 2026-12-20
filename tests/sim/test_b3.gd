@@ -152,3 +152,14 @@ func test_equipment_pill_and_nonempty_bag_save() -> void:
 	assert_eq(c.guard, 80.0)
 	assert_eq(c.slot_action("apparel", 1, "off"), "")
 	assert_eq(c.vitality, 100.0)
+
+
+func test_other_character_altar_is_selectable_and_usable() -> void:
+	var altar := s.facilities.add(Vector2i(40, 63), "item.rest_altar", "c_2")
+	assert_ne(a.character_id, altar.owner)
+	s.knockout(a, "test")
+	assert_true(s.facilities.respawn_points().has(altar))
+	var pos: Variant = s.altar_position(a, altar)
+	assert_ne(pos, null)
+	assert_true(s.respawn(a, altar.id))
+	assert_eq(a.body.position, pos)
