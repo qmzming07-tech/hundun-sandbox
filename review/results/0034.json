@@ -1,0 +1,17 @@
+{
+  "packet": "0034",
+  "reviewer": "Codex",
+  "verdict": "approve",
+  "summary": "#35 8007c86。独立全量 526 例通过，绕星脚本错误 0。确认按占地查找、跨接缝覆盖、旧无 size 按单格保留。新增尺寸可向前读取旧档，不保证降级写回。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/world/world_containers.gd",
+      "line": 186,
+      "issue": "尺寸缺失会无条件恢复为单格。新增的双格岩匣若由旧客户端读入再写回，旧序列化器会丢弃 size，导致占地缩小。",
+      "suggestion": "在兼容说明明确禁止降级写回；若需防止新版残档误按旧档恢复，集成主线时升世界版本并按版本区分必填字段。"
+    }
+  ]
+}
