@@ -30,6 +30,7 @@ var shape: WorldShape
 ## 镜头中心 x（像素，可视坐标），用来把敌人搬到镜头这一侧
 var camera_x := 0.0
 var art: ArtManifest
+var data: WorldData
 
 
 func _process(_delta: float) -> void:
@@ -43,7 +44,13 @@ func _draw() -> void:
 	for c in field.creatures:
 		var p := c.body.position * TILE
 		p.x = camera_x + wrapf(p.x - camera_x, -w_px * 0.5, w_px * 0.5)
-		_draw_creature(c, Rect2(p, c.body.size * TILE))
+		var rect := Rect2(p, c.body.size * TILE)
+		if c.encounter != null and art != null and art.has(c.id + "." + c.encounter.phase):
+			_draw_formal(c, rect)
+		else:
+			_draw_creature(c, rect)
+	if art != null and Input.is_action_pressed("bestiary"):
+		_book()
 
 
 func _draw_creature(c: Creature, r: Rect2) -> void:
@@ -130,3 +137,66 @@ func _draw_beast(c: Creature, r: Rect2, mod: Color) -> void:
 
 static func _m(c: Color, mod: Color) -> Color:
 	return Color(c.r * mod.r, c.g * mod.g, c.b * mod.b, c.a * mod.a)
+
+
+func _sprite(id: String, at: Vector2, frame: int, face: int, angle := 0.0) -> void:
+	var anchor := art.vec2(id, "anchor_px", Vector2.ZERO)
+	draw_set_transform(at.round(), angle, Vector2(face, 1))
+	draw_texture_rect_region(art.texture(id), Rect2(-anchor, Vector2(art.frame_size(id))), art.frame_rect(id, frame))
+	draw_set_transform(Vector2.ZERO)
+
+
+func _draw_formal(c: Creature, rect: Rect2) -> void:
+	var ai := c.encounter
+	var id := c.id + "." + ai.phase
+	var clip := ArtClip.new(art, id)
+	var duration := ai.elapsed
+	if ai.warning() and ai.phase != "wake":
+		duration *= float(art.frame_count(id)) / (art.fps(id) * float(ai.cfg.windup))
+	clip.advance(fmod(duration, float(clip.count()) / art.fps(id)) if art.loops(id) else duration)
+	var at := rect.get_center()
+	if ai.kind in ["nest", "pool"]:
+		at.y = rect.end.y
+	if ai.kind == "wall":
+		at.x -= c.facing * rect.size.x * 0.5
+	if ai.kind == "pool" and ai.wet:
+		var base := rect.get_center() + Encounter.offset(field.grid, c.body.center(), ai.home) * TILE
+		var start := base + Vector2(ai.water_span.x - 0.5, -0.4) * TILE
+		var width := (ai.water_span.y - ai.water_span.x + 1) * TILE
+		draw_rect(Rect2(start, Vector2(width, 14)), Color("#42878888"))
+		draw_line(start, start + Vector2(width, 0), LING_GLOW)
+	if ai.kind == "nest" and (ai.phase == "charge" or (ai.phase == "alert" and clip.frame in art.ints(id, "scrape_frames"))):
+		var dust := "fx.charge_dust"
+		_sprite(dust, at - Vector2(11 * c.facing, 0), int(ai.elapsed * art.fps(dust)) % art.frame_count(dust), c.facing)
+	_sprite(id, at, clip.frame, c.facing)
+	if ai.warning():
+		var center := rect.get_center()
+		var visible := get_canvas_transform().affine_inverse() * get_viewport_rect()
+		var mark := center.clamp(visible.position + Vector2.ONE * 15, visible.end - Vector2.ONE * 15)
+		draw_arc(mark, 12, -PI * 0.5, TAU * clampf(duration * art.fps(id) / clip.count(), 0, 1) - PI * 0.5, 24, Color("#ffcd80"), 2)
+		draw_line(mark, mark + ai.aim * 25, Color("#ffe1a0"), 2)
+	for shot in ai.shots:
+		var p := rect.get_center() + Encounter.offset(field.grid, c.body.center(), shot[0]) * TILE
+		var fx := "fx.water_spike" if ai.kind == "pool" else "fx.crystal_spike"
+		_sprite(fx, p, int(ai.elapsed * art.fps(fx)) % art.frame_count(fx), 1, (shot[1] as Vector2).angle())
+	if not c.dead and c.hp < c.max_hp:
+		draw_rect(Rect2(rect.position - Vector2(0, 5), Vector2(rect.size.x * c.hp / float(c.max_hp), 2)), HP_FG)
+
+
+## 按住 J 查阅四种生灵。图鉴使用单独画像，不参与碰撞。
+func _book() -> void:
+	var inverse := get_canvas_transform().affine_inverse()
+	draw_set_transform_matrix(inverse)
+	var center := get_viewport_rect().get_center()
+	draw_rect(Rect2(center - Vector2(232, 68), Vector2(464, 136)), Color("#101e26d1"))
+	var x := -216
+	for entry in field.defs:
+		var id: String = entry.id
+		if not art.has(id + ".portrait"):
+			continue
+		var at := center + Vector2(x, -49)
+		draw_texture(art.texture(id + ".portrait"), at)
+		if data != null:
+			draw_string(ThemeDB.fallback_font, at + Vector2(0, 88), data.text(id), HORIZONTAL_ALIGNMENT_CENTER, 96, 15, BONE)
+		x += 112
+	draw_set_transform(Vector2.ZERO)

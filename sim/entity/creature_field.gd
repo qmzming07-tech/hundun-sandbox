@@ -42,6 +42,9 @@ const VEIN_MIN := 3
 const VEIN_RADIUS := 6
 const SPAWN_TRIES := 10
 
+var concealed := false
+var boss_warning := false
+var _cooldowns := {}
 var grid: WorldGrid
 var defs: Array[Dictionary] = []
 var creatures: Array[Creature] = []
@@ -64,6 +67,7 @@ var _serial := 0
 
 func _init(p_grid: WorldGrid, p_defs: Array, seed: int = 1) -> void:
 	grid = p_grid
+	grid.cell_changed.connect(_terrain_changed)
 	for d: Variant in p_defs:
 		if typeof(d) == TYPE_DICTIONARY:
 			defs.append(d)
@@ -98,6 +102,11 @@ func spawn_at(id: String, feet: Vector2) -> Creature:
 	_serial += 1
 	var c := Creature.from_def(d, _serial)
 	c.body.position = Vector2(grid.shape.wrap_xf(feet.x - c.body.size.x * 0.5), feet.y - c.body.size.y - 0.01)
+	if d.has("encounter"):
+		c.encounter = Encounter.new(d, c.body.center())
+		if c.encounter.kind == "wall":
+			c.encounter.side = 1 if Encounter.solid(grid, c.body.center() + Vector2.LEFT) else -1
+			c.facing = c.encounter.side
 	creatures.append(c)
 	spawned += 1
 	return c
@@ -110,13 +119,28 @@ func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivat
 	var target := Rect2(player.position, player.size)
 	# 本步主角已被打成重伤：后续命中不再结算、不出报告（会话层只执行一次重伤，审查 0008 F1）
 	var down := false
+	var warnings := 0
+	for mob in creatures:
+		if mob.encounter != null and mob.encounter.warning():
+			warnings += 1
+	for key: String in _cooldowns.keys():
+		_cooldowns[key] -= dt
+		if _cooldowns[key] <= 0:
+			_cooldowns.erase(key)
 	var i := 0
 	while i < creatures.size():
 		var c := creatures[i]
 		if c.finished() or _too_far(c, player) or not _chunk_loaded(c.body.center()):
 			creatures.remove_at(i)
 			continue
-		if c.step(dt, target, grid, _rng) and not down:
+		var attacked := false
+		if c.encounter == null:
+			attacked = c.step(dt, target, grid, _rng)
+		else:
+			var was := c.encounter.warning()
+			attacked = c.encounter.tick(c, grid, player, dt, concealed, warnings < 2 and not boss_warning)
+			warnings += int(c.encounter.warning()) - int(was)
+		if attacked and not down:
 			var h := _attack_player(c, player, player_rank, cultivation)
 			out.append(h)
 			down = h.knocked_out
@@ -186,6 +210,8 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 		else:
 			dead = c.hurt(h.result.damage, center.x, grid.shape)
 		if dead:
+			if c.encounter != null:
+				_cooldowns[c.id] = c.encounter.cfg.respawn
 			h.killed = true
 			killed += 1
 			var rolled := _roll_drops(c)
@@ -266,6 +292,10 @@ func _try_spawn(player: Body) -> void:
 	for d in defs:
 		var habitat := str(d.get("habitat", ""))
 		var id := str(d.get("id", ""))
+		if d.has("encounter"):
+			if not _cooldowns.has(id) and alive_count(id) < int(d.encounter.cap):
+				_spawn_encounter(d, player)
+			continue
 		if alive_count(id) >= int(CAPS.get(habitat, 0)):
 			continue
 		match habitat:
@@ -347,3 +377,41 @@ func count_veins(c: Vector2i, radius: int, limit: int = 0) -> int:
 				if limit > 0 and n >= limit:
 					return n
 	return n
+
+
+func _terrain_changed(x: int, y: int) -> void:
+	for mob in creatures:
+		var ai := mob.encounter
+		if ai != null and ai.kind == "wall" and grid.get_fg(x, y) == TileRegistry.AIR:
+			if Encounter.offset(grid, ai.home, Vector2(x, y)).length() <= float(mob.def.aggro_range):
+				ai.wave = float(ai.cfg.wake)
+
+
+## 只扫描玩家附近已加载的列，避免整图寻路。附壁个体在岩壁的空侧生成。
+func _spawn_encounter(d: Dictionary, player: Body) -> void:
+	var size := Vector2(d.size[0], d.size[1])
+	for attempt in SPAWN_TRIES:
+		var side := 1 if _rng.randf() < 0.5 else -1
+		var x := floori(player.center().x + side * _rng.randf_range(MIN_SPAWN_DIST, MAX_SPAWN_DIST))
+		var y := floori(player.center().y)
+		var base := _ground_below(x, y - 20, y + 20)
+		if base < 0:
+			continue
+		var feet := Vector2(x + 0.5, base)
+		if d.habitat == "air":
+			feet.y -= 6
+		if d.habitat == "wall":
+			if not _solid(x - 1, base - 1) and not _solid(x + 1, base - 1):
+				continue
+		var left := floori(feet.x - size.x * 0.5)
+		var right := ceili(feet.x + size.x * 0.5)
+		var free := true
+		for col in range(left, right):
+			for row in range(floori(feet.y - size.y - 0.01), int(feet.y)):
+				if _solid(col, row):
+					free = false
+			if d.habitat in ["nest", "pool"] and not _solid(col, base):
+				free = false
+		if free:
+			spawn_at(d.id, feet)
+			return

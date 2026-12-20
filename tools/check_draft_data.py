@@ -32,6 +32,26 @@ def rank_error(r) -> str:
     return ""
 
 
+def check_encounter(e: dict) -> list[str]:
+    if e.get("habitat") in ("surface", "vein_cave") and "encounter" not in e:
+        return []
+    bad = [f"{e.get('id')}：生灵行动参数错误"]
+    cfg = e.get("encounter")
+    if e.get("habitat") not in ("nest", "air", "pool", "wall") or not isinstance(cfg, dict):
+        return bad
+    size = e.get("size")
+    if not isinstance(size, list) or len(size) != 2 or not all(_num(x) and 0 < x <= 3 for x in size):
+        return bad
+    for k in ("cap", "water_radius"):
+        if type(cfg.get(k)) is not int or not 1 <= cfg[k] <= 12:
+            return bad
+    for obj, keys in [(cfg, ("windup", "recovery", "speed", "leash", "respawn", "patrol", "wake")),
+                      (e, ("max_hp", "attack_damage", "aggro_range", "attack_range", "attack_cooldown", "walk_speed"))]:
+        if any(not _num(obj.get(k)) or not 0 < obj[k] < 10000 for k in keys):
+            return bad
+    return [] if cfg["leash"] >= e["aggro_range"] and e.get("rank") else bad
+
+
 def check(root: Path) -> list[str]:
     errors: list[str] = []
     lore = root / "world-data"
@@ -85,6 +105,8 @@ def check(root: Path) -> list[str]:
             if "rank" in e and e.get("is_mundane") is not None and e["is_mundane"] != (e["rank"].get("rank") == 0):
                 errors.append(f"{eid}：is_mundane 与位格不一致")
 
+    for entry in load(draft / manifest["tables"]["creatures"])["entries"]:
+        errors.extend(check_encounter(entry))
     known = lore_ids | set(ids)
     for eid, e in ids.items():
         if "from_tile" in e and e["from_tile"] not in lore_ids:

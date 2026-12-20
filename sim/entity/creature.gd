@@ -24,6 +24,7 @@ var rank: RankValue
 var max_hp: int
 var hp: int
 var motor := PlayerMotor.new()
+var encounter: Encounter
 var facing := 1
 var state := State.IDLE
 ## 当前状态已持续的秒数
@@ -126,6 +127,9 @@ func hurt(damage: int, from_x: float, shape: WorldShape) -> bool:
 func kill() -> void:
 	hp = 0
 	dead = true
+	if encounter != null:
+		encounter.change("death")
+		encounter.shots.clear()
 	_set_state(State.DEAD)
 
 

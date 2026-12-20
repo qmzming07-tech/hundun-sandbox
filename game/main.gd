@@ -214,6 +214,7 @@ func _ready() -> void:
 	add_child(_drops_view)
 	_creature_view = CreatureView.new()
 	_creature_view.art = art
+	_creature_view.data = data
 	add_child(_creature_view)
 	_fx = FxLayer.new()
 	_fx.art = art
@@ -524,6 +525,7 @@ func _physics_process(dt: float) -> void:
 	if grid == null:
 		return
 	var t0 := Time.get_ticks_usec()
+	creatures.concealed = Input.is_action_pressed("conceal")
 	var intent := Actor.Intent.new()
 	if autopilot.active:
 		autopilot.drive(body, grid, intent)

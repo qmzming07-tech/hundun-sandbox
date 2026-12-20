@@ -2925,27 +2925,5 @@
         5
       ]
     }
-  },
-  "pending_ids": {
-    "creature.m01_chiji": {
-      "is_mundane": false,
-      "spec": "M01 赤脊甲兽",
-      "note": "C1 数据表（draft-data/creatures.json）未建前的占位登记，id 按第三批美术包；位格按规格书 v0.9 第 4 章（蜕凡初）。美术暂按凡俗表现、未用超凡色。C1 建表后删掉本条。"
-    },
-    "creature.m05_jianfeng": {
-      "is_mundane": false,
-      "spec": "M05 剪风鳐",
-      "note": "C1 数据表（draft-data/creatures.json）未建前的占位登记，id 按第三批美术包；位格按规格书 v0.9 第 4 章（蜕凡初）。美术暂按凡俗表现、未用超凡色。C1 建表后删掉本条。"
-    },
-    "creature.m09_jiling": {
-      "is_mundane": false,
-      "spec": "M09 汲灵螯",
-      "note": "C1 数据表（draft-data/creatures.json）未建前的占位登记，id 按第三批美术包；位格按规格书 v0.9 第 4 章（蜕凡中）。美术暂按凡俗表现、未用超凡色。C1 建表后删掉本条。"
-    },
-    "creature.m13_jingji": {
-      "is_mundane": false,
-      "spec": "M13 晶棘蛰",
-      "note": "C1 数据表（draft-data/creatures.json）未建前的占位登记，id 按第三批美术包；位格按规格书 v0.9 第 4 章（蜕凡中）。美术暂按凡俗表现、未用超凡色。C1 建表后删掉本条。"
-    }
   }
 }
