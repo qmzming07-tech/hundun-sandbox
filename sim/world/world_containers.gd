@@ -5,6 +5,8 @@ extends RefCounted
 ## 每个容器有稳定 ID（世界内唯一，wc_ + 序号）、所在格、物品种类（items 表里带 places.world_container 的条目）
 ## 与一块 ItemContainer。放置与拆除时的材料、保护区与掉落在 B2 接入；这里只管登记、查找与存档。
 ## 横向坐标按世界环绕规整，接缝两侧是同一个容器。
+## 占地（作者 2026-12-20：岩匣 2×1）：cell 为左上角锚点，size 取自物品表 places.size；占地内任何一格都能找到这个容器。
+## 存档写 size；没有 size 的旧条目（2×1 之前放下的岩匣）按 1×1 读入并保持 1×1，不挤占旁边已有的东西。
 
 ## 一个世界容器。
 class Entry extends RefCounted:
@@ -12,11 +14,14 @@ class Entry extends RefCounted:
 	var cell: Vector2i
 	var kind: String
 	var container: ItemContainer
+	## 占地格数（宽、高），锚点为左上角
+	var size := Vector2i.ONE
 
 
 var catalog: ItemCatalog
 var shape: WorldShape
-var _by_cell: Dictionary = {}   # Vector2i -> Entry
+var _by_cell: Dictionary = {}   # 锚点 Vector2i -> Entry
+var _cover: Dictionary = {}     # 占地内每一格 Vector2i -> Entry
 var _next := 1
 
 ## 存档坐标分量的绝对值上限（横向规整前）
@@ -36,8 +41,33 @@ func size() -> int:
 	return _by_cell.size()
 
 
+## cell 所在的容器（占地内任何一格都算）；没有返回 null。
 func at(cell: Vector2i) -> Entry:
-	return _by_cell.get(_key(cell))
+	return _cover.get(_key(cell))
+
+
+## 容器占的全部格子（横向已规整）。
+func cells_of(e: Entry) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for dy in e.size.y:
+		for dx in e.size.x:
+			out.append(_key(e.cell + Vector2i(dx, dy)))
+	return out
+
+
+## 占地 size 能否放在锚点 cell：每格纵向不越界、横向不超过一圈、不与 cover 里已有的格子重叠。返回原因，"" 表示可以。
+func _fit_error(cell: Vector2i, sz: Vector2i, cover: Dictionary) -> String:
+	if sz.x < 1 or sz.y < 1 or sz.x > shape.width_cells:
+		return "占地 %s 不合法" % str(sz)
+	for dy in sz.y:
+		for dx in sz.x:
+			var c := _key(cell + Vector2i(dx, dy))
+			var why := cell_error(c)
+			if why != "":
+				return why
+			if cover.has(c):
+				return "与另一个容器重叠"
+	return ""
 
 
 func entries() -> Array[Entry]:
@@ -70,15 +100,19 @@ static func _coord(v: Variant) -> Variant:
 ## 且不登记、不消耗 ID。
 func create(cell: Vector2i, kind: String) -> Entry:
 	var spec := catalog.world_container_spec(kind)
-	if spec.is_empty() or cell_error(cell) != "" or _by_cell.has(_key(cell)):
+	var sz := catalog.world_footprint(kind)
+	if spec.is_empty() or _fit_error(cell, sz, _cover) != "":
 		return null
 	var e := Entry.new()
 	e.id = "wc_%d" % _next
 	_next += 1
 	e.cell = _key(cell)
 	e.kind = kind
+	e.size = sz
 	e.container = ItemContainer.from_spec(catalog, spec)
 	_by_cell[e.cell] = e
+	for c in cells_of(e):
+		_cover[c] = e
 	return e
 
 
@@ -88,6 +122,8 @@ func remove(cell: Vector2i) -> bool:
 	if e == null or not e.container.is_empty():
 		return false
 	_by_cell.erase(e.cell)
+	for c in cells_of(e):
+		_cover.erase(c)
 	return true
 
 
@@ -109,7 +145,8 @@ func tally() -> Dictionary:
 func to_array() -> Array:
 	var out: Array = []
 	for e in entries():
-		out.append({"id": e.id, "cell": [e.cell.x, e.cell.y], "kind": e.kind, "items": e.container.to_dict()})
+		out.append({"id": e.id, "cell": [e.cell.x, e.cell.y], "size": [e.size.x, e.size.y], "kind": e.kind,
+			"items": e.container.to_dict()})
 	return out
 
 
@@ -118,6 +155,7 @@ func apply_array(list: Variant) -> String:
 	if typeof(list) != TYPE_ARRAY:
 		return "世界容器格式错误"
 	var tmp := {}
+	var cover := {}
 	var next := 1
 	var ids := {}
 	for d: Variant in list:
@@ -141,21 +179,36 @@ func apply_array(list: Variant) -> String:
 		var why := cell_error(cell)
 		if why != "":
 			return "世界容器 %s 的位置越界：%s" % [id, why]
-		if tmp.has(cell):
-			return "世界容器 %s 的位置与另一个容器重叠" % id
 		var kind := str(d.get("kind", ""))
 		var spec := catalog.world_container_spec(kind)
 		if spec.is_empty():
 			return "世界容器 %s 的种类 %s 在当前数据中不是容器" % [id, kind]
+		# 占地：没写 size 的旧条目按 1×1；写了的只能是 1×1（旧岩匣）或物品表当前的占地
+		var sz := Vector2i.ONE
+		if d.has("size"):
+			var sv: Variant = d["size"]
+			if typeof(sv) != TYPE_ARRAY or (sv as Array).size() != 2 or _coord(sv[0]) == null or _coord(sv[1]) == null:
+				return "世界容器 %s 的占地格式错误" % id
+			sz = Vector2i(int(sv[0]), int(sv[1]))
+			if sz != Vector2i.ONE and sz != catalog.world_footprint(kind):
+				return "世界容器 %s 的占地 %s 与物品表不符" % [id, str(sz)]
+		var fit := _fit_error(cell, sz, cover)
+		if fit != "":
+			return "世界容器 %s 的位置不合法：%s" % [id, fit]
 		var e := Entry.new()
 		e.id = id
 		e.cell = cell
 		e.kind = kind
+		e.size = sz
 		e.container = ItemContainer.from_spec(catalog, spec)
 		var err := e.container.apply_dict(d.get("items", {}))
 		if err != "":
 			return "世界容器 %s：%s" % [id, err]
 		tmp[cell] = e
+		for dy in sz.y:
+			for dx in sz.x:
+				cover[_key(cell + Vector2i(dx, dy))] = e
 	_by_cell = tmp
+	_cover = cover
 	_next = next
 	return ""

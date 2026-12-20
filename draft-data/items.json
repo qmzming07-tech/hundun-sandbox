@@ -92,8 +92,8 @@
       "canon": "game_only",
       "category": "placeable",
       "stack": 1,
-      "places": {"kind": "world_container", "support": "floor", "container": {"slots": 20, "holds_containers": true}},
-      "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；B2c1 起可放置与拆除（下方要有实心方块，只拆空的）。"
+      "places": {"kind": "world_container", "size": [2, 1], "support": "floor", "container": {"slots": 20, "holds_containers": true}},
+      "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；B2c1 起可放置与拆除（下方要有实心方块，只拆空的）。占 2×1 格（作者 2026-12-20 按第三批美术 tile.rock_chest 32×16 定；此前放下的 1×1 岩匣读档后保持 1×1）。"
     },
     {
       "id": "item.red_iron_ore",

@@ -118,12 +118,15 @@ const MAX_FACILITY_SIDE := 8
 
 ## 物品放进世界后占几格（世界容器与设施；都不是时为空表示不能放进世界）。
 func world_footprint(id: String) -> Vector2i:
-	if not world_container_spec(id).is_empty():
-		return Vector2i.ONE
-	var f := facility_spec(id)
-	if f.is_empty():
+	var p: Variant = def(id).get("places", {})
+	if typeof(p) != TYPE_DICTIONARY:
 		return Vector2i.ZERO
-	var sz: Array = f.get("size", [1, 1])
+	if world_container_spec(id).is_empty() and facility_spec(id).is_empty():
+		return Vector2i.ZERO
+	# 世界容器与设施都按 places.size 占地（默认 1×1；岩匣 2×1，作者 2026-12-20）
+	var sz: Variant = (p as Dictionary).get("size", [1, 1])
+	if typeof(sz) != TYPE_ARRAY or (sz as Array).size() != 2 or int(sz[0]) < 1 or int(sz[1]) < 1:
+		return Vector2i.ONE
 	return Vector2i(int(sz[0]), int(sz[1]))
 
 
