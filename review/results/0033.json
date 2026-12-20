@@ -1,0 +1,17 @@
+{
+  "packet": "0033",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "#33 de5662f。库存操作使用事务和距离复核。正式面板还需与 B3 的模态规则统一。 联合验证 #36 def7d76 全量 541 例通过，绕星脚本错误 0。未做人工手感验收，合入新主线后需复测。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 538,
+      "issue": "打开正式背包或岩匣后 _physics_process 仅检查 grid，继续 session.step，敌人、世界时间和额度仍推进。_inv_panel.has_mouse 仅限制编辑，B3 的 _journey 守卫也不覆盖此面板。",
+      "suggestion": "将正式面板纳入统一暂停判定，关闭时恢复。用正式面板复跑 B3 的时间、敌人、额度测试，并确认打开时不向世界透传操作。"
+    }
+  ]
+}

@@ -71,6 +71,17 @@ static func covering(inv: Inventory) -> bool:
 	return false
 
 
+## 是否有进行中的事务记下了容器 c（直接作为根，或是某个被记下的叠里的内容）。世界容器（岩匣）被拆除时
+## 登记会注销，外层事务退回时内容只会恢复到脱离世界的对象上，所以拆除前必须检查（审查 0021 F1）。
+static func covering_container(c: ItemContainer) -> bool:
+	if c == null:
+		return false
+	for tx: Variant in _active:
+		if (tx as InventoryTx)._seen.has(c.get_instance_id()):
+			return true
+	return false
+
+
 ## Inventory 改 pending 之前调用：凡是覆盖了它的容器、还没记 pending 的进行中事务，现在补记。
 static func note_pending_change(inv: Inventory) -> void:
 	for tx: Variant in _active:

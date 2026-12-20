@@ -336,6 +336,9 @@ class ArtV12Test(TmpDir):
     def test_extended_fields_bad(self):
         self.assertTrue(self.ext(loop_range=[2, 4]))
         self.assertTrue(self.ext(loop_range=[0, 2], finish_range=[1, 3]))
+        # 审查 0030 F1：区间格式错时报错而不是崩溃
+        self.assertTrue(self.ext(loop_range=[], finish_range=[1, 3]))
+        self.assertTrue(self.ext(loop_range=[0, 1], finish_range="x"))
         self.assertTrue(self.ext(frame_hold=[1, 1, 1]))
         self.assertTrue(self.ext(frame_hold=[1, 0, 1, 1]))
         self.assertTrue(self.ext(hands_px=[17, 0]))

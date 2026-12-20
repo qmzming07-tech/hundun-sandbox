@@ -1,0 +1,47 @@
+{
+  "table": "material_sources",
+  "note": "材料产地（B2c2，ADR 0017，规格书第 3 章“草、凝露和蜕羽设置每处存量上限，离区按时间差补足；建筑占用原产点则暂停，不能顶掉方块”）。产地点不是方块：登记在世界里的一格空气上（随世界档 v7），徒手收取不耗灵机、不占采集额度，只受存量限制。字段：item 产出物品；stock_max 每处存量上限；regen_seconds 补足一件需要的世界时间（秒）；placement 生成位置（surface = 地表上一格，ceiling = 地下空洞的顶下一格，cliff = 地表落差处的岩壁旁，在每段 spacing 列里找第一处落差）；spacing 生成时每隔多少列取一个候选；chance 候选成为产地的概率；min_depth / max_depth 只对 ceiling 有效（相对地表）；min_step 只对 cliff 有效（相邻两列地表高差下限）；safe_spawn 为真时世界保证出生点附近至少有一处。数值为 Claude 提案，试玩再调。",
+  "entries": [
+    {
+      "id": "source.tough_grass",
+      "name_key": "source.tough_grass",
+      "canon": "game_only",
+      "item": "item.tough_grass",
+      "stock_max": 3,
+      "regen_seconds": 120,
+      "placement": "surface",
+      "spacing": 20,
+      "chance": 0.45,
+      "on_tiles": ["tile.weathered_sand", "tile.red_shale"],
+      "safe_spawn": true,
+      "note": "韧草：背风坡，留根再生。采空后留根，按时补足。"
+    },
+    {
+      "id": "source.condensed_dew",
+      "name_key": "source.condensed_dew",
+      "canon": "game_only",
+      "item": "item.condensed_dew",
+      "stock_max": 2,
+      "regen_seconds": 180,
+      "placement": "ceiling",
+      "spacing": 40,
+      "chance": 0.6,
+      "min_depth": 3,
+      "max_depth": 40,
+      "note": "凝露：岩壁滴水处定期凝结，生成在地下空洞的顶下。"
+    },
+    {
+      "id": "source.wind_plume",
+      "name_key": "source.wind_plume",
+      "canon": "game_only",
+      "item": "item.wind_plume",
+      "stock_max": 1,
+      "regen_seconds": 300,
+      "placement": "cliff",
+      "spacing": 12,
+      "chance": 0.35,
+      "min_step": 2,
+      "note": "风翎：风口岩缝的蜕羽，生成在地表落差处的岩壁旁。"
+    }
+  ]
+}

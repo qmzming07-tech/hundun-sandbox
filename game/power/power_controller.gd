@@ -82,7 +82,7 @@ func _init(p_scheduler: FrameBudgetScheduler, p_rank: RankValue, p_feel: CameraF
 
 
 ## 换世界：清空队列、丢弃托举中的地形（旧网格不再使用）。
-func set_world(p_grid: WorldGrid, p_zones: ProtectZones = null) -> void:
+func set_world(p_grid: WorldGrid, p_zones: ProtectZones = null, p_occupied: Callable = Callable()) -> void:
 	zones = p_zones
 	if queue != null:
 		queue.clear()
@@ -103,6 +103,7 @@ func set_world(p_grid: WorldGrid, p_zones: ProtectZones = null) -> void:
 	queue.cell_bag_full.connect(_on_bag_full)
 	lift = TerrainLift.new(grid, actor_rank)
 	lift.cultivation = cultivation
+	lift.occupied = p_occupied
 	lift.cell_resisted.connect(_on_resisted.bind(PowerTier.Tier.RESTRAINED))
 	lift.cell_starved.connect(_on_starved.bind(PowerTier.Tier.RESTRAINED))
 	lift.cell_crushed.connect(_on_crushed)
@@ -317,7 +318,8 @@ func _follow(dt: float, hover: Vector2i, body: Body) -> void:
 		var avoid := Rect2(body.position, body.size)
 		for l: Vector2i in lift.piece.filled():
 			var g := at + l
-			if grid.get_fg(g.x, g.y) != TileRegistry.AIR or lift._overlaps(g, avoid):
+			if grid.get_fg(g.x, g.y) != TileRegistry.AIR or lift._overlaps(g, avoid) \
+					or (lift.occupied.is_valid() and bool(lift.occupied.call(g))):
 				blocked.append(l)
 		lift_view.blocked = blocked
 
