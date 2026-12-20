@@ -4,9 +4,9 @@ extends RefCounted
 ##
 ## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
 ##
-## 文档结构（version 7）：
+## 文档结构（version 8）：
 ## {
-##   "kind": "world", "version": 7,
+##   "kind": "world", "version": 8,
 ##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
 ##   "spawn_x": float | null,        # 世界的全局出生点 x（v2；null 表示按默认位置）
 ##   "world_time": float,            # 世界时间（秒，v2）
@@ -30,7 +30,7 @@ extends RefCounted
 ## 改动超过 SPARSE_LIMIT 格时整块存储。
 
 const KIND := "world"
-const FORMAT_VERSION := 7
+const FORMAT_VERSION := 8
 const DEFAULT_NAME := "荒星"
 const SPARSE_LIMIT := 384
 
@@ -66,6 +66,7 @@ static func migrator() -> SaveMigrator:
 	m.register(4, _v4_to_v5)
 	m.register(5, _v5_to_v6)
 	m.register(6, _v6_to_v7)
+	m.register(7, _v7_to_v8)
 	return m
 
 
@@ -167,6 +168,12 @@ static func _v6_to_v7(doc: Dictionary) -> Dictionary:
 	return doc
 
 
+## v8 新增绑定角色和世界的死亡堆，旧掉落无需改写。
+static func _v7_to_v8(doc: Dictionary) -> Dictionary:
+	doc["version"] = 8
+	return doc
+
+
 static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable, catalog: ItemCatalog = null,
 		source_kinds: Variant = null) -> LoadResult:
 	var r := LoadResult.new()
@@ -174,6 +181,12 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 	if not mig.ok:
 		r.error = mig.error
 		return r
+	# 用原始版本和原始列表检查，避免 v3 补空 drops 掩盖越版字段。
+	if int(doc.version) < 8 and doc.get("drops") is Array:
+		for row: Variant in doc.drops:
+			if row is Dictionary and (row.get("category") == WorldDrops.DEATH or row.has("owner") or row.has("world")):
+				r.error = "旧世界档包含 v8 专用掉落字段"
+				return r
 	var d := mig.doc
 	# v3 起 containers 是必需结构：缺失或类型错不当成“没有箱子”（审查 0010 F3；v2 迁移时补的是明确的空表）
 	if typeof(d.get("containers")) != TYPE_ARRAY:

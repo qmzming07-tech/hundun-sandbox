@@ -16,3 +16,5 @@
 | world_v7.json | 世界档 v7（B2c2） | 2026-12-19 用 B2c2 代码写出：与 v6 样本同一世界，另有韧草产地一处（40, 70，存量 1、进度 30.5 秒）、跨接缝风翎一处（254, 53），已生成过产地 |
 
 更早的版本（角色档 v1–v4、世界档 v1–v2）由 `test_save_migrator.gd`、`test_item_saves.gd` 等用手写文档覆盖。
+
+- world_v8.json：沿用 v7 的产地和普通掉落，另用 leave_stones 写入 c_fixture 的 death.v1 下品灵石 3 枚。
