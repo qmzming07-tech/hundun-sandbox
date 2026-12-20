@@ -211,7 +211,14 @@ func test_world_save_v7_round_trip_and_strict_checks() -> void:
 	e.progress = 12.5
 	s.sources.add(Vector2i(s.grid.shape.width_cells - 1, GROUND - 1), PLUME)
 	var doc := _doc()
-	assert_eq(int(doc["version"]), 7)
+	assert_eq(int(doc["version"]), 8)
+	_check_source_doc(doc)
+	# 无死亡堆的 v8 文档和 v7 产地格式相同，旧版也逐项检查。
+	doc["version"] = 7
+	_check_source_doc(doc)
+
+
+func _check_source_doc(doc: Dictionary) -> void:
 	var r := _load(doc)
 	assert_true(r.ok, r.error)
 	assert_true(r.sources.seeded)
