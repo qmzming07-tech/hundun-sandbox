@@ -11,6 +11,8 @@ const MAX_FX := 1600
 ## 背景墙上的焦痕贴花最多保留多少个（只在本次运行中保留，不进存档）
 const MAX_DECALS := 96
 const SCORCH_ID := "fx.scorch"
+## 焦痕余温（第三批 J 组）：命中时选编号 i，第 i 行 4 帧按 3 fps 播一次（约 1.33 秒），之后换成 fx.scorch 第 i 格
+const SCORCH_GLOW_ID := "fx.scorch_glow"
 const CHARGE_ID := "fx.charge"
 const GUARD_ID := "fx.rank_guard"
 ## 三层防御（第三批 A 组定稿）：护体受击、护体破碎、护体重构（持续段循环 0–5，结束单播 6–7）、
@@ -71,7 +73,7 @@ var _rebuild: ArtClip
 var _rebuild_flip := false
 
 var _fx: Array[Fx] = []
-## 焦痕贴花：[左上角像素, 第几种]，画在背景墙与前景之间（见 _decal_node）
+## 焦痕贴花：[左上角像素, 第几种, 已过秒数, 所在格]，画在背景墙与前景之间（见 _decal_node）
 var _decals: Array = []
 var _decal_node: Node2D
 var _ramps: Dictionary = {}      # 方块序号 -> PackedColorArray（亮度升序）
@@ -200,6 +202,7 @@ func hit_spark(at: Vector2, from_x: float) -> void:
 
 
 ## 背景墙上留一块焦痕（全力一击化尘后、该格还有背景墙时由 PowerController 调用）。cell 为格坐标。
+## 同一编号先播余温行（fx.scorch_glow 第 i 行），播完留下静态焦痕（fx.scorch 第 i 格），两者轮廓一致。
 func scorch(cell: Vector2i) -> void:
 	if art == null or not art.has(SCORCH_ID):
 		return
@@ -208,11 +211,36 @@ func scorch(cell: Vector2i) -> void:
 	for d: Array in _decals:
 		if (d[0] as Vector2).distance_squared_to(tl) < fs.x * fs.x * 0.36:
 			return   # 附近已有焦痕，避免叠成一片
-	_decals.append([tl, _rng.randi_range(0, art.frame_count(SCORCH_ID) - 1)])
+	_decals.append([tl, _rng.randi_range(0, art.frame_count(SCORCH_ID) - 1), 0.0, cell])
 	if _decals.size() > MAX_DECALS:
 		_decals.pop_front()
 	if _decal_node != null:
 		_decal_node.queue_redraw()
+
+
+## 背景墙没了（被破坏）：这一格上的焦痕一并去掉，不悬在空中。
+func forget_scorch(cell: Vector2i) -> void:
+	var n := _decals.size()
+	_decals = _decals.filter(func(d: Array) -> bool: return d[3] != cell)
+	if _decals.size() != n and _decal_node != null:
+		_decal_node.queue_redraw()
+
+
+## 余温还要播多久（秒）。
+func glow_seconds() -> float:
+	if art == null or not art.has(SCORCH_GLOW_ID):
+		return 0.0
+	return float(art.frames_per_row(SCORCH_GLOW_ID)) / maxf(1.0, art.fps(SCORCH_GLOW_ID))
+
+
+## 第 k 块焦痕此刻该画哪张图哪一帧：[素材 id, 帧号]（测试用）。
+func decal_frame(k: int) -> Array:
+	var d: Array = _decals[k]
+	var i := int(d[1])
+	var age := float(d[2])
+	if age < glow_seconds():
+		return [SCORCH_GLOW_ID, art.row_frame(SCORCH_GLOW_ID, i, floori(age * art.fps(SCORCH_GLOW_ID)))]
+	return [SCORCH_ID, i]
 
 
 ## 冲击波，center 为像素坐标。
@@ -255,6 +283,14 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
+	var glowing := false
+	var g := glow_seconds()
+	for d: Array in _decals:
+		if float(d[2]) < g:
+			d[2] = float(d[2]) + delta
+			glowing = true
+	if glowing and _decal_node != null:
+		_decal_node.queue_redraw()
 	if _rebuild != null:
 		_rebuild.advance(delta)
 		if _rebuild.finished():
@@ -321,10 +357,11 @@ static func charge_frame(progress: float, frames: int) -> int:
 func _draw_decals() -> void:
 	if _decals.is_empty():
 		return
-	var tex := art.texture(SCORCH_ID)
-	for d: Array in _decals:
-		var src := art.frame_rect(SCORCH_ID, int(d[1]))
-		_decal_node.draw_texture_rect_region(tex, Rect2(d[0], src.size), src)
+	for k in _decals.size():
+		var f := decal_frame(k)
+		var id := str(f[0])
+		var src := art.frame_rect(id, int(f[1]))
+		_decal_node.draw_texture_rect_region(art.texture(id), Rect2(_decals[k][0], src.size), src)
 
 
 # ---- 内部 ----

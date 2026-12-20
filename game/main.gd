@@ -358,8 +358,16 @@ func _new_world(seed: int) -> void:
 	_say("新世界：种子 %d" % seed)
 
 
+## 背景墙被破坏时去掉那一格的焦痕（第三批 J 组）。
+func _on_grid_cell_changed(x: int, y: int) -> void:
+	if _fx != null and _fx.decal_count() > 0 and Cell.wall(grid.get_cell(x, y)) == 0:
+		_fx.forget_scorch(Vector2i(grid.shape.wrap_x(x), y))
+
+
 ## session 换了网格之后，把表现层接上新网格。
 func _bind_grid() -> void:
+	if not grid.cell_changed.is_connected(_on_grid_cell_changed):
+		grid.cell_changed.connect(_on_grid_cell_changed)
 	session.set_invulnerable(autopilot.active)
 	if _renderer.grid == null:
 		_renderer.setup(grid, scheduler, _tile_art)
@@ -1398,6 +1406,7 @@ func _update_backdrop(render_pos: Vector2) -> void:
 	_cam_unwrapped += grid.shape.delta_x(_cam_last, cx)
 	_cam_last = cx
 	var c := Vector2(_cam_unwrapped * TileSetFactory.TILE_PX, _camera.position.y)
+	_backdrop.sky_seed = grid.world_seed
 	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size)
 
 

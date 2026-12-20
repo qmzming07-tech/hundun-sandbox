@@ -17,6 +17,9 @@ var _art: TileArt
 var _grid: WorldGrid
 var _wall: TileMapLayer
 var _fg: TileMapLayer
+## 大图案的块判定缓存（同一次绘制内复用）
+var _macro_memo: Dictionary = {}
+var _reader: Callable
 
 
 func _init(art: TileArt) -> void:
@@ -62,6 +65,7 @@ func is_painted() -> bool:
 
 ## 绘制 [row_start, row_end) 行。
 func paint_rows(chunk: Chunk, row_start: int, row_end: int) -> void:
+	_macro_memo.clear()
 	for ly in range(row_start, row_end):
 		for lx in SIZE:
 			_apply(chunk.cells, lx, ly)
@@ -74,6 +78,7 @@ func refresh_local(lx: int, ly: int) -> void:
 		return
 	var chunk := _grid.get_chunk(logical.x, logical.y)
 	if chunk != null:
+		_macro_memo.clear()
 		_apply(chunk.cells, lx, ly)
 
 
@@ -121,7 +126,13 @@ func _apply(cells: PackedInt32Array, lx: int, ly: int) -> void:
 		left = _neighbor(cells, lx - 1, ly)
 	if fg != 0:
 		var mask := _art.fg_mask(fg, up, right, down, left)
-		if _art.fg_cells[fg] > 1:
+		var macro: Array = []
+		if mask == TileArt.INNER_MASK and _art.has_macro(fg):
+			macro = _art.macro_cell(fg, _grid.shape.wrap_x(logical.x * SIZE + lx), logical.y * SIZE + ly,
+				_grid.shape.width_cells, _world_reader(), _macro_memo)
+		if not macro.is_empty():
+			_fg.set_cell(p, int(macro[0]), macro[1])
+		elif _art.fg_cells[fg] > 1:
 			_fg.set_cell(p, fg, _art.fg_atlas(fg, mask, _grid.shape.wrap_x(logical.x * SIZE + lx), logical.y * SIZE + ly))
 		else:
 			_fg.set_cell(p, fg, Vector2i.ZERO)
@@ -133,6 +144,23 @@ func _apply(cells: PackedInt32Array, lx: int, ly: int) -> void:
 	else:
 		_fg.erase_cell(p)
 		_wall.set_cell(p, wall, _art.wall_atlas(wall, TileArt.wall_mask(up, right, down, left)))
+
+
+## 按逻辑世界坐标读格值（横向取模）；所在 chunk 未加载或越界返回 UNKNOWN。不触发生成。
+func _world_reader() -> Callable:
+	if not _reader.is_valid():
+		_reader = func(x: int, y: int) -> int:
+			if not _grid.shape.in_bounds_y(y):
+				return TileArt.UNKNOWN
+			var wx := _grid.shape.wrap_x(x)
+			var c := _grid.get_chunk(floori(float(wx) / SIZE), floori(float(y) / SIZE))
+			return TileArt.UNKNOWN if c == null else c.cells[_grid.shape.local_index(wx, y)]
+	return _reader
+
+
+## 测试与调试用：前景格当前用的图集源与格子
+func fg_source_at(lx: int, ly: int) -> int:
+	return _fg.get_cell_source_id(Vector2i(lx, ly))
 
 
 ## 测试与调试用：前景格当前用的图集格子（没有前景时为 (-1, -1)）。

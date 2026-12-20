@@ -137,8 +137,10 @@ func name_index(id: String, key: String, name: String) -> int:
 
 ## 分行帧条（rows / frames_per_row / row_order）：第 row 行的第 i 帧的帧号。
 func row_frame(id: String, row: int, i: int) -> int:
-	var per := int(spec(id).get("frames_per_row", spec(id).get("cols", 1)))
-	return clampi(row, 0, int(spec(id).get("rows", 1)) - 1) * per + clampi(i, 0, per - 1)
+	var per := maxi(1, int(spec(id).get("frames_per_row", spec(id).get("cols", 1))))
+	# 没登记 rows 时按帧数与每行帧数推算（如 fx.scorch_glow：4 列 24 帧 = 6 行）
+	var rows := int(spec(id).get("rows", ceili(float(frame_count(id)) / per)))
+	return clampi(row, 0, rows - 1) * per + clampi(i, 0, per - 1)
 
 
 func frames_per_row(id: String) -> int:

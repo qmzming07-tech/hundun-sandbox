@@ -13,6 +13,8 @@ const PLACEHOLDER_DIR := "res://assets/placeholder"
 const WALL_SUFFIX := "@wall"
 ## 灰盒墙的压暗色。正式墙图集已压暗，不再叠加。
 const WALL_TINT := Color(0.42, 0.40, 0.44)
+## 大图案图集源 id 的起点（普通方块的源 id 就是方块序号，远小于它；TileMapLayer 的源 id 只有 16 位，必须小于 32768）
+const MACRO_SOURCE_BASE := 20000
 ## 没有专门墙图的方块借用哪种墙（第一批素材只画了四种墙）
 const WALL_FALLBACK := {
 	"tile.lingshi_vein.low": "tile.dense_basalt",
@@ -39,6 +41,24 @@ static func build(registry: TileRegistry) -> TileArt:
 			art.wall_cells[i] = _add_source(art.wall_set, i, wall_tex, Color.WHITE)
 		else:
 			art.wall_cells[i] = _add_source(art.wall_set, i, tex, WALL_TINT)
+	# 大图案（第三批 H 组）：<id>@macro3 / @macro2，按 16×16 切格，每幅 n×n 格横排；源 id 另起编号段
+	for i in range(1, registry.size()):
+		var id := registry.id_of(i)
+		for n: int in TileArt.MACRO_LEVELS:
+			var mtex := _texture_or_null("%s/%s@macro%d.png" % [GAME_DIR, id, n])
+			if mtex == null or mtex.get_height() != n * TILE_PX or mtex.get_width() % (n * TILE_PX) != 0:
+				continue
+			var sid := MACRO_SOURCE_BASE + i * 4 + n
+			var src := TileSetAtlasSource.new()
+			src.texture = mtex
+			src.texture_region_size = Vector2i(TILE_PX, TILE_PX)
+			for yy in n:
+				for xx in mtex.get_width() / TILE_PX:
+					src.create_tile(Vector2i(xx, yy))
+			art.fg_set.add_source(src, sid)
+			if not art.macro_src.has(i):
+				art.macro_src[i] = {}
+			art.macro_src[i][n] = [sid, mtex.get_width() / (n * TILE_PX)]
 	for g: Array in CONNECT_GROUPS:
 		var group_id := CONNECT_GROUPS.find(g) + 1
 		for id: String in g:

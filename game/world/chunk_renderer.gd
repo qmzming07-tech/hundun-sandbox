@@ -35,6 +35,8 @@ func bind_grid(p_grid: WorldGrid) -> void:
 	for v: Vector2i in _views.keys():
 		_release(v)
 	grid = p_grid
+	if _art != null:
+		_art.macro_seed = grid.world_seed
 	grid.cell_changed.connect(_on_cell_changed)
 	grid.chunk_loaded.connect(_on_chunk_loaded)
 
@@ -136,9 +138,30 @@ func _release(v: Vector2i) -> void:
 
 
 ## 一格变了：它自己和四个邻格的图集格子都可能要换（邻格可能在别的 chunk 里）。
+## 附近有能铺大图案的方块时，大图案块可能整块变成普通内部块（或反之），重画 MACRO_REACH 以内的格子。
 func _on_cell_changed(x: int, y: int) -> void:
+	if _near_macro_tile(x, y):
+		var r := TileArt.MACRO_REACH
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				_refresh_cell(x + dx, y + dy)
+		return
 	for d: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
 		_refresh_cell(x + d.x, y + d.y)
+
+
+func _near_macro_tile(x: int, y: int) -> bool:
+	if _art == null or _art.macro_src.is_empty():
+		return false
+	for d: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+		var yy := y + d.y
+		if not grid.shape.in_bounds_y(yy):
+			continue
+		var wx := grid.shape.wrap_x(x + d.x)
+		var c := grid.get_chunk(floori(float(wx) / WorldShape.CHUNK_SIZE), floori(float(yy) / WorldShape.CHUNK_SIZE))
+		if c != null and _art.has_macro(c.cells[grid.shape.local_index(wx, yy)] & Cell.INDEX_MASK):
+			return true
+	return false
 
 
 ## 一个 chunk 刚加载：相邻 chunk 朝向它的那一排格子此前把它当作“相连”画的，要按真实内容重画。
@@ -147,18 +170,24 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 	var x0 := coord.x * n
 	var y0 := coord.y * n
 	# 先看四个相邻 chunk 有没有正在显示的视图，没有就什么都不用做（大多数加载都是这样）
+	# 大图案跨 chunk：边上 MACRO_REACH 格以内的块此前因读不到邻格按普通块画，也要重画
+	var depth := TileArt.MACRO_REACH + 1 if _art != null and not _art.macro_src.is_empty() else 1
 	if _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x - 1), coord.y)):
-		for i in n:
-			_refresh_cell(x0 - 1, y0 + i)
+		for k in depth:
+			for i in n:
+				_refresh_cell(x0 - 1 - k, y0 + i)
 	if _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x + 1), coord.y)):
-		for i in n:
-			_refresh_cell(x0 + n, y0 + i)
+		for k in depth:
+			for i in n:
+				_refresh_cell(x0 + n + k, y0 + i)
 	if _by_logical.has(Vector2i(coord.x, coord.y - 1)):
-		for i in n:
-			_refresh_cell(x0 + i, y0 - 1)
+		for k in depth:
+			for i in n:
+				_refresh_cell(x0 + i, y0 - 1 - k)
 	if _by_logical.has(Vector2i(coord.x, coord.y + 1)):
-		for i in n:
-			_refresh_cell(x0 + i, y0 + n)
+		for k in depth:
+			for i in n:
+				_refresh_cell(x0 + i, y0 + n + k)
 
 
 func _refresh_cell(x: int, y: int) -> void:
