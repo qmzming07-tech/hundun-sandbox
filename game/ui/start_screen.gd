@@ -8,13 +8,10 @@ var store: SaveStore
 var _pages: Array[VBoxContainer] = []
 var _chars := ItemList.new()
 var _worlds := ItemList.new()
-var _name := LineEdit.new()
+var _name: LineEdit
 var _seed := LineEdit.new()
 var _size := OptionButton.new()
-var _talent := OptionButton.new()
-var _past := OptionButton.new()
-var _traits: Array[CheckBox] = []
-var _points := Label.new()
+var _creation := CreationPage.new()
 var _summary := Label.new()
 var _error := Label.new()
 var _char_ids := [""]
@@ -48,9 +45,11 @@ func _page(title: String, box: Control) -> VBoxContainer:
 	return col
 
 
+## 0 主页 1 角色列表 2 世界 3 确认 4 新建角色（创角 V1 页面）
 func _show(i: int) -> void:
 	for j in _pages.size():
 		_pages[j].visible = j == i
+	_creation.visible = i == 4
 	_error.text = ""
 
 
@@ -72,6 +71,7 @@ func _list(page: Control, list: ItemList, entries: Array[Dictionary], ids: Array
 func setup(db: SaveStore, options: Dictionary) -> void:
 	store = db
 	rules = options
+	_name = _creation.name_edit
 	layer = 50
 	var bg := ColorRect.new()
 	bg.color = Color("#121c23")
@@ -105,32 +105,9 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 	home.add_child(hint)
 	var role := _page("01    选择角色", layout)
 	_list(role, _chars, db.list("characters"), _char_ids, "角色")
-	var options_box := VBoxContainer.new()
-	role.add_child(options_box)
-	_name.placeholder_text = "姓名（留空为散修）"
-	_name.max_length = 24
-	options_box.add_child(_name)
-	for id: String in OriginPlan.APTITUDE:
-		_talent.add_item("资质    " + _title(id))
-	for id: String in OriginPlan.PAST:
-		_past.add_item("过往    " + _title(id))
-	for select: OptionButton in [_talent, _past]:
-		options_box.add_child(select)
-		select.item_selected.connect(func(_i: int) -> void: _refresh())
-	var row := HFlowContainer.new()
-	options_box.add_child(row)
-	for id: String in OriginPlan.TRAITS:
-		var b := CheckBox.new()
-		b.text = _title(id)
-		b.toggled.connect(func(_on: bool) -> void: _refresh())
-		row.add_child(b)
-		_traits.append(b)
-	options_box.add_child(_points)
-	_chars.item_selected.connect(func(i: int) -> void: options_box.visible = i == 0)
-	_button(role, "选择世界    →", func() -> void:
+	_button(role, "下一步    →", func() -> void:
 		_cid = _char_ids[_chars.get_selected_items()[0]]
-		if _cid != "" or _refresh():
-			_show(2))
+		_show(4 if _cid == "" else 2))
 	_button(role, "返回主菜单", func() -> void: _show(0))
 	var worlds := _page("02    选择世界", layout)
 	_list(worlds, _worlds, db.list("worlds"), _world_ids, "世界")
@@ -143,7 +120,7 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 		_seed.visible = i == 0
 		_size.visible = i == 0)
 	_button(worlds, "核对组合    →", func() -> void: _confirm(_cid, _world_ids[_worlds.get_selected_items()[0]], 2))
-	_button(worlds, "返回角色", func() -> void: _show(1))
+	_button(worlds, "返回角色", func() -> void: _show(4 if _cid == "" else 1))
 	var final_page := _page("03    确认启程", layout)
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -153,39 +130,27 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_error.add_theme_color_override("font_color", Color("#ffb395"))
 	layout.add_child(_error)
+	_creation.setup(options)
+	add_child(_creation)
+	_creation.back_requested.connect(func() -> void: _show(1))
+	_creation.next_requested.connect(func() -> void:
+		_cid = ""
+		_show(2))
 	_defaults()
 	_show(0)
 	fail("\n".join(db.warnings))
 
 
 func _defaults() -> void:
-	_talent.select(0)
-	_past.select(0)
-	for b in _traits:
-		b.button_pressed = false
-	_refresh()
-
-
-func _title(id: String) -> String:
-	return "%s (%+d)" % [rules.options[id][0], rules.options[id][1]]
+	_creation.reset()
 
 
 func plan() -> Array:
-	var ids := [OriginPlan.APTITUDE[_talent.selected], OriginPlan.PAST[_past.selected]]
-	for i in _traits.size():
-		if _traits[i].button_pressed:
-			ids.append(OriginPlan.TRAITS[i])
-	return ids
-
-
-func _refresh() -> bool:
-	var err := OriginPlan.check(plan(), rules)
-	_points.text = err if err != "" else "剩余 %d 点    /    可留点启程" % [int(rules.budget) - OriginPlan.cost(plan(), rules)]
-	return err == ""
+	return _creation.plan()
 
 
 func role_name() -> String:
-	return CharacterSave.DEFAULT_NAME if _name.text.strip_edges().is_empty() else _name.text.strip_edges()
+	return _creation.role_name()
 
 
 func shape() -> WorldShape:

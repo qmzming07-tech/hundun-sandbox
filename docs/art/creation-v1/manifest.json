@@ -1,0 +1,101 @@
+{
+  "format": "creation-preview-v1",
+  "design_size": [
+    1536,
+    864
+  ],
+  "preview_size": [
+    1920,
+    1080
+  ],
+  "layers": {
+    "sky": {
+      "path": "layers/sky.png",
+      "size": [
+        16,
+        360
+      ],
+      "sha256": "8710b00a28a0ecc115d404cc401d2785bb4733cc65ce7626190f1ffdadd770a5"
+    },
+    "moon": {
+      "path": "layers/moon.png",
+      "size": [
+        80,
+        48
+      ],
+      "sha256": "50f5d8dd0cfd9a456627310b0e020fc54047a7ea28156e2c3e024de0aa74cf30"
+    },
+    "stars": {
+      "path": "layers/stars.png",
+      "size": [
+        256,
+        256
+      ],
+      "sha256": "c0145fda530f51bf7d1514f89d0c446ec2022f4ccc952fff9cfbf6df0249c858"
+    },
+    "far": {
+      "path": "layers/far.png",
+      "size": [
+        640,
+        200
+      ],
+      "sha256": "d8c3efab492442c2cc7923ee16d05bc1c943b3cb2bbfbb0f4c71b43adcd61618"
+    },
+    "mid": {
+      "path": "layers/mid.png",
+      "size": [
+        640,
+        160
+      ],
+      "sha256": "15012fedc1d9c50c4564e1bc07fafe0baed8743964cf96cdecdc4c8771d680cc"
+    },
+    "near": {
+      "path": "layers/near.png",
+      "size": [
+        512,
+        128
+      ],
+      "sha256": "1fc2d127d38c14aff8071a016a51a8f8a1915877f6f85039d2775e7237ba21e0"
+    },
+    "brick": {
+      "path": "layers/brick.png",
+      "size": [
+        64,
+        96
+      ],
+      "sha256": "e31df3d9d236657aa26d29d6551421fae500e91a7f14f7d4e7b7a61ed00ac35d"
+    },
+    "sand": {
+      "path": "layers/sand.png",
+      "size": [
+        64,
+        96
+      ],
+      "sha256": "ce6858e2f5c4841ff2e04a85ae3b323dd912056e414318611c37e38ecb4ef021"
+    },
+    "rock": {
+      "path": "layers/rock.png",
+      "size": [
+        64,
+        96
+      ],
+      "sha256": "559041e5676a957398903a9061c1d167672c257aba93efb1d13a06659a6bb668"
+    },
+    "role0": {
+      "path": "layers/role0.png",
+      "size": [
+        56,
+        56
+      ],
+      "sha256": "165450c3ee27891fbd0d4b24cef7c23d8ca4b7359c4a3524916746f5bf64a7e8"
+    },
+    "role1": {
+      "path": "layers/role1.png",
+      "size": [
+        56,
+        56
+      ],
+      "sha256": "03dc686ea6b0edf2066d51fb4e2e12c25fa7858dd06683eb09151c75c2c2e4c0"
+    }
+  }
+}
