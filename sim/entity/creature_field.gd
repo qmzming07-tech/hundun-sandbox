@@ -42,6 +42,11 @@ const VEIN_MIN := 3
 const VEIN_RADIUS := 6
 const SPAWN_TRIES := 10
 
+var spawn_x := INF
+var seen_nest := false
+var surface_at: Callable
+var _safe_radius := 0.0
+var _surface_zones := {}
 var concealed := false
 var boss_warning := false
 var _cooldowns := {}
@@ -67,10 +72,16 @@ var _serial := 0
 
 func _init(p_grid: WorldGrid, p_defs: Array, seed: int = 1) -> void:
 	grid = p_grid
+	if grid.generator is TerrainGenerator:
+		surface_at = (grid.generator as TerrainGenerator).surface_y
 	grid.cell_changed.connect(_terrain_changed)
 	for d: Variant in p_defs:
 		if typeof(d) == TYPE_DICTIONARY:
 			defs.append(d)
+			if d.has("encounter"):
+				_safe_radius = maxf(_safe_radius, float(d.encounter.safe_radius))
+				if d.habitat == "nest":
+					_surface_zones = d.encounter
 	_rng.seed = seed
 
 
@@ -95,12 +106,13 @@ func def_of(id: String) -> Dictionary:
 
 
 ## 在 feet（脚底中点，格）处放一只敌人（测试、演示用）。返回放下的敌人；没有这种敌人时返回 null。
-func spawn_at(id: String, feet: Vector2) -> Creature:
+func spawn_at(id: String, feet: Vector2, natural := false) -> Creature:
 	var d := def_of(id)
 	if d.is_empty():
 		return null
 	_serial += 1
 	var c := Creature.from_def(d, _serial)
+	c.natural = natural
 	c.body.position = Vector2(grid.shape.wrap_xf(feet.x - c.body.size.x * 0.5), feet.y - c.body.size.y - 0.01)
 	if d.has("encounter"):
 		c.encounter = Encounter.new(d, c.body.center())
@@ -121,7 +133,7 @@ func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivat
 	var down := false
 	var warnings := 0
 	for mob in creatures:
-		if mob.encounter != null and mob.encounter.warning():
+		if _warning(mob):
 			warnings += 1
 	for key: String in _cooldowns.keys():
 		_cooldowns[key] -= dt
@@ -131,15 +143,23 @@ func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivat
 	while i < creatures.size():
 		var c := creatures[i]
 		if c.finished() or _too_far(c, player) or not _chunk_loaded(c.body.center()):
+			if c.encounter != null and c.alive():
+				_cooldowns[c.id] = c.encounter.cfg.respawn
 			creatures.remove_at(i)
 			continue
 		var attacked := false
+		var was := _warning(c)
+		var available := warnings < 2 and not boss_warning and not (c.natural and _safe(player.center().x))
 		if c.encounter == null:
-			attacked = c.step(dt, target, grid, _rng)
+			attacked = c.step(dt, target, grid, _rng, available)
 		else:
-			var was := c.encounter.warning()
-			attacked = c.encounter.tick(c, grid, player, dt, concealed, warnings < 2 and not boss_warning)
-			warnings += int(c.encounter.warning()) - int(was)
+			if c.encounter.kind == "nest" and not c.dead and Encounter.offset(grid, c.body.center(), player.center()).length() <= float(c.encounter.cfg.leash):
+				seen_nest = true
+			var alive := c.alive()
+			attacked = c.encounter.tick(c, grid, player, dt, concealed, available)
+			if alive and c.dead:
+				_cooldowns[c.id] = c.encounter.cfg.respawn
+		warnings += int(_warning(c)) - int(was)
 		if attacked and not down:
 			var h := _attack_player(c, player, player_rank, cultivation)
 			out.append(h)
@@ -288,13 +308,26 @@ func _solid(x: int, y: int) -> bool:
 	return grid.is_solid(x, y)
 
 
+func _warning(c: Creature) -> bool:
+	return c.encounter.warning() if c.encounter != null else c.state == Creature.State.ATTACK
+
+
+func _safe(x: float) -> bool:
+	return is_finite(spawn_x) and absf(grid.shape.delta_x(spawn_x, x)) <= _safe_radius
+
+
 func _try_spawn(player: Body) -> void:
+	if _safe(player.center().x):
+		return
 	for d in defs:
 		var habitat := str(d.get("habitat", ""))
 		var id := str(d.get("id", ""))
 		if d.has("encounter"):
 			if not _cooldowns.has(id) and alive_count(id) < int(d.encounter.cap):
 				_spawn_encounter(d, player)
+			continue
+		# 首次地表遭遇留给甲兽。旧灰盒敌人沿用测试场独立生成入口。
+		if is_finite(spawn_x) and not seen_nest:
 			continue
 		if alive_count(id) >= int(CAPS.get(habitat, 0)):
 			continue
@@ -324,8 +357,13 @@ func _spawn_surface(d: Dictionary, player: Body) -> void:
 	for k in n:
 		var fx := float(x) + 0.5 + k * 2.6 * side
 		var fy := _ground_below(floori(fx), y - 3, y + 6)
-		if fy >= 0:
-			spawn_at(str(d["id"]), Vector2(fx, float(fy)))
+		if fy >= 0 and not _safe(fx):
+			if is_finite(spawn_x) and not _surface_zones.is_empty():
+				if not _active_zone(_surface_zones, grid.shape.wrap_x(floori(fx))):
+					continue
+				if surface_at.is_valid() and absi(fy - int(surface_at.call(floori(fx)))) > int(_surface_zones.max_depth):
+					continue
+			spawn_at(str(d["id"]), Vector2(fx, float(fy)), true)
 
 
 ## 在 [y0, y1] 里找 x 列的第一格地面，返回地面格的 y（敌人脚底贴在它上沿）；找不到返回 -1。
@@ -353,9 +391,9 @@ func _spawn_vein_cave(d: Dictionary, player: Body) -> void:
 			for xx in range(x - w / 2, x - w / 2 + w):
 				if _solid(xx, yy):
 					fits = false
-		if not fits or count_veins(Vector2i(x, gy), VEIN_RADIUS, VEIN_MIN) < VEIN_MIN:
+		if _safe(x) or not fits or count_veins(Vector2i(x, gy), VEIN_RADIUS, VEIN_MIN) < VEIN_MIN:
 			continue
-		spawn_at(str(d["id"]), Vector2(float(x) + 0.5, float(gy)))
+		spawn_at(str(d["id"]), Vector2(float(x) + 0.5, float(gy)), true)
 		return
 
 
@@ -394,13 +432,19 @@ func _spawn_encounter(d: Dictionary, player: Body) -> void:
 		var side := 1 if _rng.randf() < 0.5 else -1
 		var x := floori(player.center().x + side * _rng.randf_range(MIN_SPAWN_DIST, MAX_SPAWN_DIST))
 		var y := floori(player.center().y)
+		if d.habitat == "air":
+			y += int(d.encounter.altitude)
 		var base := _ground_below(x, y - 20, y + 20)
 		if base < 0:
 			continue
+		if not _habitat(d, x, base):
+			continue
 		var feet := Vector2(x + 0.5, base)
 		if d.habitat == "air":
-			feet.y -= 6
+			feet.y -= float(d.encounter.altitude)
 		if d.habitat == "wall":
+			if not _cell_loaded(x - 1, base - 1) or not _cell_loaded(x + 1, base - 1):
+				continue
 			if not _solid(x - 1, base - 1) and not _solid(x + 1, base - 1):
 				continue
 		var left := floori(feet.x - size.x * 0.5)
@@ -410,8 +454,50 @@ func _spawn_encounter(d: Dictionary, player: Body) -> void:
 			for row in range(floori(feet.y - size.y - 0.01), int(feet.y)):
 				if _solid(col, row):
 					free = false
-			if d.habitat in ["nest", "pool"] and not _solid(col, base):
+			if d.habitat in ["nest", "pool"] and (not _cell_loaded(col, base) or not _solid(col, base)):
 				free = false
 		if free:
-			spawn_at(d.id, feet)
+			spawn_at(d.id, feet, true)
 			return
+
+
+## 同一列的栖息带固定，离开后重返不会重掷。平面测试世界默认露天。
+func _active_zone(cfg: Dictionary, wx: int) -> bool:
+	var zone := floori(float(wx) / float(cfg.zone_width))
+	return ChunkGenerator.mix32(grid.world_seed, zone) % 100 < int(cfg.zone_chance)
+
+
+func _habitat(d: Dictionary, x: int, base: int) -> bool:
+	var cfg: Dictionary = d.encounter
+	var wx := grid.shape.wrap_x(x)
+	if _safe(wx + 0.5) or not _cell_loaded(wx, base):
+		return false
+	if not _active_zone(cfg, wx):
+		return false
+	var surface := int(surface_at.call(wx)) if surface_at.is_valid() else base
+	return _suitable(d, wx, base, base - surface)
+
+
+func _suitable(d: Dictionary, wx: int, base: int, depth: int) -> bool:
+	var cfg: Dictionary = d.encounter
+	match d.habitat:
+		"nest":
+			if absi(depth) > int(cfg.max_depth):
+				return false
+			for dir: int in [-1, 1]:
+				var other := wx + dir * int(cfg.relief) * 2
+				var y := _ground_below(other, base - 6, base + 7)
+				if y >= 0 and _cell_loaded(other, y) and absi(y - base) >= int(cfg.relief):
+					return true
+		"air":
+			return seen_nest and depth <= 0 and _cell_loaded(wx, base - int(cfg.altitude))
+		"wall":
+			return depth >= int(cfg.min_depth) and count_veins(Vector2i(wx, base), int(cfg.vein_radius), 1) > 0
+		"pool":
+			if depth < int(cfg.min_depth):
+				return false
+			for col in range(wx - int(cfg.water_radius), wx + int(cfg.water_radius) + 1):
+				if not _cell_loaded(col, base) or not _solid(col, base) or _solid(col, base - 1):
+					return false
+			return true
+	return false

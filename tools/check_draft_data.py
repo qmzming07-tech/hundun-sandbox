@@ -49,6 +49,21 @@ def check_encounter(e: dict) -> list[str]:
                       (e, ("max_hp", "attack_damage", "aggro_range", "attack_range", "attack_cooldown", "walk_speed"))]:
         if any(not _num(obj.get(k)) or not 0 < obj[k] < 10000 for k in keys):
             return bad
+    limits = {"safe_radius": (1, 500), "zone_width": (16, 512), "zone_chance": (1, 100),
+              "disengage": (1, 5), "return_margin": (0, 5), "pullup_mult": (1, 10)}
+    limits.update({
+        "nest": {"max_depth": (0, 10), "relief": (1, 20)},
+        "air": {"altitude": (4, 50)},
+        "pool": {"min_depth": (4, 200), "emit_x": (0, 3), "emit_y": (-3, 3),
+                 "ripple_above": (0, 3), "ripple_below": (0, 3)},
+        "wall": {"min_depth": (4, 200), "vein_radius": (1, 20), "emit_x": (0, 3),
+                 "emit_y": (-3, 3), "fan": (0.01, 1.57), "tremor": (0.1, 8), "detach_delay": (0.1, 10)}
+    }[e["habitat"]])
+    for key, (lo, hi) in limits.items():
+        if not _num(cfg.get(key)) or not lo <= cfg[key] <= hi:
+            return bad
+        if key in ("zone_width", "zone_chance", "vein_radius", "altitude", "relief") and type(cfg[key]) is not int:
+            return bad
     return [] if cfg["leash"] >= e["aggro_range"] and e.get("rank") else bad
 
 

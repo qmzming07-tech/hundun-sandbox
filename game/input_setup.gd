@@ -11,7 +11,7 @@ const KEYS := {
 	"jump": [KEY_SPACE],
 	"toggle_fly": [KEY_F],
 	"boost": [KEY_SHIFT],
-	"conceal": [KEY_CTRL],
+	"conceal": [KEY_H],
 	"bestiary": [KEY_J],
 	"cycle_tile": [KEY_Q],
 	"save_game": [KEY_F5],

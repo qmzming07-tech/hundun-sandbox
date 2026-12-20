@@ -95,12 +95,12 @@ func refresh_pool(g: WorldGrid) -> void:
 func _fire(c: Creature, g: WorldGrid) -> void:
 	var origin := c.body.center()
 	if kind == "pool":
-		origin = c.body.feet() + Vector2(18 * c.facing, -19) / 16.0
+		origin = c.body.feet() + Vector2(float(cfg.emit_x) * c.facing, cfg.emit_y)
 	else:
-		origin += Vector2((11.0 / 16.0 - c.body.size.x * 0.5) * side, 0)
+		origin += Vector2(float(cfg.emit_x) * side, cfg.emit_y)
 	if not clear_line(g, c.body.center(), origin):
 		return
-	for angle: float in ([-0.46, 0.0, 0.46] if kind == "wall" else [0.0]):
+	for angle: float in ([-float(cfg.fan), 0.0, float(cfg.fan)] if kind == "wall" else [0.0]):
 		shots.append([origin, aim.rotated(angle), float(c.def.attack_range)])
 
 
@@ -161,13 +161,13 @@ func tick(c: Creature, g: WorldGrid, player: Body, dt: float, hidden: bool, avai
 		c.attack_cd = float(cfg.wake)
 		# 拆掉附着块后短暂休眠，若仍无附着则退出本地遭遇，不发战利品。
 		detached += dt
-		if detached >= float(cfg.wake) * 3:
+		if detached >= float(cfg.detach_delay):
 			c.kill()
 		return hit
 	detached = 0.0
 	if phase in ["stun", "pullup", "burst", "shoot"]:
 		if phase == "pullup":
-			b.velocity.y = -float(c.def.walk_speed) * 2
+			b.velocity.y = -float(c.def.walk_speed) * float(cfg.pullup_mult)
 			BodyPhysics.step(b, g, dt)
 		if elapsed >= float(cfg.recovery):
 			change(rest())
@@ -175,7 +175,7 @@ func tick(c: Creature, g: WorldGrid, player: Body, dt: float, hidden: bool, avai
 	if kind == "nest" and phase == "charge" and not solid(g, b.feet() + Vector2(0, 0.1)):
 		change("stun")
 		return hit
-	if back.length() > float(cfg.leash) or to_player.length() > float(cfg.leash) * 1.5:
+	if back.length() > float(cfg.leash) or to_player.length() > float(cfg.leash) * float(cfg.disengage):
 		change(rest())
 		if kind != "wall":
 			_move(c, g, back, dt)
@@ -208,23 +208,23 @@ func tick(c: Creature, g: WorldGrid, player: Body, dt: float, hidden: bool, avai
 					_fire(c, g)
 		return hit
 	# 追击结束先脱离，回到巢区才允许下一轮起手。
-	if kind in ["air", "nest"] and back.length() > float(cfg.patrol) + 0.5:
+	if kind in ["air", "nest"] and back.length() > float(cfg.patrol) + float(cfg.return_margin):
 		change(rest())
 		_move(c, g, back, dt)
 		return hit
 	var dist := to_player.length()
 	var local := offset(g, home, player.feet())
-	var ripple := wet and local.y >= -1 and local.y <= 0.65 and local.x >= water_span.x - 0.5 and local.x <= water_span.y + 0.5 and player.velocity.length() > 0.1
+	var ripple := wet and local.y >= -float(cfg.ripple_above) and local.y <= float(cfg.ripple_below) and local.x >= water_span.x - 0.5 and local.x <= water_span.y + 0.5 and player.velocity.length() > 0.1
 	var sensed := EncounterRule.resolve_dict({"habitat": kind, "hidden": hidden, "ripple": ripple,
-		"tremor": wave > 0 or dist < 2.5, "clear": clear_line(g, pos, player.center()),
+		"tremor": wave > 0 or (kind == "wall" and dist < float(cfg.tremor)), "clear": clear_line(g, pos, player.center()),
 		"in_range": dist <= float(c.def.aggro_range) and (kind != "wall" or to_player.x * side >= 0),
 		"available": available and c.attack_cd <= 0 and shots.is_empty()})
 	if sensed.warn:
 		aim = to_player.normalized() if dist > 0 else Vector2.RIGHT
 		if kind == "pool":
-			var muzzle := b.feet() + Vector2(18 * signf(aim.x), -19) / 16.0
+			var muzzle := b.feet() + Vector2(float(cfg.emit_x) * signf(aim.x), cfg.emit_y)
 			var line := offset(g, muzzle, player.center())
-			if absf(to_player.x) > 1.2:
+			if absf(to_player.x) > float(cfg.emit_x):
 				aim = line.normalized()
 		c.facing = -1 if aim.x < 0 else 1
 		if kind == "nest":

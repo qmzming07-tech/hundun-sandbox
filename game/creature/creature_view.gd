@@ -49,6 +49,8 @@ func _draw() -> void:
 			_draw_formal(c, rect)
 		else:
 			_draw_creature(c, rect)
+		if c.encounter != null:
+			_warning(c.encounter, rect)
 	if art != null and Input.is_action_pressed("bestiary"):
 		_book()
 
@@ -169,12 +171,6 @@ func _draw_formal(c: Creature, rect: Rect2) -> void:
 		var dust := "fx.charge_dust"
 		_sprite(dust, at - Vector2(11 * c.facing, 0), int(ai.elapsed * art.fps(dust)) % art.frame_count(dust), c.facing)
 	_sprite(id, at, clip.frame, c.facing)
-	if ai.warning():
-		var center := rect.get_center()
-		var visible := get_canvas_transform().affine_inverse() * get_viewport_rect()
-		var mark := center.clamp(visible.position + Vector2.ONE * 15, visible.end - Vector2.ONE * 15)
-		draw_arc(mark, 12, -PI * 0.5, TAU * clampf(duration * art.fps(id) / clip.count(), 0, 1) - PI * 0.5, 24, Color("#ffcd80"), 2)
-		draw_line(mark, mark + ai.aim * 25, Color("#ffe1a0"), 2)
 	for shot in ai.shots:
 		var p := rect.get_center() + Encounter.offset(field.grid, c.body.center(), shot[0]) * TILE
 		var fx := "fx.water_spike" if ai.kind == "pool" else "fx.crystal_spike"
@@ -200,3 +196,12 @@ func _book() -> void:
 			draw_string(ThemeDB.fallback_font, at + Vector2(0, 88), data.text(id), HORIZONTAL_ALIGNMENT_CENTER, 96, 15, BONE)
 		x += 112
 	draw_set_transform(Vector2.ZERO)
+
+
+func _warning(ai: Encounter, rect: Rect2) -> void:
+	if ai.warning():
+		var center := rect.get_center()
+		var visible := get_canvas_transform().affine_inverse() * get_viewport_rect()
+		var mark := center.clamp(visible.position + Vector2.ONE * 15, visible.end - Vector2.ONE * 15)
+		draw_arc(mark, 12, -PI * 0.5, TAU * clampf(ai.elapsed / float(ai.cfg.wake if ai.phase == "wake" else ai.cfg.windup), 0, 1) - PI * 0.5, 24, Color("#ffcd80"), 2)
+		draw_line(mark, mark + ai.aim * 25, Color("#ffe1a0"), 2)

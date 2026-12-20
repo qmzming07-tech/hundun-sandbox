@@ -325,8 +325,42 @@ func test_encounter_seam_and_air_wall() -> void:
 
 
 func test_encounter_spawn_never_on_player() -> void:
-	for x in range(0, grid.shape.width_cells, 5):
+	# 分阶段布置地表坡、空域、地下底床与矿壁，不再要求荒漠平地四种同刷。
+	for index in field.defs.size():
+		field.defs[index] = field.defs[index].duplicate(true)
+		var d := field.defs[index]
+		if d.has("encounter"):
+			d.encounter.zone_chance = 100
+	for x in range(0, grid.shape.width_cells, 7):
 		_block(x)
+		for y in range(57, 61):
+			grid.set_cell(x, y, 0)
+	for i in 25:
+		field._try_spawn(player)
+	assert_eq(field.alive_count("creature.m01_chiji"), 1)
+	assert_eq(field.alive_count("creature.m05_jianfeng"), 0)
+	for c in field.creatures:
+		if c.id == "creature.m01_chiji":
+			var old := player.position
+			player.position = c.body.position + Vector2(5, 0)
+			field.enabled = false
+			_run(0.02)
+			player.position = old
+			field.enabled = true
+			break
+	assert_true(field.seen_nest)
+	for i in 25:
+		field._try_spawn(player)
+	field.surface_at = func(_x: int) -> int: return GROUND - 20
+	var vein := SimFixture.registry().index_of("tile.lingshi_vein.low")
+	field.vein_tiles = {vein: true}
+	for x in grid.shape.width_cells:
+		grid.set_cell(x, GROUND, Cell.pack(vein, 0))
+	for i in 25:
+		field._try_spawn(player)
+	for x in range(0, grid.shape.width_cells, 7):
+		for y in range(57, GROUND):
+			grid.set_cell(x, y, 0)
 	for i in 25:
 		field._try_spawn(player)
 	for id in ["m01_chiji", "m05_jianfeng", "m09_jiling", "m13_jingji"]:
@@ -349,3 +383,61 @@ func test_encounter_drop_once_and_respawn_delay() -> void:
 	field._try_spawn(player)
 	assert_eq(field.alive_count(mob.id), 0)
 	assert_eq(cult.inventory.count(ore), before + 1)
+
+
+func test_encounter_quiet_start_and_desert() -> void:
+	field.spawn_x = player.center().x
+	for i in 20:
+		field._try_spawn(player)
+	assert_eq(field.creatures.size(), 0)
+	field.spawn_at("creature.sand_crawler", player.feet(), true).attack_cd = 0
+	assert_eq(_run(0.1).size(), 0)
+	field.clear()
+	field.spawn_x = 0
+	assert_true(field._safe(grid.shape.width_cells - 3))
+	for i in 20:
+		field._try_spawn(player)
+	assert_eq(field.creatures.size(), 0)
+	var pool := field.def_of("creature.m09_jiling")
+	var wall := field.def_of("creature.m13_jingji")
+	assert_false(field._suitable(pool, 50, GROUND, 0))
+	assert_false(field._suitable(wall, 50, GROUND, 25))
+	assert_true(field._suitable(pool, 50, GROUND, 25))
+	grid.set_cell(51, GROUND, 0)
+	assert_false(field._suitable(pool, 50, GROUND, 25))
+
+
+func test_encounter_boost_pass_does_not_hit_from_behind() -> void:
+	for id in ["m01_chiji", "m05_jianfeng"]:
+		for speed: float in [30.0, 100.0]:
+			field.clear()
+			player.position.x = 78
+			player.velocity.x = speed
+			var mob := _sample(id, 100, 60 if id == "m05_jianfeng" else 64)
+			var starts := 0
+			var hits := 0
+			for frame in 75:
+				player.position.x += speed / 60
+				var before := mob.encounter.warning()
+				hits += field.step(1.0 / 60, player, rank, cult).size()
+				if mob.encounter.warning() and not before:
+					starts += 1
+			assert_eq(starts, 1, id)
+			assert_eq(hits, 0, id)
+
+
+func test_encounter_detach_cooldown_and_legacy_warning_budget() -> void:
+	_block(94)
+	var mob := _sample("m13_jingji", 95.5)
+	grid.set_cell(94, 63, 0)
+	_run(1.7)
+	assert_true(mob.dead)
+	assert_true(field._cooldowns.has(mob.id))
+	assert_eq(field.killed, 0)
+	field.clear()
+	for i in 3:
+		field.spawn_at("creature.sand_crawler", player.feet()).attack_cd = 0
+	field.boss_warning = true
+	assert_eq(_run(0.05).size(), 0)
+	field.boss_warning = false
+	assert_eq(_run(0.05).size(), 2)

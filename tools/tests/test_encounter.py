@@ -10,4 +10,4 @@ class TestEncounter(unittest.TestCase):
         for row in rows[-4:]:
             self.assertFalse(check_encounter(row))
             for key in row["encounter"]:
-                self.assertTrue(check_encounter(dict(row, encounter={**row["encounter"], key: -1})))
+                self.assertTrue(check_encounter(dict(row, encounter={**row["encounter"], key: -10001})))
