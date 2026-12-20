@@ -756,6 +756,11 @@ func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = 
 	if not (is_finite(l) and is_finite(v) and is_finite(g)):
 		return "修行状态不是有限数"
 	var ids: Variant = d.get("origin_v1", ["plain", "unknown"])
+	if not ids is Array:
+		return "出身应为字符串数组"
+	for value: Variant in ids:
+		if not value is String:
+			return "出身应为字符串数组"
 	if params.has("origin"):
 		var why := OriginPlan.check(ids, params.origin)
 		if why != "":

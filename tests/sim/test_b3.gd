@@ -163,3 +163,15 @@ func test_other_character_altar_is_selectable_and_usable() -> void:
 	assert_ne(pos, null)
 	assert_true(s.respawn(a, altar.id))
 	assert_eq(a.body.position, pos)
+
+
+func test_bad_origin_without_origin_rules_is_rejected() -> void:
+	var c := a.cultivation
+	c.params = c.params.duplicate(true)
+	c.params.erase("origin")
+	var before := c.to_dict()
+	for invalid: Variant in ["plain", ["plain", 3], null]:
+		var bad := before.duplicate(true)
+		bad.origin_v1 = invalid
+		assert_ne(c.apply_dict(bad), "")
+		assert_eq(c.to_dict(), before)

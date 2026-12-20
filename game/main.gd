@@ -639,28 +639,27 @@ func _save_screenshot(path: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _journey != null and not _journey.retrying_save and session.fallen == null and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_I)):
+	if _journey != null and not _journey.retrying_save and session.fallen == null and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_pack")):
 		_close_journey()
 		return
 	if _start_screen != null or _journey != null:
 		return
 	if grid == null:
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F2 and not autopilot.active:
-			if _save_game():
-				_clear_strokes()
-				_show_start_screen()
-			return
-		if event.keycode == KEY_I and not _build.active():
-			_open_pack()
-			return
-		if event.keycode == KEY_P and not _build.active():
-			_open_gather()
-			return
-		if event.keycode == KEY_O and not _build.active():
-			_open_chest(_mouse_cell())
-			return
+	if event.is_action_pressed("return_start") and not autopilot.active:
+		if _save_game():
+			_clear_strokes()
+			_show_start_screen()
+		return
+	if event.is_action_pressed("toggle_pack") and not _build.active():
+		_open_pack()
+		return
+	if event.is_action_pressed("open_gather") and not _build.active():
+		_open_gather()
+		return
+	if event.is_action_pressed("open_chest") and not _build.active():
+		_open_chest(_mouse_cell())
+		return
 	if _build.active() and _build_input(event):
 		return
 	if event.is_action_pressed("break_block"):

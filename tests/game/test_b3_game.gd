@@ -213,3 +213,13 @@ func test_personal_route_preserves_table_and_busy_panel() -> void:
 	assert_eq(main.power.gather_presets, original)
 	main._journey.closed.emit()
 	_cleanup()
+
+
+func test_b3_input_defaults() -> void:
+	var defaults := {"toggle_pack": KEY_I, "open_chest": KEY_O, "open_gather": KEY_P, "return_start": KEY_F2}
+	for action: String in defaults:
+		var event := InputEventKey.new()
+		event.physical_keycode = defaults[action]
+		event.pressed = true
+		assert_true(event.is_action_pressed(action), action)
+	_cleanup()
