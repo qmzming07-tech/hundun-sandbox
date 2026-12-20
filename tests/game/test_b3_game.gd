@@ -192,3 +192,24 @@ func test_modal_pauses_world_enemy_and_quota_until_closed() -> void:
 		assert_true(mob.immune_left < 1.0)
 		assert_true(main.cultivation.quota.value > 0.0)
 	_cleanup()
+
+
+func test_personal_route_preserves_table_and_busy_panel() -> void:
+	main.power.gather_presets = main.power.gather_presets.duplicate(true)
+	main.power.gather_presets.restrained.refine = [LAMP]
+	var original: Dictionary = main.power.gather_presets.duplicate(true)
+	for enabled: bool in [true, false]:
+		main._open_gather()
+		main._journey.route_changed.emit(enabled)
+		assert_eq(main.power.gather_presets, original)
+		var effective: Array = main.power.queue.presets.restrained.refine
+		assert_true(effective.has(LAMP))
+		assert_eq(effective.has("category:lingshi"), enabled)
+	main._open_gather()
+	main.power.queue._schedule(10.0, Vector2i.ZERO, 0, 1)
+	main._journey.route_changed.emit(true)
+	assert_true(main._journey._note.text.contains("作业未清，暂不能切换"))
+	assert_false(main.cultivation.refine_stones)
+	assert_eq(main.power.gather_presets, original)
+	main._journey.closed.emit()
+	_cleanup()

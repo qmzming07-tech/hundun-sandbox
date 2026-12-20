@@ -253,7 +253,13 @@ func gather(preview: String, refine: bool, busy: bool) -> void:
 	_note.text = "采集    /    当前指向\n\n" + (preview if preview != "" else "没有可预览的目标")
 	_note.text += "\n\n收敛档    ·    " + ("灵石就地炼化，灵机满时留原块" if refine else "灵石收入随身包，包满留原块")
 	if busy:
-		_note.text += "\n已有采集操作排队，结束后可修改。"
+		show_busy()
 	else:
 		_button("改为收入随身包" if refine else "改为就地炼化灵石", func() -> void: route_changed.emit(not refine))
 	_button("关闭    Esc", func() -> void: closed.emit())
+
+
+func show_busy() -> void:
+	const BUSY := "作业未清，暂不能切换"
+	if not _note.text.ends_with(BUSY):
+		_note.text += "\n" + BUSY

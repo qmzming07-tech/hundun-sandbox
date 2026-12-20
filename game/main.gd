@@ -356,8 +356,8 @@ func _bind_grid() -> void:
 		_renderer.bind_grid(grid)
 	power.creatures = creatures
 	power.world_drops = session.world_drops
-	_sync_route()
 	power.set_world(grid, session.zones, session.occupied)
+	_sync_route()
 	_drops_view.drops = session.world_drops
 	_drops_view.shape = grid.shape
 	_facility_view.facilities = session.facilities
@@ -1045,9 +1045,16 @@ func _open_pack() -> void:
 
 
 func _sync_route() -> void:
-	var preset: Dictionary = power.gather_presets["restrained"].duplicate(true)
-	preset["refine"] = ["category:lingshi"] if cultivation.refine_stones else []
-	power.gather_presets["restrained"] = preset
+	# 预览和执行共用队列副本，角色切换时从未修改的表重新派生。
+	var presets: Dictionary = power.gather_presets.duplicate(true)
+	var refine: Array = presets["restrained"]["refine"]
+	for item: String in session.catalog.ids():
+		if session.catalog.category(item) == "lingshi":
+			refine.erase(item)
+	refine.erase("category:lingshi")
+	if cultivation.refine_stones:
+		refine.append("category:lingshi")
+	power.queue.presets = presets
 
 
 func _open_gather() -> void:
@@ -1058,9 +1065,11 @@ func _open_gather() -> void:
 	_journey.gather(preview, cultivation.refine_stones, power.queue.pending() > 0)
 	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
 	_journey.route_changed.connect(func(enabled: bool) -> void:
-		if power.queue.pending() == 0:
-			cultivation.set_refine_stones(enabled)
-			_sync_route()
+		if power.queue.pending() > 0:
+			_journey.show_busy()
+			return
+		cultivation.set_refine_stones(enabled)
+		_sync_route()
 		_close_journey())
 
 
