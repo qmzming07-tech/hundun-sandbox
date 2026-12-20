@@ -92,8 +92,8 @@
       "canon": "game_only",
       "category": "placeable",
       "stack": 1,
-      "places": {"kind": "world_container", "container": {"slots": 20, "holds_containers": true}},
-      "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；放置与拆除在 B2 接入。"
+      "places": {"kind": "world_container", "support": "floor", "container": {"slots": 20, "holds_containers": true}},
+      "note": "岩匣（R08），放下后成为留在当前世界的容器。20 格为 Claude 提案；B2c1 起可放置与拆除（下方要有实心方块，只拆空的）。"
     },
     {
       "id": "item.red_iron_ore",
@@ -103,7 +103,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "赤铁矿（规格书材料表：砾石坡矿脉），用于 R02 赤铁锭。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "赤铁矿（规格书材料表：砾石坡矿脉），用于 R02 赤铁锭。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
     },
     {
       "id": "item.xuan_sand",
@@ -113,7 +113,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "玄砂（深岩夹层、枯河床），用于 R03 玻璃、R11 腰带。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "玄砂（深岩夹层、枯河床），用于 R03 玻璃、R11 腰带。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
     },
     {
       "id": "item.tough_grass",
@@ -123,7 +123,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "韧草（背风坡，留根再生），用于 R04 灵蚕丝、R16 归元丹。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "韧草（背风坡，留根再生），用于 R04 灵蚕丝、R16 归元丹。B2c2 起世界里有再生产地点（draft-data/sources.json），徒手收取。"
     },
     {
       "id": "item.spirit_silk",
@@ -143,7 +143,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "凝露（岩壁滴水处定期凝结），用于 R05 潮珠、R16 归元丹。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "凝露（岩壁滴水处定期凝结），用于 R05 潮珠、R16 归元丹。B2c2 起世界里有再生产地点（draft-data/sources.json），徒手收取。"
     },
     {
       "id": "item.amethyst",
@@ -153,7 +153,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "紫晶（晶洞天然矿），用于 R14 观脉盘、R15 储物袋。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "紫晶（晶洞天然矿），用于 R14 观脉盘、R15 储物袋。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
     },
     {
       "id": "item.wind_plume",
@@ -163,7 +163,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "风翎（风口岩缝的蜕羽），用于 R12 逐风履。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "风翎（风口岩缝的蜕羽），用于 R12 逐风履。B2c2 起世界里有再生产地点（draft-data/sources.json），徒手收取。"
     },
     {
       "id": "item.hard_thorn",
@@ -173,7 +173,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "硬棘（砾石坡枯棘），用于 R09 星砂冠、R13 引锋剑。世界产地在 B2b 接入（需设定仓库新增方块或再生采集点），目前只能用调试键 F6 取得。"
+      "note": "硬棘（砾石坡枯棘），用于 R09 星砂冠、R13 引锋剑。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
     },
     {
       "id": "item.tide_pearl",
@@ -213,7 +213,8 @@
       "stack": 20,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "引灵灯（R06），放置后照亮，不承担感知功能。放置与照明在 B2b 接入（设施登记）。"
+      "places": {"kind": "facility", "size": [1, 1], "support": "floor", "light": {"radius": 7}},
+      "note": "引灵灯（R06），放置后照亮，不承担感知功能。B2c1 起放置为设施（1×1，照亮半径 7 格为提案值）。"
     },
     {
       "id": "item.rest_altar",
@@ -223,7 +224,8 @@
       "stack": 1,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "归息台（R07），设重生点，不传送。放置在 B2b、重生点在 B3 接入。"
+      "places": {"kind": "facility", "size": [2, 1], "support": "floor", "respawn": true},
+      "note": "归息台（R07），设重生点，不传送。B2c1 起放置为设施（2×1）并登记为重生点，死亡时选择在 B3 接入。"
     },
     {
       "id": "item.star_sand_crown",

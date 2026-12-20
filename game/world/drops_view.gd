@@ -22,6 +22,8 @@ const STREAK_ID := "fx.pickup_streak"
 const FLASH_ID := "fx.pickup_flash"
 const FULL_ID := "fx.drop.full"
 
+var character_id := ""
+var world := ""
 var drops: WorldDrops
 var shape: WorldShape
 var art: ArtManifest
@@ -48,7 +50,8 @@ func advance(delta: float) -> void:
 	var now := {}
 	if drops != null and shape != null:
 		for e in drops.entries():
-			now[e.id] = [_pile_px(e.cell), e.total(), e.category]
+			if visible_to_me(e):
+				now[e.id] = [_pile_px(e.cell), e.total(), e.category]
 	for id: String in _prev:
 		var before: Array = _prev[id]
 		var after_total := int((now[id] as Array)[1]) if now.has(id) else 0
@@ -103,6 +106,11 @@ func _start_flash(row: String) -> void:
 	_flashes.append([ArtClip.new(art, FLASH_ID), row])
 
 
+## 死亡掉落（B3）只给它的主人在原世界看见；其余掉落人人可见。
+func visible_to_me(e: WorldDrops.Entry) -> bool:
+	return e.category != WorldDrops.DEATH or (character_id == e.owner and world == e.world)
+
+
 ## 一堆用哪张图：灵石、材料 10 件起用大堆，其余类别都是包裹。
 static func pile_id(category: String, total: int) -> String:
 	match category:
@@ -128,6 +136,8 @@ func _draw() -> void:
 		_draw_box_piles()
 		return
 	for e in drops.entries():
+		if not visible_to_me(e):
+			continue
 		var p := _pile_px(e.cell)
 		var id := pile_id(e.category, e.total())
 		var tex := art.texture(id)
@@ -171,10 +181,15 @@ func _draw_box_piles() -> void:
 	var bob := sin(Time.get_ticks_msec() / 300.0) * 1.5
 	var font := ThemeDB.fallback_font
 	for e in drops.entries():
+		if not visible_to_me(e):
+			continue
 		var p := (Vector2(e.cell) + Vector2(0.5, 0.5)) * TILE
 		p.x = camera_x + wrapf(p.x - camera_x, -w_px * 0.5, w_px * 0.5)
 		p.y += bob
 		var col: Color = COLORS.get(e.category, DEFAULT_COLOR)
+		if e.category == WorldDrops.DEATH:
+			col = Color("#ffd481")
+			draw_arc(p, 10, 0, TAU, 24, col, 1.5)
 		var pts := PackedVector2Array([p + Vector2(0, -5), p + Vector2(5, 0), p + Vector2(0, 5), p + Vector2(-5, 0)])
 		draw_colored_polygon(pts, col)
 		pts.append(pts[0])

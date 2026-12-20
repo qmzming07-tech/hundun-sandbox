@@ -4,9 +4,9 @@ extends RefCounted
 ##
 ## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
 ##
-## 文档结构（version 5）：
+## 文档结构（version 8）：
 ## {
-##   "kind": "world", "version": 5,
+##   "kind": "world", "version": 8,
 ##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
 ##   "spawn_x": float | null,        # 世界的全局出生点 x（v2；null 表示按默认位置）
 ##   "world_time": float,            # 世界时间（秒，v2）
@@ -18,14 +18,19 @@ extends RefCounted
 ##             | {"x": int, "y": int, "enc": "full", "cells": b64(int32[1024])} ],
 ##   "containers": [ {"id": "wc_…", "cell": [x, y], "kind": 物品 id, "items": ItemContainer} ],  # 留在世界的容器（v3，A2）
 ##   "drops": [ {"id": "wd_…", "cell": [x, y], "category": 类别, "items": {物品 id: 数量}} ],   # 世界掉落（v4，B1）
-##   "zones": [ {"id": "pz_…", "owner": 角色 id, "x", "y", "w", "h"} ]                    # 自伤保护区（v5，B2b）
+##   "zones": [ {"id": "pz_…", "owner": 角色 id, "x", "y", "w", "h"} ],                   # 自伤保护区（v5，B2b）
+##   "facilities": [ {"id": "wf_…", "kind": 物品 id, "cell": [x, y], "owner": 角色 id} ],  # 设施（v6，B2c1；占地按物品表）
+##   "sources": [ {"id": "ws_…", "kind": 产地种类 id, "cell": [x, y], "stock": int, "progress": 秒} ],  # 材料产地（v7，B2c2）
+##   "sources_seeded": bool             # 是否已按地形生成过产地（v7；v6 迁移为 false，进世界时补生成）
 ## }
 ## v2 → v3：补空的 containers。v3 → v4：补空的 drops（旧世界里还没有任何掉落）。v4 → v5：补空的 zones。
+## v5 → v6：补空的 facilities（旧世界里引灵灯、归息台还不能放置）。
+## v6 → v7：补空的 sources，sources_seeded = false（旧世界进来时按地形补生成一次产地）。
 ## 差分以“当前生成器在同一种子下的输出”为基准：sparse 只存与基准不同的格子（存最终值，不存增量），
 ## 改动超过 SPARSE_LIMIT 格时整块存储。
 
 const KIND := "world"
-const FORMAT_VERSION := 5
+const FORMAT_VERSION := 8
 const DEFAULT_NAME := "荒星"
 const SPARSE_LIMIT := 384
 
@@ -46,6 +51,10 @@ class LoadResult extends RefCounted:
 	var drops: WorldDrops
 	## 自伤保护区（v5，B2b）
 	var zones: ProtectZones
+	## 设施（v6，B2c1）；deserialize 传了 catalog 才构建，否则为 null
+	var facilities: WorldFacilities
+	## 材料产地（v7，B2c2）；deserialize 传了 source_kinds 才构建，否则为 null
+	var sources: WorldSources
 
 
 ## 当前版本的迁移器。以后改格式时在这里 register。
@@ -55,6 +64,9 @@ static func migrator() -> SaveMigrator:
 	m.register(2, _v2_to_v3)
 	m.register(3, _v3_to_v4)
 	m.register(4, _v4_to_v5)
+	m.register(5, _v5_to_v6)
+	m.register(6, _v6_to_v7)
+	m.register(7, _v7_to_v8)
 	return m
 
 
@@ -84,7 +96,8 @@ static func _v3_to_v4(doc: Dictionary) -> Dictionary:
 
 ## meta：{"id", "name", "spawn_x", "world_time"}（都可省略）。containers、drops 为 null 时写空表。
 static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictionary = {}, containers: WorldContainers = null,
-		drops: WorldDrops = null, zones: ProtectZones = null) -> Dictionary:
+		drops: WorldDrops = null, zones: ProtectZones = null, facilities: WorldFacilities = null,
+		sources: WorldSources = null) -> Dictionary:
 	var chunks: Array = []
 	var modified := grid.modified_chunks()
 	modified.sort_custom(func(a: Chunk, b: Chunk) -> bool:
@@ -125,6 +138,9 @@ static func serialize(grid: WorldGrid, data_version: String = "", meta: Dictiona
 		"containers": containers.to_array() if containers != null else [],
 		"drops": drops.to_array() if drops != null else [],
 		"zones": zones.to_array() if zones != null else [],
+		"facilities": facilities.to_array() if facilities != null else [],
+		"sources": sources.to_array() if sources != null else [],
+		"sources_seeded": sources.seeded if sources != null else false,
 	}
 
 
@@ -137,12 +153,40 @@ static func _v4_to_v5(doc: Dictionary) -> Dictionary:
 
 ## 由文档重建世界。make_generator: func(seed: int, shape: WorldShape) -> ChunkGenerator。
 ## 文档会先经过迁移器升级到当前版本。传了 catalog 时同时重建世界容器（任一容器不合法即读档失败）。
-static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable, catalog: ItemCatalog = null) -> LoadResult:
+## v5（B2b）没有设施。
+static func _v5_to_v6(doc: Dictionary) -> Dictionary:
+	doc["version"] = 6
+	doc["facilities"] = []
+	return doc
+
+
+## v6（B2c1）没有材料产地。
+static func _v6_to_v7(doc: Dictionary) -> Dictionary:
+	doc["version"] = 7
+	doc["sources"] = []
+	doc["sources_seeded"] = false
+	return doc
+
+
+## v8 新增绑定角色和世界的死亡堆，旧掉落无需改写。
+static func _v7_to_v8(doc: Dictionary) -> Dictionary:
+	doc["version"] = 8
+	return doc
+
+
+static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable, catalog: ItemCatalog = null,
+		source_kinds: Variant = null) -> LoadResult:
 	var r := LoadResult.new()
 	var mig := migrator().migrate(doc)
 	if not mig.ok:
 		r.error = mig.error
 		return r
+	# 用原始版本和原始列表检查，避免 v3 补空 drops 掩盖越版字段。
+	if int(doc.version) < 8 and doc.get("drops") is Array:
+		for row: Variant in doc.drops:
+			if row is Dictionary and (row.get("category") == WorldDrops.DEATH or row.has("owner") or row.has("world")):
+				r.error = "旧世界档包含 v8 专用掉落字段"
+				return r
 	var d := mig.doc
 	# v3 起 containers 是必需结构：缺失或类型错不当成“没有箱子”（审查 0010 F3；v2 迁移时补的是明确的空表）
 	if typeof(d.get("containers")) != TYPE_ARRAY:
@@ -155,6 +199,14 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 	# v5 起 zones 同样是必需结构（v4 迁移时补的是明确的空表）
 	if typeof(d.get("zones")) != TYPE_ARRAY:
 		r.error = "世界档缺少 zones（或格式错误）"
+		return r
+	# v6 起 facilities 同样是必需结构（v5 迁移时补的是明确的空表）
+	if typeof(d.get("facilities")) != TYPE_ARRAY:
+		r.error = "世界档缺少 facilities（或格式错误）"
+		return r
+	# v7 起 sources 与 sources_seeded 同样是必需结构（v6 迁移时补的是明确的空表与 false）
+	if typeof(d.get("sources")) != TYPE_ARRAY or typeof(d.get("sources_seeded")) != TYPE_BOOL:
+		r.error = "世界档缺少 sources / sources_seeded（或格式错误）"
 		return r
 	r.id = str(d.get("id", ""))
 	r.name = str(d.get("name", DEFAULT_NAME))
@@ -234,9 +286,25 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 			r.error = cerr
 			return r
 		r.drops = WorldDrops.new(catalog, shape)
-		var derr := r.drops.apply_array(d["drops"])
+		var derr := r.drops.apply_array(d["drops"], r.id)
 		if derr != "":
 			r.error = derr
+			return r
+		r.facilities = WorldFacilities.new(catalog, shape)
+		var ferr := r.facilities.apply_array(d["facilities"])
+		if ferr != "":
+			r.error = ferr
+			return r
+		# 设施占地不能有世界容器或方块（地形差分已恢复，与写档前同一条检查，审查 0021 F2、F3）
+		var werr := r.facilities.world_error(grid, r.containers)
+		if werr != "":
+			r.error = werr
+			return r
+	if typeof(source_kinds) == TYPE_DICTIONARY:
+		r.sources = WorldSources.new(source_kinds, shape)
+		var serr := r.sources.apply_array(d["sources"], bool(d["sources_seeded"]))
+		if serr != "":
+			r.error = serr
 			return r
 	r.zones = ProtectZones.new(shape)
 	var zerr := r.zones.apply_array(d["zones"])
