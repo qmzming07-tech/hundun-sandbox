@@ -23,7 +23,7 @@ func test_confirmation_keeps_draft_and_grants_once() -> void:
 	main._show_start_screen()
 	var screen: StartScreen = main._start_screen
 	screen._name.text = "行脚人"
-	screen._past.select(2)
+	screen._creation.choose("past", 2)
 	screen._seed.text = "123"
 	screen._confirm("", "", 2)
 	assert_eq(main.store.generation(), 0)
