@@ -61,13 +61,30 @@ func _covers(inv: Inventory) -> bool:
 	return inv.carry != null and _seen.has(inv.carry.get_instance_id())
 
 
-## 是否有进行中的事务覆盖了 inv（随身包或 pending）。库存以外的状态（地形、世界容器、行为记录）不在事务里，
-## 会同时改它们的操作在这种情况下必须拒绝，否则外层退回库存时世界改动留下，造成复制（审查 0016 F2）。
+## 是否有进行中的事务记下了 inv 的任何一部分：随身包、任一装备位、其中任一叠的自带空间（储物袋内）或 pending。
+## 两类操作在这种情况下必须拒绝：
+## - 会同时改库存以外的状态（地形、世界容器、灵机、行为记录）的，外层退回库存时那边的改动留下，造成复制（审查 0016 F2）；
+## - 会在库存各部分之间搬物品的（穿脱、取料），外层可能只记下其中一头，退回一头就复制或丢失（审查 0041 F1）。
 static func covering(inv: Inventory) -> bool:
+	if inv == null or _active.is_empty():
+		return false
 	for tx: Variant in _active:
-		var t := tx as InventoryTx
-		if t._covers(inv) or t._seen.has("p%d" % inv.get_instance_id()):
+		if (tx as InventoryTx)._seen.has("p%d" % inv.get_instance_id()):
 			return true
+	for c: Variant in inv.roots():
+		if _covering_deep(c):
+			return true
+	return false
+
+
+## 容器 c 或其中任一叠的自带空间被进行中的事务记下。
+static func _covering_deep(c: ItemContainer) -> bool:
+	if covering_container(c):
+		return true
+	if c != null:
+		for s: Variant in c.slots:
+			if s != null and _covering_deep((s as ItemStack).contents):
+				return true
 	return false
 
 

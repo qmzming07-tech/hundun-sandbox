@@ -405,7 +405,8 @@ func _spawn_vein_cave(d: Dictionary, player: Body) -> void:
 			for xx in range(x - w / 2, x - w / 2 + w):
 				if _solid(xx, yy):
 					fits = false
-		if _safe(x) or not fits or count_veins(Vector2i(x, gy), VEIN_RADIUS, VEIN_MIN) < VEIN_MIN:
+		# 按脚底中心判断安全带，与下面的生成点一致（审查 9005 F1）
+		if _safe(x + 0.5) or not fits or count_veins(Vector2i(x, gy), VEIN_RADIUS, VEIN_MIN) < VEIN_MIN:
 			continue
 		spawn_at(str(d["id"]), Vector2(float(x) + 0.5, float(gy)), true)
 		return

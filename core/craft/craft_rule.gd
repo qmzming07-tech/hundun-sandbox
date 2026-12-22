@@ -23,6 +23,7 @@ const RANK := "rank"           # 位格不足
 const MISSING := "missing"     # 随身包材料不足
 const SPACE := "space"         # 扣料后成品仍放不下
 const NO_INVENTORY := "no_inventory"
+const IN_TX := "in_transaction"   # 取料时角色库存被外层事务记下（可能只记下随身包或袋内一头，审查 0041 F1）
 
 ## 事务里试做时用来强制退回的内部标记（不会作为结论返回）
 const _DRY := "__dry_run"
@@ -109,10 +110,13 @@ static func _apply(r: RecipeBook.Recipe, inv: Inventory) -> String:
 
 ## 一键从已装备的储物袋取回缺的材料（规格书“缺料提示可一键从袋中取回”）。
 ## 只取缺的数量，整批成功才提交：随身包放不下时什么都不动，返回 {"reason": SPACE, "moved": {}}。
+## 在随身包与袋子之间搬物品，角色库存被外层事务记下时拒绝（IN_TX，审查 0041 F1）。
 ## 返回 {"reason": 原因码, "moved": 材料 id -> 取回数量}。
 static func fetch_from_bags(r: RecipeBook.Recipe, inv: Inventory) -> Dictionary:
 	if r == null or inv == null:
 		return {"reason": UNKNOWN if r == null else NO_INVENTORY, "moved": {}}
+	if InventoryTx.covering(inv):
+		return {"reason": IN_TX, "moved": {}}
 	var want := in_bags(r, inv)
 	var moved := {}
 	var err := InventoryTx.run([inv], func() -> String:

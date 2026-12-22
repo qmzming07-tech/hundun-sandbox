@@ -452,7 +452,8 @@ func cancel_craft(a: Actor) -> bool:
 
 func _step_crafts(dt: float) -> void:
 	for a in actors:
-		if a.craft == null or not a.craft.advance(dt):
+		# 库存被外层事务记下时作业停在原处：成品可能被退回，而作业与行为记录不会（审查 0041 F1）
+		if a.craft == null or InventoryTx.covering(a.cultivation.inventory) or not a.craft.advance(dt):
 			continue
 		var job := a.craft
 		a.craft = null

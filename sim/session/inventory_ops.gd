@@ -81,7 +81,8 @@ static func _roots(a: Actor, extra: Array) -> Array:
 	return out
 
 
-## 所有操作的共同出口：死亡结算未完成、或外层事务已覆盖角色库存或涉及的容器（含岩匣）时拒绝；
+## 所有操作的共同出口：死亡结算未完成、或外层事务已记下角色库存的任何一部分（含装备位、袋内）或涉及的
+## 容器（含岩匣）时拒绝；
 ## 整批提交成功后同步装备加成（穿脱可能来自装备、卸下，也可能来自拖放互换）。
 static func _commit(session: WorldSession, a: Actor, touched: Array, fn: Callable) -> String:
 	if session != null and session.fallen == a:

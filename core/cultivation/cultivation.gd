@@ -505,8 +505,10 @@ func refine_block_reason(item: Dictionary) -> String:
 
 
 ## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、位格不够、灵机接不住整块所得时不开始（B1：不再炼掉整块只收一部分）。
-## 返回本次完成的一块所得灵机（没有完成时为 0）。
+## 返回本次完成的一块所得灵机（没有完成时为 0）。灵机不在库存事务里，库存被外层事务记下时原地等待（审查 0041 F1）。
 func refine_step(dt: float, item: Dictionary) -> float:
+	if InventoryTx.covering(inventory):
+		return 0.0
 	var id := str(item.get("id", ""))
 	if refine_block_reason(item) != "":
 		refine_left = -1.0
@@ -539,8 +541,10 @@ func condense_block_reason(item: Dictionary) -> String:
 
 
 ## 凝聚 dt 秒（按住凝聚键时每帧调用）。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
-## 返回本步凝出的枚数（0 或 1）。
+## 返回本步凝出的枚数（0 或 1）。库存被外层事务记下时原地等待，同 refine_step。
 func condense_step(dt: float, item: Dictionary) -> int:
+	if InventoryTx.covering(inventory):
+		return 0
 	if condense_block_reason(item) != "":
 		condense_left = -1.0
 		return 0
@@ -637,8 +641,11 @@ func stash_item(id: String, n: int) -> bool:
 
 ## 收进随身包（所有入包的统一入口）。放不下的交给 spill(id, n) -> bool（B1 起由世界掉落接住，见 WorldDrops）；
 ## 没给 spill 或 spill 接不住时进待领取，绝不丢。返回实际入包的个数。
+## 库存被外层事务记下时先整份交给 spill：来源（方块、敌人）已经没了，入包后被退回就丢了（审查 0041 F1）。
 func receive_item(id: String, n: int, spill: Callable = Callable()) -> int:
 	if n <= 0:
+		return 0
+	if InventoryTx.covering(inventory) and spill.is_valid() and bool(spill.call(id, n)):
 		return 0
 	var left := add_item(id, n)
 	if left > 0 and not (spill.is_valid() and bool(spill.call(id, left))):

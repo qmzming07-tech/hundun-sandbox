@@ -1633,6 +1633,7 @@ const CRAFT_FAIL_TEXT := {
 	"busy": "正在制作别的东西（可先取消）",
 	"unknown": "没有这个配方",
 	"no_inventory": "没有储物",
+	"in_transaction": "正在进行别的库存操作",
 }
 
 
