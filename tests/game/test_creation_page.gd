@@ -72,6 +72,20 @@ func test_flow_keeps_draft_between_pages() -> void:
 	_free(s)
 
 
+func test_look_follows_choices_and_cloth_sticks_once_picked() -> void:
+	var s := _make()
+	var page := s._creation
+	assert_eq(s.look(), Look.DEFAULT)
+	page.choose_robe(1)
+	assert_eq(s.look(), {"outfit": "yuebai", "hair": "ink", "skin": "warm_jade", "cloth": "frost_blue"}, "没选过衣色：跟着衣装")
+	page.choose_tone(2, 6)
+	page.choose_robe(0)
+	assert_eq(s.look()["cloth"], "cinnabar", "选过衣色：换衣装不改")
+	page.reset()
+	assert_eq(s.look(), Look.DEFAULT)
+	_free(s)
+
+
 func test_descriptions_follow_rates() -> void:
 	var s := _make()
 	var page := s._creation

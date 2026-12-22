@@ -165,6 +165,10 @@ func plan() -> Array:
 	return _creation.plan()
 
 
+func look() -> Dictionary:
+	return _creation.look()
+
+
 func role_name() -> String:
 	return _creation.role_name()
 

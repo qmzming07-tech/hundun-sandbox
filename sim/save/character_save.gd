@@ -2,8 +2,8 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 9，字段与 v8 相同，见 v8 → v9）：
-## {"kind": "character", "version": 8, "id": "c_…", "name": str, "difficulty": "default",
+## 文档结构（version 10）：
+## {"kind": "character", "version": 10, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
 ##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
 ##  "cultivation": {"realm", "conversion_bp", "lingji",           # 转化率为整数基点（v5，规格书 K3）
@@ -13,7 +13,8 @@ extends RefCounted
 ##                  "gather_quota"},                              # 瞬时额度当前值（v6，B1）：读档原样恢复，不刷新
 ##  (计时都是有界的有限数；类型错或非有限数拒绝读档，越界截到合法范围。缺 guard 按满护体。)
 ##  "behavior": {...},                             # BehaviorLog，一点真的原料
-##  "blueprints": [Blueprint.to_dict(), ...]}      # 自己的蓝图（v7，B2b）：只存结构，不存物品与容器
+##  "blueprints": [Blueprint.to_dict(), ...],     # 自己的蓝图（v7，B2b）：只存结构，不存物品与容器
+##  "look": {"outfit", "hair", "skin", "cloth"}}   # 外观 id（v10，ADR 0023），只影响画面
 ## 位置、速度、重生点属于“角色 × 世界”，在关联档（LinkSave）里。
 ##
 ## 旧版本：v1（阶段 1–2）只有位置与运动；v2（阶段 3a）加了 cultivation。二者都把位置存在角色档里，
@@ -31,9 +32,11 @@ extends RefCounted
 ## v8 → v9（突破成长，ADR 0022）：字段不变，只升版本号。转化率上限从 90% 提到 99%，旧程序读新档会把它截回 90%，
 ## 升版本让旧程序直接拒绝。灵机上限曲线变了：读档时超出新上限的灵机收到上限（Cultivation.load_clipped 记下收掉多少，
 ## 界面提示），护体、体魄按档里的数值恢复，不补满。
+## v9 → v10（外观，ADR 0023）：加顶层 look，旧角色补默认外观（红绫、墨黑、暖玉、月白色）。v10 起缺失或格式错拒绝读档；
+## 不认识的 id 原样保留，由画面按默认显示（Look.error_of）。
 
 const KIND := "character"
-const FORMAT_VERSION := 9
+const FORMAT_VERSION := 10
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -45,6 +48,7 @@ class Result extends RefCounted:
 	var name := ""
 	var difficulty := DEFAULT_DIFFICULTY
 	var start_rewards_granted := true
+	var look: Dictionary = Look.DEFAULT.duplicate()
 	## 只有从 v1/v2 迁移来的文档才有：{"position": [x, y], "velocity": [x, y], "flying": bool}
 	var legacy_motion: Dictionary = {}
 
@@ -65,8 +69,11 @@ const _V8_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji",
 ## v9（突破成长）字段与 v8 相同
 const _V9_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
 	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota", "origin_v1", "refine_stones"]
+## v10（外观）只加了顶层 look，修行字段与 v9 相同
+const _V10_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota", "origin_v1", "refine_stones"]
 const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: _V7_CULTIVATION_KEYS, 8: _V8_CULTIVATION_KEYS,
-	9: _V9_CULTIVATION_KEYS}
+	9: _V9_CULTIVATION_KEYS, 10: _V10_CULTIVATION_KEYS}
 
 
 ## 源版本的必填字段表。严格版本没登记时返回 null（调用方拒绝读档，不降为宽松）。
@@ -91,6 +98,7 @@ static func migrator() -> SaveMigrator:
 	m.register(6, _v6_to_v7)
 	m.register(7, _v7_to_v8)
 	m.register(8, _v8_to_v9)
+	m.register(9, _v9_to_v10)
 	return m
 
 
@@ -171,6 +179,13 @@ static func _v8_to_v9(doc: Dictionary) -> Dictionary:
 	return doc
 
 
+## 旧角色都是红绫默认外观。
+static func _v9_to_v10(doc: Dictionary) -> Dictionary:
+	doc["version"] = 10
+	doc["look"] = Look.DEFAULT.duplicate()
+	return doc
+
+
 static func _v6_to_v7(doc: Dictionary) -> Dictionary:
 	doc["version"] = 7
 	doc["blueprints"] = []
@@ -180,7 +195,8 @@ static func _v6_to_v7(doc: Dictionary) -> Dictionary:
 ## quota_refund：队列里已扣额度、尚未执行的格数（PowerController.save_quota_refund），按退还后写进档，
 ## 读档时这些作业不存在，额度不能因此丢失或凭空多出（审查 0014 F2）。
 static func serialize(id: String, name: String, cultivation: Cultivation, behavior: BehaviorLog,
-		difficulty: String = DEFAULT_DIFFICULTY, quota_refund: float = 0.0, blueprints: BlueprintBook = null) -> Dictionary:
+		difficulty: String = DEFAULT_DIFFICULTY, quota_refund: float = 0.0, blueprints: BlueprintBook = null,
+		look: Dictionary = Look.DEFAULT) -> Dictionary:
 	var cd := cultivation.to_dict()
 	if quota_refund > 0.0:
 		cd["gather_quota"] = minf(cultivation.quota.max_value, float(cd["gather_quota"]) + quota_refund)
@@ -195,6 +211,7 @@ static func serialize(id: String, name: String, cultivation: Cultivation, behavi
 		"cultivation": cd,
 		"behavior": behavior.to_dict() if behavior != null else {},
 		"blueprints": blueprints.to_array() if blueprints != null else [],
+		"look": look.duplicate(),
 	}
 
 
@@ -241,6 +258,11 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 	var lm: Variant = d.get("legacy_motion", {})
 	if typeof(lm) == TYPE_DICTIONARY:
 		r.legacy_motion = lm
+	# v10 起 look 是必需结构（v9 迁移时补的是明确的默认外观）
+	r.error = Look.error_of(d.get("look"))
+	if r.error != "":
+		return r
+	r.look = (d["look"] as Dictionary).duplicate()
 	# v7 起 blueprints 是必需结构（v6 迁移时补的是明确的空表）
 	if typeof(d.get("blueprints")) != TYPE_ARRAY:
 		r.error = "角色档缺少 blueprints（或格式错误）"

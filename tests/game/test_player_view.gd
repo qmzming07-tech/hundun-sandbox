@@ -27,10 +27,10 @@ func test_outfits_share_layout() -> void:
 
 
 func test_outfit_switches_art_and_falls_back() -> void:
-	pv.outfit = "yuebai"
+	pv.skin.set_look({"outfit": "yuebai", "hair": "ink", "skin": "warm_jade", "cloth": "frost_blue"})
 	assert_true(pv.has_art())
 	assert_eq(pv._prefix(), "char.player_yuebai.")
-	pv.outfit = "没有的衣装"
+	pv.skin.set_look({"outfit": "没有的衣装", "hair": "ink", "skin": "warm_jade", "cloth": "frost_blue"})
 	assert_eq(pv._prefix(), "char.player.", "不认识的衣装按红绫显示")
 
 
