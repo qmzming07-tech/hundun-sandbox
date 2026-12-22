@@ -50,7 +50,8 @@ def check_encounter(e: dict) -> list[str]:
         if any(not _num(obj.get(k)) or not 0 < obj[k] < 10000 for k in keys):
             return bad
     limits = {"safe_radius": (1, 500), "zone_width": (16, 512), "zone_chance": (1, 100),
-              "disengage": (1, 5), "return_margin": (0, 5), "pullup_mult": (1, 10)}
+              "disengage": (1, 5), "return_margin": (0, 5), "pullup_mult": (1, 10),
+              "provoke": (1, 60)}
     limits.update({
         "nest": {"max_depth": (0, 10), "relief": (1, 20)},
         "air": {"altitude": (4, 50)},

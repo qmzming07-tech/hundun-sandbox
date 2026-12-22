@@ -32,6 +32,8 @@ var state := State.IDLE
 var state_time := 0.0
 var attack_cd := 0.0
 var immune_left := 0.0
+## 被主角打中后还记仇多久（秒）：期间不受安全带的起手限制，见 CreatureField
+var provoked_left := 0.0
 var dead := false
 
 var _wander_dir := 0

@@ -43,9 +43,13 @@ const VEIN_RADIUS := 6
 const SPAWN_TRIES := 10
 
 var spawn_x := INF
+## 本次进入世界后是否见过赤脊甲兽。只用来推迟剪风鳐（先见地表单体，再见空中巡猎），不进存档；
+## 不得拿它限制其他生灵，否则在地下读档会一直遇不到（审查 9004 F1）。
 var seen_nest := false
 var surface_at: Callable
 var _safe_radius := 0.0
+## 自然个体被主角打中后，多少秒内可以对安全带里的主角起手（审查 9004 F2，取数据里的 encounter.provoke）
+var _provoke_time := 0.0
 var _surface_zones := {}
 var concealed := false
 var boss_warning := false
@@ -80,6 +84,7 @@ func _init(p_grid: WorldGrid, p_defs: Array, seed: int = 1) -> void:
 			defs.append(d)
 			if d.has("encounter"):
 				_safe_radius = maxf(_safe_radius, float(d.encounter.safe_radius))
+				_provoke_time = maxf(_provoke_time, float(d.encounter.provoke))
 				if d.habitat == "nest":
 					_surface_zones = d.encounter
 	_rng.seed = seed
@@ -133,7 +138,7 @@ func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivat
 	var down := false
 	var warnings := 0
 	for mob in creatures:
-		if _warning(mob):
+		if _warning(mob) and _threatens(mob, player_rank):
 			warnings += 1
 	for key: String in _cooldowns.keys():
 		_cooldowns[key] -= dt
@@ -148,8 +153,12 @@ func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivat
 			creatures.remove_at(i)
 			continue
 		var attacked := false
-		var was := _warning(c)
-		var available := warnings < 2 and not boss_warning and not (c.natural and _safe(player.center().x))
+		c.provoked_left = maxf(0.0, c.provoked_left - dt)
+		# 两个起手名额只算伤得到主角的敌人；被位格挡下的攻击不占名额，也不受名额限制（审查 9004 F3）
+		var threat := _threatens(c, player_rank)
+		var was := threat and _warning(c)
+		var sheltered := c.natural and c.provoked_left <= 0.0 and _safe(player.center().x)
+		var available := (warnings < 2 or not threat) and not boss_warning and not sheltered
 		if c.encounter == null:
 			attacked = c.step(dt, target, grid, _rng, available)
 		else:
@@ -159,7 +168,7 @@ func step(dt: float, player: Body, player_rank: RankValue, cultivation: Cultivat
 			attacked = c.encounter.tick(c, grid, player, dt, concealed, available)
 			if alive and c.dead:
 				_cooldowns[c.id] = c.encounter.cfg.respawn
-		warnings += int(_warning(c)) - int(was)
+		warnings += int(threat and _warning(c)) - int(was)
 		if attacked and not down:
 			var h := _attack_player(c, player, player_rank, cultivation)
 			out.append(h)
@@ -213,6 +222,7 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			if cultivation != null and h.result.blocked_cost > 0:
 				cultivation.action_report(action, ActionLedger.Kind.BLOCKED, h.result.blocked_cost)
 			c.immune_left = Creature.HIT_IMMUNE
+			c.provoked_left = _provoke_time
 			continue
 		if not h.result.takes_effect():
 			continue
@@ -222,6 +232,7 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			continue
 		if cultivation != null:
 			cultivation.action_report(action, ActionLedger.Kind.EFFECTIVE)
+		c.provoked_left = _provoke_time
 		if not h.result.kill and h.result.damage <= 0:
 			continue  # 零效目标不触发受伤（T03）
 		var dead := true
@@ -312,6 +323,12 @@ func _warning(c: Creature) -> bool:
 	return c.encounter.warning() if c.encounter != null else c.state == Creature.State.ATTACK
 
 
+## 这只敌人的攻击按位格能否真的伤到主角。
+func _threatens(c: Creature, player_rank: RankValue) -> bool:
+	var r := CombatRule.resolve(c.rank, player_rank, int(c.def.get("attack_damage", 1)))
+	return r.kill or r.damage > 0
+
+
 func _safe(x: float) -> bool:
 	return is_finite(spawn_x) and absf(grid.shape.delta_x(spawn_x, x)) <= _safe_radius
 
@@ -325,9 +342,6 @@ func _try_spawn(player: Body) -> void:
 		if d.has("encounter"):
 			if not _cooldowns.has(id) and alive_count(id) < int(d.encounter.cap):
 				_spawn_encounter(d, player)
-			continue
-		# 首次地表遭遇留给甲兽。旧灰盒敌人沿用测试场独立生成入口。
-		if is_finite(spawn_x) and not seen_nest:
 			continue
 		if alive_count(id) >= int(CAPS.get(habitat, 0)):
 			continue

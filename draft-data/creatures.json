@@ -91,7 +91,8 @@
         "zone_chance": 50,
         "disengage": 1.5,
         "return_margin": 0.5,
-        "pullup_mult": 2
+        "pullup_mult": 2,
+        "provoke": 8
       }
     },
     {
@@ -144,7 +145,8 @@
         "zone_chance": 50,
         "disengage": 1.5,
         "return_margin": 0.5,
-        "pullup_mult": 2
+        "pullup_mult": 2,
+        "provoke": 8
       }
     },
     {
@@ -201,7 +203,8 @@
         "zone_chance": 50,
         "disengage": 1.5,
         "return_margin": 0.5,
-        "pullup_mult": 2
+        "pullup_mult": 2,
+        "provoke": 8
       }
     },
     {
@@ -260,7 +263,8 @@
         "zone_chance": 50,
         "disengage": 1.5,
         "return_margin": 0.5,
-        "pullup_mult": 2
+        "pullup_mult": 2,
+        "provoke": 8
       }
     }
   ]

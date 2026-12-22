@@ -397,7 +397,9 @@ func test_encounter_quiet_start_and_desert() -> void:
 	assert_true(field._safe(grid.shape.width_cells - 3))
 	for i in 20:
 		field._try_spawn(player)
-	assert_eq(field.creatures.size(), 0)
+	for c in field.creatures:
+		assert_true(c.encounter == null, "荒漠平地没有正式遭遇：%s" % c.id)
+		assert_false(field._safe(c.body.center().x), "安全带内不生成：%s" % c.id)
 	var pool := field.def_of("creature.m09_jiling")
 	var wall := field.def_of("creature.m13_jingji")
 	assert_false(field._suitable(pool, 50, GROUND, 0))
@@ -436,7 +438,7 @@ func test_encounter_detach_cooldown_and_legacy_warning_budget() -> void:
 	assert_eq(field.killed, 0)
 	field.clear()
 	for i in 3:
-		field.spawn_at("creature.sand_crawler", player.feet()).attack_cd = 0
+		field.spawn_at("creature.spirit_beast", player.feet()).attack_cd = 0
 	field.boss_warning = true
 	assert_eq(_run(0.05).size(), 0)
 	field.boss_warning = false
