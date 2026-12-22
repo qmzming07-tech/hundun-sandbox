@@ -31,6 +31,8 @@ const BREAKTHROUGH_ZOOM_HOLD := 0.9
 const BREAKTHROUGH_BANNER := 3.0
 ## 重要提示（突破、第一次同阶受伤）至少保留多久不被别的提示盖掉（秒）
 const IMPORTANT_MESSAGE_HOLD := 3.0
+## 一条提示显示多久（秒）
+const NOTICE_SECONDS := 4.0
 ## 调试键 F6 一次给多少灵机、多少块灵石
 const DEBUG_LINGJI := 200.0
 const DEBUG_STONES := 5
@@ -81,6 +83,7 @@ var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
 var _status_hud: StatusHud
+var _notice_hud: NoticeHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
 var _facility_view: FacilityView
@@ -112,8 +115,13 @@ var _inv_panel: InventoryPanel
 var _build: BuildMode
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
+## 主提示与剩余秒数；_message_important 为重要提示（金字）
 var _message := ""
 var _message_time := 0.0
+var _message_important := false
+## 次提示：重要提示保留期间来的普通提示显示在它下面一行
+var _minor_message := ""
+var _minor_time := 0.0
 var _last_frame_usec := 0
 var _hover_cell := Vector2i.ZERO
 var _cli := {}
@@ -123,7 +131,7 @@ var _work_usec := 0
 ## 方块序号 -> 化尘时收取的物品 id；能算作灵石脉的方块序号
 var _hurt_flash := 0.0
 var _last_guard_msg_ms := -10000
-## 重要提示还要保留多久（秒）；期间普通提示只打印、不覆盖
+## 重要提示还要保留多久（秒）；期间普通提示改走次提示，不覆盖
 var _message_lock := 0.0
 ## 自动停下的修行（转化率到上限、灵石炼完）：按键松开前不再重新开始，也不再提示
 ## 本次运行是否已经提示过“同阶相争会受伤”
@@ -266,6 +274,9 @@ func _ready() -> void:
 	if _status_hud.has_art():
 		_hud.visible = false
 	_power_hud.compact = _status_hud.has_art()
+	_notice_hud = NoticeHud.new()
+	add_child(_notice_hud)
+	_notice_hud.visible = not _cli.has("hide_hud")
 	_build = BuildMode.new()
 	add_child(_build)
 	_build.setup(session, player, data, _place_choices, TileSetFactory.TILE_PX)
@@ -707,8 +718,7 @@ func _process(delta: float) -> void:
 		if autopilot.active:
 			autopilot.record_frame(frame_ms, _work_usec / 1000.0, _renderer.visible_unpainted(), st.pending)
 	_work_usec = 0
-	_message_time -= delta
-	_message_lock = maxf(0.0, _message_lock - delta)
+	_step_notices(delta)
 	_hud.refresh(delta, _hud_lines(st))
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
@@ -720,6 +730,8 @@ func _process(delta: float) -> void:
 func _process_bag_open(delta: float) -> void:
 	_run_demo()
 	_refresh_status_hud(delta)
+	# 背包盖住画面中下部：提示先收起、不计时，关背包后接着显示
+	_notice_hud.visible = false
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
 	if _cli.has("capture"):
@@ -1070,7 +1082,7 @@ func _update_cultivation(delta: float) -> void:
 			"lingji_full":
 				_say("灵机已满，炼化不进去了")
 			"at_cap":
-				_say("转化率已到本阶段上限 %d%%（往后到九成九与一点真在阶段 4 开放）" % roundi(cultivation.stage_cap() * 100.0))
+				_say("转化率已到本阶段上限 %d%%（往后的修行尚未开放）" % roundi(cultivation.stage_cap() * 100.0))
 			"no_lingji":
 				_say("没有灵机可以投入转化")
 			"refined":
@@ -1183,6 +1195,7 @@ func _refresh_status_hud(delta: float) -> void:
 	h.capacity = cultivation.capacity()
 	h.conversion = cultivation.conversion
 	h.rank_text = _rank_text()
+	h.at_cap = cultivation.at_cap()
 	h.conversion_text = Cultivation.format_bp(cultivation.conversion_bp)
 	h.tier = power.tier.tier
 	h.holding = power.lift.holding()
@@ -1404,8 +1417,13 @@ func _finish_autopilot() -> void:
 
 # ---- 镜头、光标与面板 ----
 
+## 玩家用滚轮选的缩放（屏幕像素 / 世界像素），不含出手与飞行的临时拉远。
+func _base_zoom() -> float:
+	return float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * WORLD_PX_SCALE
+
+
 func _update_camera(pos_cells: Vector2) -> void:
-	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul * WORLD_PX_SCALE
+	_camera.zoom = Vector2.ONE * _base_zoom() * feel.zoom_mul
 	_camera.position = (pos_cells + body.size * 0.5) * TileSetFactory.TILE_PX
 	_camera.offset = feel.offset / _camera.zoom.x
 
@@ -1607,10 +1625,9 @@ func _update_backdrop(render_pos: Vector2) -> void:
 	_cam_last = cx
 	var c := Vector2(_cam_unwrapped * TileSetFactory.TILE_PX, _camera.position.y)
 	_backdrop.sky_seed = grid.world_seed
-	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size)
+	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size, _base_zoom())
 
 
-## 在调试面板最后一行显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示只打印、不覆盖。
 ## 建造模式下的鼠标与按键（B2b）。返回是否已处理。
 func _build_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("break_block"):
@@ -1729,13 +1746,30 @@ func _debug_materials() -> void:
 	_say("调试：各种原料已放进随身包（F8，放不下的进待领取）")
 
 
+## 在 NoticeHud 显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示显示在下一行、不覆盖。
 func _say(text: String, hold: float = 0.0) -> void:
 	print(text)
 	if _message_lock > 0.0 and hold <= 0.0:
+		_minor_message = text
+		_minor_time = NOTICE_SECONDS
 		return
 	_message = text
-	_message_time = maxf(4.0, hold)
+	_message_time = maxf(NOTICE_SECONDS, hold)
 	_message_lock = hold
+	_message_important = hold > 0.0
+	# 普通提示重新回到主提示行：旧的次提示已经过时
+	if hold <= 0.0:
+		_minor_time = 0.0
+
+
+## 每帧：提示计时并刷新显示。
+func _step_notices(delta: float) -> void:
+	_message_time = maxf(0.0, _message_time - delta)
+	_minor_time = maxf(0.0, _minor_time - delta)
+	_message_lock = maxf(0.0, _message_lock - delta)
+	_notice_hud.visible = not _cli.has("hide_hud")
+	_notice_hud.refresh(_message, _message_time, _message_important, _minor_message, _minor_time,
+		_build.summary() if _build.active() else "")
 
 
 func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
@@ -1770,8 +1804,4 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])
-	if _build.active():
-		lines.append(_build.summary())
-	if _message_time > 0.0:
-		lines.append(_message)
 	return lines
