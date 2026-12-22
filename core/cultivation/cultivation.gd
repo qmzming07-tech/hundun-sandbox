@@ -207,6 +207,9 @@ var inventory: Inventory
 var refine_left := -1.0
 ## 当前这枚灵石还要凝聚多少秒；< 0 表示没有在凝聚（不存档：完成时才扣灵机，中断不扣）
 var condense_left := -1.0
+## 正在炼化的物品条目与正在凝聚的物品 id：计时只对这一种有效，换了品级就从头计时（审查 0048 F1）
+var _refining: Dictionary = {}
+var _condensing := ""
 ## 瞬时额度（采集立刻处理的格数，随角色档保存）
 var quota := BurstQuota.new()
 ## 允许接收灵机的容器（先补自身，再按顺序补这些）。首版为空，储能法器以后登记进来
@@ -587,10 +590,23 @@ func absorb(dt: float, veins: int, base_scale: float = 1.0) -> float:
 
 
 ## 自行恢复 dt 秒，返回实际恢复的灵机。能不能恢复由 Actor.can_recover 判断。
+## 炼化期间只填没有预留的部分，不挤掉这块灵石所得的位置（审查 0048 F2）。
 func recover(dt: float, base_scale: float = 1.0) -> float:
-	var g := gain(idle_rate(base_scale) * maxf(0.0, dt))
+	var free := maxf(0.0, capacity() - refine_reserve() - lingji)
+	var g := gain(minf(idle_rate(base_scale) * maxf(0.0, dt), free))
 	recovered_total += g
 	return g
+
+
+## 正在炼化的这块灵石要在自身灵机里预留多少：整块所得减去容器接得住的部分。没有在炼化时为 0，
+## 所以完成、取消、重伤、读档都自动释放。
+func refine_reserve() -> float:
+	if refine_left < 0.0:
+		return 0.0
+	var r := refine_gain(_refining)
+	for s in lingji_sinks:
+		r -= maxf(0.0, s.room())
+	return maxf(0.0, r)
 
 
 ## 这块物品现在为什么不能炼化："" 表示可以；"no_item" 没有、"rank" 大位格高于自身、"lingji_full" 接不住整块所得。
@@ -606,6 +622,7 @@ func refine_block_reason(item: Dictionary) -> String:
 
 
 ## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、位格不够、灵机接不住整块所得时不开始（B1：不再炼掉整块只收一部分）。
+## 中途换成另一种物品时，原来的进度作废，从头计时。
 ## 返回本次完成的一块所得灵机（没有完成时为 0）。灵机不在库存事务里，有事务在进行时原地等待（审查 0041 F1）。
 func refine_step(dt: float, item: Dictionary) -> float:
 	if InventoryTx.busy():
@@ -614,8 +631,9 @@ func refine_step(dt: float, item: Dictionary) -> float:
 	if refine_block_reason(item) != "":
 		refine_left = -1.0
 		return 0.0
-	if refine_left < 0.0:
+	if refine_left < 0.0 or str(_refining.get("id", "")) != id:
 		refine_left = refine_seconds()
+		_refining = item
 	refine_left -= dt
 	if refine_left > 0.0:
 		return 0.0
@@ -641,7 +659,7 @@ func condense_block_reason(item: Dictionary) -> String:
 	return ""
 
 
-## 凝聚 dt 秒（按住凝聚键时每帧调用）。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
+## 凝聚 dt 秒（按住凝聚键时每帧调用）。中途换成另一种时从头计时。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
 ## 返回本步凝出的枚数（0 或 1）。有事务在进行时原地等待，同 refine_step。
 func condense_step(dt: float, item: Dictionary) -> int:
 	if InventoryTx.busy():
@@ -649,15 +667,17 @@ func condense_step(dt: float, item: Dictionary) -> int:
 	if condense_block_reason(item) != "":
 		condense_left = -1.0
 		return 0
-	if condense_left < 0.0:
+	var id := str(item.get("id", ""))
+	if condense_left < 0.0 or _condensing != id:
 		condense_left = condense_seconds(item)
+		_condensing = id
 	condense_left -= dt
 	if condense_left > 0.0:
 		return 0
 	condense_left = -1.0
 	var cost := condense_cost(item)
 	# 上面已确认付得起、放得下：先入包再扣费，入包失败就不扣
-	if add_item(str(item.get("id", "")), 1) > 0:
+	if add_item(id, 1) > 0:
 		return 0
 	pay(cost)
 	condensed_spent_total += cost

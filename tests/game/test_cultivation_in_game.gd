@@ -296,3 +296,54 @@ func test_old_save_over_new_capacity_is_clipped_and_told() -> void:
 	assert_eq(c.lingji, 210.0, "收到新上限")
 	assert_true(str(main._message).contains("270"), main._message)
 	_cleanup()
+
+
+## 审查 0048 F1：真实按键链路。按住 Z 快凝成下品时连按 N 切到上品，不能靠旧进度立刻得到上品
+func test_grade_key_while_condensing_restarts() -> void:
+	main.creatures.enabled = false
+	var c: Cultivation = main.cultivation
+	c.set_conversion_bp(9900)
+	c.lingji = c.capacity()
+	main.player.body.velocity = Vector2.ZERO
+	main.player.body.on_floor = true
+	var ev := InputEventAction.new()
+	ev.action = "stone_grade"
+	ev.pressed = true
+	Input.action_press("condense")
+	for i in 119:
+		main._update_cultivation(1.0 / 60.0)
+	main._unhandled_input(ev)
+	main._unhandled_input(ev)
+	for i in 300:
+		main._update_cultivation(1.0 / 60.0)
+	assert_eq(c.item_count("item.lingshi.high"), 0, "五秒还凝不成上品")
+	assert_eq(c.condensed_spent_total, 0.0)
+	for i in 185:
+		main._update_cultivation(1.0 / 60.0)
+	Input.action_release("condense")
+	main._update_cultivation(1.0 / 60.0)
+	assert_eq(c.item_count("item.lingshi.high"), 1, "满八秒凝成一枚")
+	assert_eq(c.item_count("item.lingshi.low"), 0)
+	_cleanup()
+
+
+## 审查 0048 F4：越界修为的坏档读不进来，运行中的角色与库里的原档都不变
+func test_out_of_range_save_is_refused_without_side_effects() -> void:
+	var c: Cultivation = main.cultivation
+	c.set_conversion_bp(7000)
+	assert_true(main._save_game())
+	var doc: Dictionary = main.store.read("characters", main.character_id)
+	doc["cultivation"]["conversion_bp"] = 9999
+	assert_eq(main.store.commit({"characters": {main.character_id: {"doc": doc, "name": "坏档"}}}), "")
+	var raw := JSON.stringify(main.store.read("characters", main.character_id))
+	c.lingji = 55.0
+	var before := [c.to_dict(), c.inventory.to_dict(), main.character_id, main.world_id, main.body.position]
+	var grid: WorldGrid = main.grid
+	assert_false(main._load_game())
+	assert_false(main._load_character_only(main.character_id))
+	assert_true(str(main._message).contains("合法范围"), main._message)
+	assert_eq([c.to_dict(), c.inventory.to_dict(), main.character_id, main.world_id, main.body.position], before)
+	assert_true(main.grid == grid, "世界没有被换掉")
+	main.store.reload()
+	assert_eq(JSON.stringify(main.store.read("characters", main.character_id)), raw, "原档没有被改写")
+	_cleanup()
