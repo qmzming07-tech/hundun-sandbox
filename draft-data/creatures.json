@@ -167,7 +167,7 @@
       "jump_speed": 0,
       "aggro_range": 11,
       "attack_range": 14,
-      "attack_damage": 12,
+      "attack_damage": 26,
       "attack_cooldown": 2.5,
       "habitat": "pool",
       "group": [
@@ -225,7 +225,7 @@
       "jump_speed": 0,
       "aggro_range": 9,
       "attack_range": 12,
-      "attack_damage": 14,
+      "attack_damage": 32,
       "attack_cooldown": 2.5,
       "habitat": "wall",
       "group": [
