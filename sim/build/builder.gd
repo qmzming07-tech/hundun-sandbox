@@ -270,7 +270,7 @@ func commit(a: Actor, plan: BuildPlan) -> String:
 	if p.error != OK:
 		return p.error
 	var inv := a.cultivation.inventory
-	if InventoryTx.covering(inv):
+	if InventoryTx.busy():
 		return WorldSession.PLACE_IN_TX
 	var grid := session.grid
 	var keys: Array = p.writes.keys()

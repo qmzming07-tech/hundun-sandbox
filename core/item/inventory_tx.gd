@@ -18,8 +18,6 @@ extends RefCounted
 
 ## 正在进行（未结束）的事务，嵌套时按开始顺序
 static var _active: Array = []
-## 等全部事务结束后再做的事（after_all），按登记顺序。不属于任何快照，提交与回滚都会执行
-static var _after: Array[Callable] = []
 
 var _slots: Array = []    # [ItemContainer, Array（slots 的浅拷贝）]
 var _stacks: Array = []   # [ItemStack, id, count, extra 原引用, extra 的深拷贝, contents]
@@ -63,42 +61,12 @@ func _covers(inv: Inventory) -> bool:
 	return inv.carry != null and _seen.has(inv.carry.get_instance_id())
 
 
-## 是否有进行中的事务记下了 inv 的任何一部分：随身包、任一装备位、其中任一叠的自带空间（储物袋内）或 pending。
-## 两类操作在这种情况下必须拒绝：
-## - 会同时改库存以外的状态（地形、世界容器、灵机、行为记录）的，外层退回库存时那边的改动留下，造成复制（审查 0016 F2）；
-## - 会在库存各部分之间搬物品的（穿脱、取料），外层可能只记下其中一头，退回一头就复制或丢失（审查 0041 F1）。
-static func covering(inv: Inventory) -> bool:
-	if inv == null or _active.is_empty():
-		return false
-	for tx: Variant in _active:
-		if (tx as InventoryTx)._seen.has("p%d" % inv.get_instance_id()):
-			return true
-	for c: Variant in inv.roots():
-		if _covering_deep(c):
-			return true
-	return false
-
-
-## 容器 c 或其中任一叠的自带空间被进行中的事务记下。
-static func _covering_deep(c: ItemContainer) -> bool:
-	if covering_container(c):
-		return true
-	if c != null:
-		for s: Variant in c.slots:
-			if s != null and _covering_deep((s as ItemStack).contents):
-				return true
-	return false
-
-
-## 是否有进行中的事务记下了容器 c（直接作为根，或是某个被记下的叠里的内容）。世界容器（岩匣）被拆除时
-## 登记会注销，外层事务退回时内容只会恢复到脱离世界的对象上，所以拆除前必须检查（审查 0021 F1）。
-static func covering_container(c: ItemContainer) -> bool:
-	if c == null:
-		return false
-	for tx: Variant in _active:
-		if (tx as InventoryTx)._seen.has(c.get_instance_id()):
-			return true
-	return false
+## 是否有事务正在进行（不论记下的是谁的什么）。**唯一的守卫**：事务是同步的，只在一次函数调用里存在，
+## 进行中只允许纯库存操作（它们随事务一起提交或退回）。凡是会动到库存以外状态的入口（推进模拟、化尘、出手、
+## 建造、拾取、背包操作、存档、读档、换世界、重伤），开头都用它判断，为真就什么都不做。
+## 所以不需要判断“覆盖了哪一部分”，也不存在“产物已产生、还没有着落”的中间状态（审查 0016 F2、0021 F1、0041、0044、0046）。
+static func busy() -> bool:
+	return not _active.is_empty()
 
 
 ## Inventory 改 pending 之前调用：凡是覆盖了它的容器、还没记 pending 的进行中事务，现在补记。
@@ -130,18 +98,6 @@ func rollback() -> void:
 		inv.pending = ref
 
 
-## 等进行中的事务全部结束（提交或回滚都算）后执行 fn 一次；现在没有事务就立即执行。
-## 给“来源已经没了、又没有别处可放”的产物用：直接入包会被外层回滚抹掉（审查 0044 F1）。
-static func after_all(fn: Callable) -> void:
-	_after.append(fn)
-	_run_after()
-
-
-static func _run_after() -> void:
-	while _active.is_empty() and not _after.is_empty():
-		(_after.pop_front() as Callable).call()
-
-
 ## 在 roots 上执行 fn（返回错误信息，"" 表示成功）；失败时整体退回。返回 fn 的结果。
 static func run(roots: Array, fn: Callable) -> String:
 	var tx := InventoryTx.new(roots)
@@ -150,5 +106,4 @@ static func run(roots: Array, fn: Callable) -> String:
 	_active.erase(tx)
 	if err != "":
 		tx.rollback()
-	_run_after()
 	return err

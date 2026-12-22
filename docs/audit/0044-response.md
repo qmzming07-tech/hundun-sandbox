@@ -1,5 +1,7 @@
 # Codex 复审 0044 的答复（PR #51）
 
+> 后续：本页的修法已被 `0046-response.md` 的统一守卫取代，保留作记录。
+
 日期：2026-12-22。结论 `review/results/0044.json`（在 PR #50）：changes_requested，1 条 major，采纳并修复。复审包 0046，结论放 `review/results/0046.json`，复审通过前不合并。
 
 | 编号 | 级别 | 处理 |

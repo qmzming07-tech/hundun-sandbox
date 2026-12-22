@@ -75,14 +75,17 @@ func test_f2_multi_cell_in_outer_tx_first_ok_second_fail_then_cancel() -> void:
 	assert_eq(_brick_total([c2]), 2, "放下一格、包里一件")
 
 
-func test_f2_tx_on_other_inventory_does_not_block() -> void:
+## 审查 0046 后的统一守卫：任何事务进行中都不动世界，别人的也一样；事务结束后照常放。
+func test_f2_tx_on_other_inventory_also_waits() -> void:
 	_inv().add(BRICK, 1)
 	var other := Inventory.from_layout(_inv().catalog)
 	var got := [""]
 	InventoryTx.run([other], func() -> String:
 		got[0] = s.place_item(a, _air_cell(3), BRICK)
 		return "")
-	assert_eq(got[0], WorldSession.PLACE_OK, "别人的事务不影响")
+	assert_eq(got[0], WorldSession.PLACE_IN_TX)
+	assert_eq(_inv().count(BRICK), 1, "什么都没动")
+	assert_eq(s.place_item(a, _air_cell(3), BRICK), WorldSession.PLACE_OK)
 
 
 func test_f3_place_check_agrees_with_place_item_for_tagged_stack() -> void:

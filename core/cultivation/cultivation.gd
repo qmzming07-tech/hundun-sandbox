@@ -505,9 +505,9 @@ func refine_block_reason(item: Dictionary) -> String:
 
 
 ## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、位格不够、灵机接不住整块所得时不开始（B1：不再炼掉整块只收一部分）。
-## 返回本次完成的一块所得灵机（没有完成时为 0）。灵机不在库存事务里，库存被外层事务记下时原地等待（审查 0041 F1）。
+## 返回本次完成的一块所得灵机（没有完成时为 0）。灵机不在库存事务里，有事务在进行时原地等待（审查 0041 F1）。
 func refine_step(dt: float, item: Dictionary) -> float:
-	if InventoryTx.covering(inventory):
+	if InventoryTx.busy():
 		return 0.0
 	var id := str(item.get("id", ""))
 	if refine_block_reason(item) != "":
@@ -541,9 +541,9 @@ func condense_block_reason(item: Dictionary) -> String:
 
 
 ## 凝聚 dt 秒（按住凝聚键时每帧调用）。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
-## 返回本步凝出的枚数（0 或 1）。库存被外层事务记下时原地等待，同 refine_step。
+## 返回本步凝出的枚数（0 或 1）。有事务在进行时原地等待，同 refine_step。
 func condense_step(dt: float, item: Dictionary) -> int:
-	if InventoryTx.covering(inventory):
+	if InventoryTx.busy():
 		return 0
 	if condense_block_reason(item) != "":
 		condense_left = -1.0
@@ -621,7 +621,7 @@ func item_count(id: String) -> int:
 	return inventory.count(id) if inventory != null else 0
 
 
-## 收进随身包，返回放不下的个数（调用方必须处理余数：保留原物或 stash_item，审查 0010 F2）。
+## 收进随身包，返回放不下的个数（调用方必须处理余数：保留原物或走 receive_item，审查 0010 F2）。
 func add_item(id: String, n: int = 1) -> int:
 	return inventory.add(id, n) if inventory != null and n > 0 else maxi(0, n)
 
@@ -631,29 +631,27 @@ func item_space(id: String) -> int:
 	return inventory.carry.space_for(id) if inventory != null else 0
 
 
-## 放不下的物品记进待领取（随角色档保存，有空位时领取）。没有储物时返回 false。
-func stash_item(id: String, n: int) -> bool:
-	if inventory == null:
-		return false
-	inventory.stash(id, n)
-	return true
-
-
-## 收进随身包（所有入包的统一入口）。放不下的交给 spill(id, n) -> bool（B1 起由世界掉落接住，见 WorldDrops）；
-## 没给 spill 或 spill 接不住时进待领取，绝不丢。返回实际入包的个数。
-## 库存被外层事务记下时不当场入包，也不记待领取：来源（方块、敌人）已经没了，被退回就丢了（审查 0041、0044 F1）。
-## 先整份交给 spill；没有 spill 或接不住时，等全部事务结束后再按正常路径收一次（这时返回 0）。
-func receive_item(id: String, n: int, spill: Callable = Callable()) -> int:
+## 收进随身包（所有产物入包的统一入口）：随身包 → land(id, n) -> bool（落成世界掉落）→ 待领取。
+## 返回每一处各接住多少：{"bag", "landed", "pending", "left"}，四项之和恒等于 n。left 只在没有落点、
+## 待领取也到上限（Inventory.MAX_COUNT）时才大于 0，调用方必须处理，不能当作已经收下（审查 0046 F4）。
+## 事务进行中不会走到这里：产物的来源（化尘、出手）在开头就被 InventoryTx.busy 挡下，来源还在、没有产物。
+func receive_item(id: String, n: int, land: Callable = Callable()) -> Dictionary:
+	var out := {"bag": 0, "landed": 0, "pending": 0, "left": 0}
 	if n <= 0:
-		return 0
-	if InventoryTx.covering(inventory):
-		if not (spill.is_valid() and bool(spill.call(id, n))):
-			InventoryTx.after_all(func() -> void: receive_item(id, n, spill))
-		return 0
+		return out
 	var left := add_item(id, n)
-	if left > 0 and not (spill.is_valid() and bool(spill.call(id, left))):
-		stash_item(id, left)
-	return n - left
+	out["bag"] = n - left
+	if left > 0 and land.is_valid() and bool(land.call(id, left)):
+		out["landed"] = left
+	elif left > 0:
+		out["left"] = inventory.stash(id, left) if inventory != null else left
+		out["pending"] = left - int(out["left"])
+	return out
+
+
+## 不靠落地能不能接住一个 id（随身包有空位，或待领取没到上限）。
+func can_hold(id: String) -> bool:
+	return item_space(id) >= 1 or (inventory != null and inventory.stash_room(id) >= 1)
 
 
 # ---- 护体与体魄 ----

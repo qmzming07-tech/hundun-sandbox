@@ -222,8 +222,9 @@ func set_invulnerable(on: bool) -> void:
 
 
 ## 推进一个物理步。intents：actor.id → Actor.Intent（缺的按空意图）。frozen 为顿帧：修士与敌人都停住。
+## 有库存事务在进行时整步不推进（InventoryTx.busy）。
 func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
-	if grid == null or fallen != null:
+	if grid == null or fallen != null or InventoryTx.busy():
 		return
 	world_time += dt
 	for a in actors:
@@ -280,11 +281,13 @@ func update_activities(dt: float, intents: Dictionary, allowed: Dictionary = {})
 ## 重伤：损失一部分灵机，回到出生点，周围的敌人清空。返回损失的灵机。
 ## 有存档身份时进入待选状态，模拟暂停，只有一次重生机会。
 func knockout(a: Actor, by_id: String) -> float:
-	if fallen != null or _settling or InventoryTx.covering(a.cultivation.inventory):
+	if fallen != null or _settling or InventoryTx.busy():
 		return 0.0
 	_settling = true
 	knocking_out.emit(a)
-	last_loss = world_drops.leave_stones(Vector2i(a.body.center().floor()), a.cultivation.inventory, a.character_id, world_id)
+	# 附近没有能落的空格时不遗落，灵石留在包里
+	var at := grid.open_cell_near(Vector2i(a.body.center().floor()))
+	last_loss = null if at == WorldGrid.NO_CELL else world_drops.leave_stones(at, a.cultivation.inventory, a.character_id, world_id)
 	if not a.character_id.is_empty() and not world_id.is_empty():
 		fallen = a
 	a.behavior.record("knockout.%s" % by_id)
@@ -378,7 +381,7 @@ func harvest(a: Actor, cell: Vector2i) -> String:
 	var inv := a.cultivation.inventory if a.cultivation != null else null
 	if inv == null:
 		return "space"
-	if InventoryTx.covering(inv):
+	if InventoryTx.busy():
 		return PLACE_IN_TX
 	var item := sources.kind_of(e).item
 	var err := InventoryTx.run([inv], func() -> String:
@@ -452,8 +455,7 @@ func cancel_craft(a: Actor) -> bool:
 
 func _step_crafts(dt: float) -> void:
 	for a in actors:
-		# 库存被外层事务记下时作业停在原处：成品可能被退回，而作业与行为记录不会（审查 0041 F1）
-		if a.craft == null or InventoryTx.covering(a.cultivation.inventory) or not a.craft.advance(dt):
+		if a.craft == null or not a.craft.advance(dt):
 			continue
 		var job := a.craft
 		a.craft = null

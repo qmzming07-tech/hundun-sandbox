@@ -1,11 +1,13 @@
 extends TestCase
-## 审查 0044 F1：产物（化尘、击杀）从来源消失到有着落，任何一步失败、外层事务提交或回滚，总量都恰好一份。
+## 审查 0044 F1、0046：产物（化尘、击杀）任何一步失败、外层事务提交或回滚，总量都恰好一份。
+## 事务进行中不化尘、不出手（InventoryTx.busy），来源原样留着；事务结束后再来一次，照常得到产物。
 ## 逐一组合：来源 × 落地结果 × 随身包有无空位 × 外层记下库存的哪一部分 × 提交或回滚 × 是否嵌套。
 
 const GROUND := 64
 const STONE := "item.lingshi.low"
 const BRICK := "item.rock_brick"
 const BAG := "item.storage_bag"
+const CELL := Vector2i(40, GROUND + 3)
 
 var cult: Cultivation
 var inv: Inventory
@@ -50,14 +52,14 @@ func _roots(part: String) -> Array:
 	return [inv.bags()[0]]
 
 
-## 在外层事务里执行 fn。nested 时再套一层会提交的内层，产物要等最外层结束才入包。
+## 在外层事务里执行 fn。nested 时再套一层会提交的内层，内层结束后外层仍在进行。
 func _in_tx(part: String, commit: bool, nested: bool, fn: Callable) -> void:
 	var end := "" if commit else "abort"
 	InventoryTx.run(_roots(part), func() -> String:
 		if nested:
 			InventoryTx.run([inv], func() -> String:
-				fn.call()
 				return "")
+			fn.call()
 		else:
 			fn.call()
 		return end)
@@ -77,87 +79,103 @@ func _total(drops: WorldDrops) -> int:
 	return int(inv.tally().get(STONE, 0)) + (int(drops.tally().get(STONE, 0)) if drops != null else 0)
 
 
-## 收敛（入包）与全力（落地）化一格灵石脉：方块还在就没有产物，方块没了就恰好一枚。
-func test_dissolve_product_is_never_lost_or_doubled() -> void:
-	var reg := SimFixture.registry()
-	var vein := reg.index_of("tile.lingshi_vein.low")
+func _queue(landing: String) -> DissolveQueue:
+	var vein := SimFixture.registry().index_of("tile.lingshi_vein.low")
+	var q := DissolveQueue.new(SimFixture.flat_grid(GROUND), FrameBudgetScheduler.new(100000), cult.rank)
+	q.cultivation = cult
+	q.catalog = inv.catalog
+	q.drops = {vein: STONE}
+	for p: Dictionary in SimFixture.data().table("gather_presets"):
+		q.presets[str(p["tier"])] = p
+	q.world_drops = _landing(landing, q.grid.shape)
+	q.grid.set_cell(CELL.x, CELL.y, Cell.pack(vein, 0))
+	return q
+
+
+func _field(landing: String, feet: Vector2, n: int = 3) -> CreatureField:
+	var field := CreatureField.new(SimFixture.flat_grid(GROUND), SimFixture.data().table("creatures"), 99)
+	for cy in field.grid.shape.height_chunks:
+		for cx in field.grid.shape.width_chunks:
+			field.grid.ensure_chunk(cx, cy)
+	for i in field.defs.size():
+		field.defs[i] = field.defs[i].duplicate()
+	field.def_of("creature.spirit_beast")["drops"] = [{"item": STONE, "count": [n, n]}]
+	field.world_drops = _landing(landing, field.grid.shape)
+	field.spawn_at("creature.spirit_beast", feet).hp = 1
+	return field
+
+
+func _kill(field: CreatureField) -> Array[CreatureField.Hit]:
+	cult.lingji = cult.capacity()
+	return field.strike(field.creatures[0].body.center(), full.dissolve_radius, full, cult.rank, cult)
+
+
+## 事务内新出手、或事务前已经排队：方块都不动、不花灵机；事务结束后化掉，恰好一枚。
+func test_dissolve_waits_for_tx_then_yields_exactly_one() -> void:
 	for tier: PowerTier in [low, full]:
-		var broken := [0]
-		_each_case(func(landing: String, part: String, commit: bool, nested: bool, label: String) -> void:
-			var grid := SimFixture.flat_grid(GROUND)
-			var q := DissolveQueue.new(grid, FrameBudgetScheduler.new(100000), cult.rank)
-			q.cultivation = cult
-			q.catalog = inv.catalog
-			q.drops = {vein: STONE}
-			for p: Dictionary in SimFixture.data().table("gather_presets"):
-				q.presets[str(p["tier"])] = p
-			q.world_drops = _landing(landing, grid.shape)
-			var cell := Vector2i(40, GROUND + 3)
-			grid.set_cell(cell.x, cell.y, Cell.pack(vein, 0))
-			_in_tx(part, commit, nested, func() -> void:
-				q.strike(cell, tier)
-				q.flush())
-			var gone := grid.get_fg(cell.x, cell.y) != vein
-			broken[0] += int(gone)
-			assert_eq(_total(q.world_drops), int(gone), label))
-		assert_true(broken[0] > 0, "确实化掉过方块")
+		for queued: bool in [false, true]:
+			_each_case(func(landing: String, part: String, commit: bool, nested: bool, label: String) -> void:
+				var q := _queue(landing)
+				var tile := q.grid.get_fg(CELL.x, CELL.y)
+				if queued:
+					q.strike(CELL, tier)
+				var before := [inv.to_dict(), cult.lingji]
+				_in_tx(part, commit, nested, func() -> void:
+					if not queued:
+						assert_eq(q.strike(CELL, tier), 0)
+					q.advance(10.0)
+					q.scheduler.run_until_idle()
+					q.process_due()
+					q.flush())
+				assert_eq(q.grid.get_fg(CELL.x, CELL.y), tile, "事务里不动方块：" + label)
+				assert_eq([inv.to_dict(), cult.lingji], before, label)
+				if not queued:
+					q.strike(CELL, tier)
+				q.advance(10.0)
+				q.scheduler.run_until_idle()
+				var gone := q.grid.get_fg(CELL.x, CELL.y) != tile
+				assert_eq(_total(q.world_drops), int(gone), label)
+				assert_eq(gone, tier == full or inv.carry.space_for(STONE) > 0 or inv.count(STONE) > 0, "全力必化，收敛看有没有空位：" + label))
 
 
-## 击杀：脚底在世界最上沿（身体中心越界）和正常位置，掉落都恰好一份。
-func test_kill_drops_are_never_lost_or_doubled() -> void:
-	for feet: float in [0.0, float(GROUND)]:
+## 事务内出手打不到敌人；事务结束后击杀，掉落恰好一份。脚底在世界顶端、底端之外和正常位置。
+func test_kill_waits_for_tx_then_drops_exactly_once() -> void:
+	for feet: float in [0.0, float(GROUND), 132.0]:
 		_each_case(func(landing: String, part: String, commit: bool, nested: bool, label: String) -> void:
-			var grid := SimFixture.flat_grid(GROUND)
-			var field := CreatureField.new(grid, SimFixture.data().table("creatures"), 99)
-			for i in field.defs.size():
-				field.defs[i] = field.defs[i].duplicate()
-			field.def_of("creature.spirit_beast")["drops"] = [{"item": STONE, "count": [3, 3]}]
-			field.world_drops = _landing(landing, grid.shape)
-			var mob := field.spawn_at("creature.spirit_beast", Vector2(120, feet))
-			mob.hp = 1
-			var hit := [null]
-			_in_tx(part, commit, nested, func() -> void:
-				hit[0] = field.strike(mob.body.center(), full.dissolve_radius, full, cult.rank, cult)[0])
-			assert_true((hit[0] as CreatureField.Hit).killed)
+			var field := _field(landing, Vector2(120, feet))
+			_in_tx(part, commit, nested, func() -> void: assert_eq(_kill(field).size(), 0))
+			assert_true(field.creatures[0].alive())
+			assert_eq(_total(field.world_drops), 0, label)
+			assert_true(_kill(field)[0].killed)
 			assert_eq(_total(field.world_drops), 3, "脚底 %s，%s" % [feet, label]))
 
 
-## 越界的尸身：掉落规整到世界内最近的一行，能存档、能拾取。
-func test_out_of_bounds_kill_lands_inside_world() -> void:
+## 审查 0046 F4：待领取到上限时，放不下的部分都要报告出来，四处之和等于总数。
+func test_pending_limit_reports_the_rest() -> void:
+	for spare: int in [0, 1, 2, 3, 4]:
+		_fresh(false)
+		inv.pending[STONE] = Inventory.MAX_COUNT - spare
+		var got := cult.receive_item(STONE, 3)
+		assert_eq(got, {"bag": 0, "landed": 0, "pending": mini(3, spare), "left": maxi(0, 3 - spare)})
+		assert_eq(inv.pending[STONE], Inventory.MAX_COUNT - spare + mini(3, spare))
+		_fresh(false)
+		inv.pending[STONE] = Inventory.MAX_COUNT - spare
+		var h := _kill(_field("unbound", Vector2(120, GROUND)))[0]
+		assert_eq(int(h.stashed.get(STONE, 0)) + int(h.discarded.get(STONE, 0)), 3, "击杀报告不漏")
+		assert_eq(int(h.discarded.get(STONE, 0)), maxi(0, 3 - spare))
+	# 能落地时根本用不到待领取
 	_fresh(false)
-	var grid := SimFixture.flat_grid(GROUND)
-	for feet: float in [0.0, float(grid.shape.height_cells + 4)]:
-		var field := CreatureField.new(grid, SimFixture.data().table("creatures"), 99)
-		field.world_drops = WorldDrops.new(inv.catalog, grid.shape)
-		var mob := field.spawn_at("creature.spirit_beast", Vector2(120, feet))
-		mob.hp = 1
-		cult.lingji = cult.capacity()
-		var h: CreatureField.Hit = field.strike(mob.body.center(), full.dissolve_radius, full, cult.rank, cult)[0]
-		assert_true(int(h.dropped.get(STONE, 0)) > 0)
-		assert_true(inv.pending.is_empty())
-		assert_eq(field.world_drops.validate(), "")
+	inv.pending[STONE] = Inventory.MAX_COUNT
+	var field := _field("ok", Vector2(120, GROUND))
+	assert_eq(_kill(field)[0].dropped, {STONE: 3})
 
 
-## 没有落点时产物等最外层事务结束再入包；期间库存不变，之后只入一次。
-func test_deferred_receive_waits_for_outermost_and_runs_once() -> void:
-	for commit: bool in [true, false]:
-		_fresh(true)
-		InventoryTx.run([inv.carry], func() -> String:
-			InventoryTx.run([inv], func() -> String:
-				assert_eq(cult.receive_item(STONE, 5), 0, "此刻还没入包")
-				return "")
-			assert_eq(inv.count(STONE), 0, "内层结束不算，外层仍可能退回")
-			return "" if commit else "abort")
-		assert_eq(inv.count(STONE), 5)
-		InventoryTx.run([inv], func() -> String: return "")
-		assert_eq(inv.count(STONE), 5, "只入一次")
-
-
-## 别的角色的事务不影响这名角色当场入包。
-func test_other_inventory_tx_does_not_defer() -> void:
-	_fresh(true)
-	var other := SimFixture.cultivation().inventory
-	InventoryTx.run([other], func() -> String:
-		assert_eq(cult.receive_item(STONE, 2), 2)
-		return "abort")
-	assert_eq(inv.count(STONE), 2)
+func test_pending_limit_keeps_block_when_nowhere_to_go() -> void:
+	_fresh(false)
+	inv.pending[STONE] = Inventory.MAX_COUNT
+	var q := _queue("unbound")
+	var tile := q.grid.get_fg(CELL.x, CELL.y)
+	q.strike(CELL, full)
+	q.flush()
+	assert_eq(q.grid.get_fg(CELL.x, CELL.y), tile, "没有去处就留着原块")
+	assert_eq(inv.pending[STONE], Inventory.MAX_COUNT)

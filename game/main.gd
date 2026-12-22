@@ -358,7 +358,18 @@ func _fatal(text: String) -> void:
 
 # ---- 世界的建立与替换 ----
 
+## 有库存事务在进行时，存档、读档、换世界一律拒绝：这时库存可能还会退回，写出去或换掉都会与世界对不上
+## （InventoryTx.busy，审查 0046 F1、F2）。
+func _tx_blocks(what: String) -> bool:
+	if InventoryTx.busy():
+		_say("%s失败：正在进行别的库存操作" % what)
+		return true
+	return false
+
+
 func _new_world(seed: int, requested: WorldShape = null) -> void:
+	if _tx_blocks("新建世界"):
+		return
 	# 出生点放在接缝左侧不远处，向右走几步就能验证接缝
 	var shape := requested if requested != null else WorldShape.new()
 	session.new_world(seed, float(_cli.get("x", shape.width_cells - 40)), shape)
@@ -425,7 +436,7 @@ func _after_teleport() -> void:
 
 ## 一次原子提交：角色档、世界档、关联档一起发布（ADR 0011）。
 func _save_game() -> bool:
-	if session.fallen != null:
+	if session.fallen != null or _tx_blocks("存档"):
 		return false
 	power.before_save()
 	var meta := {"id": world_id, "name": world_name, "spawn_x": session.spawn_x, "world_time": session.world_time}
@@ -466,6 +477,8 @@ func _load_game() -> bool:
 ## 让角色 cid 进入世界 wid（都必须已在存档库里）。角色第一次进这个世界时站在世界的出生点。
 ## 先全部读进临时对象，校验通过才替换当前状态。
 func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
+	if _tx_blocks("读档"):
+		return false
 	var cdoc: Variant = draft if draft != null else store.read("characters", cid)
 	var wdoc: Variant = store.read("worlds", wid)
 	if cdoc == null or wdoc == null:
@@ -562,6 +575,8 @@ func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int)
 
 ## 只读角色（去新世界时）。
 func _load_character_only(cid: String, draft: Variant = null) -> bool:
+	if _tx_blocks("读取角色"):
+		return false
 	var probe_cult := Cultivation.from_data(data, CULTIVATION_ID)
 	var probe_log := BehaviorLog.new()
 	var probe_bp := BlueprintBook.new()
@@ -1359,6 +1374,8 @@ func _on_creatures_hit(hits: Array) -> void:
 				_say("随身包满了：%s ×%d 记入待领取，腾出空位后自动收回" % [data.text(item), h.stashed[item]])
 			for item: String in h.dropped:
 				_say("随身包满了：%s ×%d 落在原地，腾出空位后走过去拾取" % [data.text(item), h.dropped[item]])
+			for item: String in h.discarded:
+				_say("待领取也满了：%s ×%d 已消散" % [data.text(item), h.discarded[item]])
 
 
 func _in_reach(c: Vector2i, reach: float = REACH_CELLS) -> bool:

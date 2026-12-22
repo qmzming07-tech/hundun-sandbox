@@ -98,7 +98,7 @@ func add(cell: Vector2i, item_id: String, n: int) -> Entry:
 
 ## 把 center（格坐标，连续值）附近的掉落尽量收进 inv 的随身包。返回 物品 id -> 实际收进的数量。
 func leave_stones(cell: Vector2i, inv: Inventory, owner: String, world: String) -> Entry:
-	if owner.is_empty() or world.is_empty() or InventoryTx.covering(inv):
+	if owner.is_empty() or world.is_empty() or InventoryTx.busy():
 		return null
 	var e := Entry.new()
 	e.cell = _key(cell)
@@ -125,7 +125,7 @@ func leave_stones(cell: Vector2i, inv: Inventory, owner: String, world: String) 
 
 func pickup(center: Vector2, inv: Inventory, owner: String = "", world: String = "") -> Dictionary:
 	var got := {}
-	if inv == null or InventoryTx.covering(inv):
+	if inv == null or InventoryTx.busy():
 		return got
 	var keep: Array[Entry] = []
 	for e in _entries:

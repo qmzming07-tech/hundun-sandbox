@@ -28,8 +28,10 @@ class Hit extends RefCounted:
 	var drops: Dictionary = {}
 	## 击杀掉落里随身包放不下、落在世界里（world_drops，B1）的部分：物品 id -> 数量
 	var dropped: Dictionary = {}
-	## 随身包放不下、又没有世界掉落可落（world_drops 为 null，测试用）而进了待领取的部分
+	## 随身包放不下、又没有落点（附近没有空格，或测试里 world_drops 为 null）而进了待领取的部分
 	var stashed: Dictionary = {}
+	## 连待领取也到上限、只能消散的部分（正常游玩达不到；报告出来，不悄悄丢，审查 0046 F4）
+	var discarded: Dictionary = {}
 
 const SPAWN_INTERVAL := 1.5
 const MIN_SPAWN_DIST := 44.0
@@ -202,10 +204,12 @@ func _attack_player(c: Creature, player: Body, player_rank: RankValue, cultivati
 
 ## 主角出手打敌人：以 center（格，可视坐标）为圆心、radius 格以内的敌人（身体与圆相交）都算命中。
 ## radius <= 0 时只打身体覆盖 center 这一格的敌人。tier 为出手档位，action 为出手序号。
-## 返回每只被命中的敌人的报告。
+## 返回每只被命中的敌人的报告。有库存事务在进行时不出手（InventoryTx.busy）：掉落入包会被外层退回，敌人却活不过来。
 func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: RankValue,
 		cultivation: Cultivation, action: int = 0, respect_immune: bool = false) -> Array[Hit]:
 	var out: Array[Hit] = []
+	if InventoryTx.busy():
+		return out
 	var auto_seal := action == 0
 	if action == 0 and cultivation != null:
 		action = cultivation.next_action()
@@ -249,24 +253,14 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			if cultivation == null:
 				h.drops = rolled
 			else:
+				var cell := grid.open_cell_near(Vector2i(c.body.center().floor()))
+				var land := func(id: String, k: int) -> bool:
+					return world_drops != null and world_drops.add(cell, id, k) != null
 				for item: String in rolled:
-					var n := int(rolled[item])
-					# 身体中心可能在世界上下边界之外（贴顶飞行、击退），落点规整到世界内（审查 0044 F1）
-					var cell := Vector2i(c.body.center().floor())
-					cell.y = clampi(cell.y, 0, grid.shape.height_cells - 1)
-					var spilled := [0]
-					var spill := func(id: String, k: int) -> bool:
-						if world_drops == null or world_drops.add(cell, id, k) == null:
-							return false
-						spilled[0] = k
-						return true
-					var got := cultivation.receive_item(item, n, spill)
-					if got > 0:
-						h.drops[item] = got
-					if int(spilled[0]) > 0:
-						h.dropped[item] = int(spilled[0])
-					elif got < n:
-						h.stashed[item] = n - got
+					var got := cultivation.receive_item(item, int(rolled[item]), land)
+					for part: Array in [["bag", h.drops], ["landed", h.dropped], ["pending", h.stashed], ["left", h.discarded]]:
+						if int(got[part[0]]) > 0:
+							(part[1] as Dictionary)[item] = int(got[part[0]])
 	if auto_seal and cultivation != null:
 		cultivation.action_seal(action)
 	return out

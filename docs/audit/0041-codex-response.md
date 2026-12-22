@@ -1,5 +1,7 @@
 # Codex 交叉审核的答复：0041（正式背包）与 9005（四种生灵）
 
+> 后续：本页的修法已被 `0046-response.md` 的统一守卫取代，保留作记录。
+
 日期：2026-12-22。报告在 PR #50：`review/results/0041-codex.json`（1 条 blocker）、`review/results/9005-codex.json`（1 条 minor）、`review/results/0042-codex.json`（通过，0 条，无需改动）。两条都采纳并修复，复审包 0044，结论放 `review/results/0044.json`，复审通过前不合并。
 
 | 编号 | 级别 | 处理 |

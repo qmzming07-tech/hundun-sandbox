@@ -98,7 +98,10 @@ func _init(p_grid: WorldGrid, p_scheduler: FrameBudgetScheduler, p_actor_rank: R
 ## seed 决定范围边缘的起伏。action 为出手序号（同一次出手只结算一次“被挡下”的消耗）。
 ## 不给 action 时自动编号并立即 seal（这次出手只有这些格子）；给了 action 时由调用方在登记完全部目标后
 ## 调用 cultivation.action_seal(action)。
+## 有库存事务在进行时不出手；已经排队的格子也等事务结束再处理（InventoryTx.busy）：产物入包会被外层退回，原块却回不来。
 func strike(center: Vector2i, tier: PowerTier, seed: int = 0, action: int = 0) -> int:
+	if InventoryTx.busy():
+		return 0
 	var auto_seal := action == 0
 	if action == 0:
 		action = cultivation.next_action() if cultivation != null else _next_local_action()
@@ -156,9 +159,14 @@ func pending() -> int:
 ## 存档不得提前完成未来的采集，否则保存一下就能绕过持续速度（审查 0014 F2）。
 func process_due() -> void:
 	_release_due()
-	while not _ready.is_empty():
+	_drain()
+
+
+func _drain() -> void:
+	while not _ready.is_empty() and not InventoryTx.busy():
 		_process_one(_ready.pop_front())
-	scheduler.cancel(TASK_KEY)
+	if _ready.is_empty():
+		scheduler.cancel(TASK_KEY)
 
 
 ## 还在队列里、已经扣了瞬时额度的格数。存档写的是“这些作业都没发生”的状态：额度按退还后写，
@@ -176,9 +184,7 @@ func flush() -> void:
 	for job: Array in _scheduled:
 		_ready.append(job)
 	_scheduled.clear()
-	while not _ready.is_empty():
-		_process_one(_ready.pop_front())
-	scheduler.cancel(TASK_KEY)
+	_drain()
 
 
 ## 丢弃全部（换世界时）。这些出手作废，不再扣“被挡下”的消耗。
@@ -315,15 +321,16 @@ func _release_due() -> void:
 	var n := 0
 	while n < _scheduled.size() and float(_scheduled[n][0]) <= _time + 0.000001:
 		n += 1
-	if n == 0:
-		return
-	_ready.append_array(_scheduled.slice(0, n))
-	_scheduled = _scheduled.slice(n)
-	if not scheduler.has(TASK_KEY):
+	if n > 0:
+		_ready.append_array(_scheduled.slice(0, n))
+		_scheduled = _scheduled.slice(n)
+	if not _ready.is_empty() and not scheduler.has(TASK_KEY):
 		scheduler.add(_step, PRIORITY, TASK_KEY)
 
 
 func _step() -> bool:
+	if InventoryTx.busy():
+		return true   # 让出调度器；格子留在 _ready，下次 advance 重新登记
 	var n := mini(STEP_CELLS, _ready.size())
 	for i in n:
 		_process_one(_ready[i])
@@ -382,6 +389,8 @@ func _process_one(job: Array) -> void:
 	var bag_room := cultivation == null or drop == "" or cultivation.item_space(drop) >= 1
 	var refine_room := cultivation == null or gain <= cultivation.lingji_room() + 1e-6
 	var route := GatherRule.route(preset_for(tier), drop, _category(drop), bag_room, refine_room)
+	if route == GatherRule.Route.WORLD_DROP and world_drops == null and cultivation != null and not cultivation.can_hold(drop):
+		route = GatherRule.Route.KEEP_BLOCK   # 没有世界掉落（测试用）、包与待领取都满：留着原块（审查 0046 F4）
 	if route == GatherRule.Route.KEEP_BLOCK:
 		_refund(job)
 		_report(action, ActionLedger.Kind.STARVED)
@@ -419,23 +428,20 @@ func _process_one(job: Array) -> void:
 			item_discarded.emit(x, y, drop)
 
 
-## 产物入包。上面已确认放得下；万一放不下（不应发生）落成世界掉落，再不行进待领取，不丢。
+## 产物入包。化掉原块之前已确认放得下；万一放不下（不应发生）依次落地、进待领取，都不行才报告消散。
 func _keep(x: int, y: int, item: String) -> void:
-	if cultivation == null:
+	var land := func(id: String, n: int) -> bool:
+		return world_drops != null and world_drops.add(Vector2i(x, y), id, n) != null
+	var got := cultivation.receive_item(item, 1, land) if cultivation != null else {"bag": 1, "landed": 0, "left": 0}
+	if int(got["bag"]) > 0:
 		collected += 1
 		item_collected.emit(x, y, item)
-		return
-	var cell := Vector2i(x, y)
-	var spilled := [false]
-	var spill := func(id: String, n: int) -> bool:
-		spilled[0] = world_drops != null and world_drops.add(cell, id, n) != null
-		return bool(spilled[0])
-	if cultivation.receive_item(item, 1, spill) > 0:
-		collected += 1
-		item_collected.emit(x, y, item)
-	elif bool(spilled[0]):
+	elif int(got["landed"]) > 0:
 		dropped += 1
 		item_dropped.emit(x, y, item)
+	elif int(got["left"]) > 0:
+		discarded += 1
+		item_discarded.emit(x, y, item)
 
 
 ## 产物落成世界掉落（破坏动作）。没有世界掉落时退回入包。

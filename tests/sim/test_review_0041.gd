@@ -1,12 +1,11 @@
 extends TestCase
 ## 审查 0041 F1：外层事务只记下角色库存的一部分（某个装备位、随身包或储物袋内）时，
-## 会动到其余部分或库存以外状态的入口都要拒绝或避开，回滚后物品不多不少。
+## 会动到其余部分或库存以外状态的入口都要拒绝，回滚后物品不多不少（统一守卫 InventoryTx.busy）。
 
 const GROUND := 64
 const BELT := "item.xuansha_belt"
 const ROBE := "item.xingyun_robe"
 const BAG := "item.storage_bag"
-const BRICK := "item.rock_brick"
 const LOW := "item.lingshi.low"
 
 var s: WorldSession
@@ -114,15 +113,6 @@ func test_refine_and_condense_wait_for_outer_tx() -> void:
 	assert_eq(c.condense_step(1000.0, stone), 1)
 
 
-## 化尘与击杀的产物：方块、敌人已经没了，入包会被退回，所以改落到世界里。
-func test_receive_item_spills_to_world_under_outer_tx() -> void:
-	var cell := Vector2i(50, GROUND - 1)
-	var spill := func(id: String, n: int) -> bool: return s.world_drops.add(cell, id, n) != null
-	assert_eq(_abort([inv], func() -> int: return a.cultivation.receive_item(BRICK, 3, spill)), 0)
-	assert_eq(inv.count(BRICK), 0)
-	assert_eq(s.world_drops.pickup(Vector2(cell) + Vector2(0.5, 0.5), inv), {BRICK: 3}, "回滚后产物仍在地上，且只有一份")
-
-
 ## 制作到点时被覆盖：作业留着，事务结束后再完成。
 func test_craft_job_survives_outer_tx() -> void:
 	var id: String = s.recipes.ids()[0]
@@ -138,16 +128,3 @@ func test_craft_job_survives_outer_tx() -> void:
 	s.step(r.seconds + 1.0, {})
 	assert_true(a.craft == null)
 	assert_eq(inv.count(r.output_item), r.output_count)
-
-
-## 只记下装备位或袋内也算覆盖了这名角色；别的角色不受影响。
-func test_covering_sees_every_part_of_inventory() -> void:
-	inv.add(BAG, 1)
-	assert_eq(InventoryOps.equip(s, a, "carry", 0), "")
-	var parts: Array = inv.roots()
-	parts.append(inv.bags()[0])
-	var other := SimFixture.cultivation().inventory
-	for c: ItemContainer in parts:
-		assert_true(_abort([c], func() -> bool: return InventoryTx.covering(inv)))
-		assert_false(_abort([c], func() -> bool: return InventoryTx.covering(other)))
-	assert_false(InventoryTx.covering(inv))
