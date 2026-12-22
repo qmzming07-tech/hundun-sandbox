@@ -2242,6 +2242,21 @@
       "loop": false,
       "note": "上右下左 1/2/4/8，15–23 内部变体"
     },
+    "tile.dense_basalt@corner": {
+      "cols": 4,
+      "count": 4,
+      "fps": 0,
+      "frame": [
+        16,
+        16
+      ],
+      "loop": false,
+      "note": "内角：左上、右上、右下、左下",
+      "size": [
+        64,
+        16
+      ]
+    },
     "tile.dense_basalt@wall": {
       "size": [
         64,
@@ -2315,6 +2330,21 @@
       "loop": false,
       "note": "上右下左 1/2/4/8，15–23 内部变体"
     },
+    "tile.lingshi_vein.low@corner": {
+      "cols": 4,
+      "count": 4,
+      "fps": 0,
+      "frame": [
+        16,
+        16
+      ],
+      "loop": false,
+      "note": "内角：左上、右上、右下、左下",
+      "size": [
+        64,
+        16
+      ]
+    },
     "tile.red_shale": {
       "size": [
         64,
@@ -2329,6 +2359,36 @@
       "fps": 0,
       "loop": false,
       "note": "上右下左 1/2/4/8，15–23 内部变体"
+    },
+    "tile.red_shale@blend": {
+      "cols": 4,
+      "count": 8,
+      "fps": 0,
+      "frame": [
+        16,
+        16
+      ],
+      "loop": false,
+      "note": "伸入相邻岩层的过渡，8 种，从上沿进入，其余方向旋转",
+      "size": [
+        64,
+        32
+      ]
+    },
+    "tile.red_shale@corner": {
+      "cols": 4,
+      "count": 4,
+      "fps": 0,
+      "frame": [
+        16,
+        16
+      ],
+      "loop": false,
+      "note": "内角：左上、右上、右下、左下",
+      "size": [
+        64,
+        16
+      ]
     },
     "tile.red_shale@wall": {
       "size": [
@@ -2407,6 +2467,36 @@
       "fps": 0,
       "loop": false,
       "note": "上右下左 1/2/4/8，15–23 内部变体"
+    },
+    "tile.weathered_sand@blend": {
+      "cols": 4,
+      "count": 8,
+      "fps": 0,
+      "frame": [
+        16,
+        16
+      ],
+      "loop": false,
+      "note": "伸入相邻岩层的过渡，8 种，从上沿进入，其余方向旋转",
+      "size": [
+        64,
+        32
+      ]
+    },
+    "tile.weathered_sand@corner": {
+      "cols": 4,
+      "count": 4,
+      "fps": 0,
+      "frame": [
+        16,
+        16
+      ],
+      "loop": false,
+      "note": "内角：左上、右上、右下、左下",
+      "size": [
+        64,
+        16
+      ]
     },
     "tile.weathered_sand@wall": {
       "size": [

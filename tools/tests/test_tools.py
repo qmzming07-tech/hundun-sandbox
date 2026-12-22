@@ -376,6 +376,18 @@ class ArtV12Test(TmpDir):
         m["tile.dimai_seal_rock@macro2"] = self.spec(size=[64, 16])
         self.assertTrue(any("大图案" in x for x in self.problems(self.png("tile.dimai_seal_rock@macro2.png", (64, 16)), m)))
 
+    def test_blend_and_corner_overlays(self):
+        self.assertEqual(parent_id("tile.red_shale@blend"), "tile.red_shale")
+        for name in ("tile.weathered_sand@blend", "tile.red_shale@blend", "tile.dense_basalt@corner"):
+            self.assertEqual(self.problems(ROOT / f"assets/source/{name}.png"), [], name)
+        src = ROOT / "assets/source/tile.red_shale@blend.png"
+        for xy, word in (((5, 0), "上沿"), ((5, 15), "下沿"), ((0, 14), "两端")):
+            bad = Image.open(src).convert("RGBA")
+            bad.putpixel(xy, (0, 0, 0, 0) if word == "上沿" else bad.getpixel((0, 0)))
+            bad.save(self.tmp / src.name)
+            self.assertTrue(any(word in m for m in self.problems(self.tmp / src.name)), word)
+        self.assertTrue(any("登记" in m for m in self.problems(src, {})))
+
     def test_world_object_tile_borrows_item(self):
         self.assertEqual(self.problems(ROOT / "assets/source/tile.rock_chest.png"), [])
         m = dict(self.manifest)

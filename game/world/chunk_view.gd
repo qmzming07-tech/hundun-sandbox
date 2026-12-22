@@ -1,6 +1,7 @@
 class_name ChunkView
 extends Node2D
-## 一个 chunk 的渲染节点：背景墙与前景两个 TileMapLayer。由 ChunkRenderer 池化复用。
+## 一个 chunk 的渲染节点：背景墙、前景，以及叠在前景上的岩层过渡与内角（TileBlend），各一个 TileMapLayer。
+## 由 ChunkRenderer 池化复用。
 ##
 ## visual 是可视（未取模）chunk 坐标，logical 是它显示的逻辑 chunk。
 ## 接缝附近同一个逻辑 chunk 会同时有两个 ChunkView（幽灵副本）。
@@ -17,19 +18,26 @@ var _art: TileArt
 var _grid: WorldGrid
 var _wall: TileMapLayer
 var _fg: TileMapLayer
+var _blend: TileMapLayer
+var _corner: TileMapLayer
 ## 大图案的块判定缓存（同一次绘制内复用）
 var _macro_memo: Dictionary = {}
 var _reader: Callable
+var _fresh := false
 
 
 func _init(art: TileArt) -> void:
 	_art = art
 	_wall = _make_layer(art.wall_set)
 	_fg = _make_layer(art.fg_set)
+	_blend = _make_layer(art.blend.blend_set)
+	_corner = _make_layer(art.blend.corner_set)
 	# 背景墙在最底（z -2），焦痕贴花（FxLayer，z -1）盖在墙上、被前景挡住
 	_wall.z_index = -2
 	add_child(_wall)
 	add_child(_fg)
+	add_child(_blend)
+	add_child(_corner)
 
 
 func _make_layer(tile_set: TileSet) -> TileMapLayer:
@@ -49,6 +57,8 @@ func assign(p_visual: Vector2i, p_logical: Vector2i, grid: WorldGrid) -> void:
 	painted_rows = 0
 	_wall.clear()
 	_fg.clear()
+	_blend.clear()
+	_corner.clear()
 	visible = true
 
 
@@ -56,6 +66,8 @@ func release() -> void:
 	visible = false
 	_wall.clear()
 	_fg.clear()
+	_blend.clear()
+	_corner.clear()
 	painted_rows = 0
 
 
@@ -66,9 +78,12 @@ func is_painted() -> bool:
 ## 绘制 [row_start, row_end) 行。
 func paint_rows(chunk: Chunk, row_start: int, row_end: int) -> void:
 	_macro_memo.clear()
+	# 第一次画到的行，叠加层必是空的，不用逐格擦除
+	_fresh = row_start >= painted_rows
 	for ly in range(row_start, row_end):
 		for lx in SIZE:
 			_apply(chunk.cells, lx, ly)
+	_fresh = false
 	painted_rows = maxi(painted_rows, row_end)
 
 
@@ -105,6 +120,8 @@ func _apply(cells: PackedInt32Array, lx: int, ly: int) -> void:
 	var v := cells[i]
 	var fg := v & Cell.INDEX_MASK
 	var wall := (v >> Cell.WALL_SHIFT) & Cell.INDEX_MASK
+	if fg == 0 and not _fresh:
+		_clear_overlay(p)
 	if fg == 0 and wall == 0:
 		_fg.erase_cell(p)
 		_wall.erase_cell(p)
@@ -125,6 +142,7 @@ func _apply(cells: PackedInt32Array, lx: int, ly: int) -> void:
 		down = _neighbor(cells, lx, ly + 1)
 		left = _neighbor(cells, lx - 1, ly)
 	if fg != 0:
+		_apply_overlay(cells, lx, ly, fg, up, right, down, left)
 		var mask := _art.fg_mask(fg, up, right, down, left)
 		var macro: Array = []
 		if mask == TileArt.INNER_MASK and _art.has_macro(fg):
@@ -144,6 +162,50 @@ func _apply(cells: PackedInt32Array, lx: int, ly: int) -> void:
 	else:
 		_fg.erase_cell(p)
 		_wall.set_cell(p, wall, _art.wall_atlas(wall, TileArt.wall_mask(up, right, down, left)))
+
+
+func _clear_overlay(p: Vector2i) -> void:
+	_blend.erase_cell(p)
+	_corner.erase_cell(p)
+
+
+## 岩层过渡与内角：看周围八格。八格全是同种方块（岩层内部，占绝大多数）时什么都不叠。
+func _apply_overlay(cells: PackedInt32Array, lx: int, ly: int, fg: int, up: int, right: int, down: int, left: int) -> void:
+	var b := _art.blend
+	if b.active[fg] == 0:
+		if not _fresh:
+			_clear_overlay(Vector2i(lx, ly))
+		return
+	var ul: int
+	var ur: int
+	var dr: int
+	var dl: int
+	if lx > 0 and lx < SIZE - 1 and ly > 0 and ly < SIZE - 1:
+		var i := ly * SIZE + lx
+		ul = cells[i - SIZE - 1]
+		ur = cells[i - SIZE + 1]
+		dr = cells[i + SIZE + 1]
+		dl = cells[i + SIZE - 1]
+		# 八格的前景序号都等于 fg 时，按位“异或 fg 后取前景位”全为 0
+		if ((up ^ fg) | (right ^ fg) | (down ^ fg) | (left ^ fg) | (ul ^ fg) | (ur ^ fg) | (dr ^ fg) | (dl ^ fg)) & Cell.INDEX_MASK == 0:
+			if not _fresh:
+				_clear_overlay(Vector2i(lx, ly))
+			return
+	else:
+		ul = _neighbor(cells, lx - 1, ly - 1)
+		ur = _neighbor(cells, lx + 1, ly - 1)
+		dr = _neighbor(cells, lx + 1, ly + 1)
+		dl = _neighbor(cells, lx - 1, ly + 1)
+	var p := Vector2i(lx, ly)
+	b.select(fg, up, right, down, left, ul, ur, dr, dl, _grid.shape.wrap_x(logical.x * SIZE + lx), logical.y * SIZE + ly)
+	if b.blend_src >= 0:
+		_blend.set_cell(p, b.blend_src, b.blend_at)
+	elif not _fresh:
+		_blend.erase_cell(p)
+	if b.corner_src >= 0:
+		_corner.set_cell(p, b.corner_src, b.corner_at)
+	elif not _fresh:
+		_corner.erase_cell(p)
 
 
 ## 按逻辑世界坐标读格值（横向取模）；所在 chunk 未加载或越界返回 UNKNOWN。不触发生成。
@@ -166,3 +228,10 @@ func fg_source_at(lx: int, ly: int) -> int:
 ## 测试与调试用：前景格当前用的图集格子（没有前景时为 (-1, -1)）。
 func fg_atlas_at(lx: int, ly: int) -> Vector2i:
 	return _fg.get_cell_atlas_coords(Vector2i(lx, ly))
+
+
+## 测试与调试用：叠加贴片 [过渡源, 过渡格, 内角源, 内角格]，没有时源为 -1。
+func overlay_at(lx: int, ly: int) -> Array:
+	var p := Vector2i(lx, ly)
+	return [_blend.get_cell_source_id(p), _blend.get_cell_atlas_coords(p),
+		_corner.get_cell_source_id(p), _corner.get_cell_atlas_coords(p)]
