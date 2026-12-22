@@ -414,11 +414,19 @@
           "supernatural": false
         },
         {
+          "hex": "#1c2a4c",
+          "supernatural": false
+        },
+        {
           "hex": "#242838",
           "supernatural": false
         },
         {
           "hex": "#252837",
+          "supernatural": false
+        },
+        {
+          "hex": "#2b4272",
           "supernatural": false
         },
         {
@@ -431,6 +439,10 @@
         },
         {
           "hex": "#383e51",
+          "supernatural": false
+        },
+        {
+          "hex": "#49648f",
           "supernatural": false
         },
         {
@@ -454,6 +466,10 @@
           "supernatural": false
         },
         {
+          "hex": "#7d9bc4",
+          "supernatural": false
+        },
+        {
           "hex": "#80675e",
           "supernatural": false
         },
@@ -474,6 +490,10 @@
           "supernatural": false
         },
         {
+          "hex": "#b4cbe8",
+          "supernatural": false
+        },
+        {
           "hex": "#b7634d",
           "supernatural": false
         },
@@ -491,6 +511,10 @@
         },
         {
           "hex": "#e3502d",
+          "supernatural": false
+        },
+        {
+          "hex": "#e4eefb",
           "supernatural": false
         },
         {
