@@ -90,9 +90,10 @@ func test_save_round_trip_writes_size() -> void:
 	assert_eq(r.containers.tally(), {"item.rock_brick": 4})
 
 
-func test_legacy_chest_without_size_stays_1x1() -> void:
+func test_v8_chests_migrate_to_1x1() -> void:
 	s.containers.create(_floor(3), CHEST)
 	var doc := _doc()
+	doc["version"] = 8
 	(doc["containers"][0] as Dictionary).erase("size")
 	# 旧岩匣右边紧挨着另一个旧岩匣：都按 1×1 读入，不互相挤占
 	var other: Dictionary = (doc["containers"][0] as Dictionary).duplicate(true)
@@ -111,7 +112,7 @@ func test_legacy_chest_without_size_stays_1x1() -> void:
 
 func test_bad_or_overlapping_size_rejected() -> void:
 	s.containers.create(_floor(3), CHEST)
-	for bad: Variant in [[3, 1], [0, 1], "2x1", [2]]:
+	for bad: Variant in [[3, 1], [0, 1], [1, 2], [1.5, 1], "2x1", [2], null]:
 		var doc := _doc()
 		doc["containers"][0]["size"] = bad
 		assert_false(WorldSave.deserialize(doc, reg, _gen(), s.catalog).ok, "占地 %s 应拒绝" % str(bad))
@@ -131,3 +132,15 @@ func test_v6_fixture_chest_loads_as_legacy_1x1() -> void:
 	var e := r.containers.at(Vector2i(20, 52))
 	assert_true(e != null and e.size == Vector2i.ONE, "样本里 2×1 之前的岩匣保持 1×1")
 	assert_true(r.containers.at(Vector2i(21, 52)) == null)
+
+
+func test_right_half_pauses_source() -> void:
+	# 与 B2c2 产地的交互：右半格压住的产地同样暂停再生、不能收，拆掉后恢复
+	var grass := s.sources.add(_floor(4), "source.tough_grass")
+	assert_false(s.source_blocked(grass.cell))
+	a.cultivation.inventory.add(CHEST, 1)
+	assert_eq(s.place_item(a, _floor(3), CHEST), "")
+	assert_true(s.source_blocked(grass.cell), "右半格压住产地")
+	assert_ne(s.harvest(a, grass.cell), "", "压住时不能收")
+	assert_eq(s.placer.dismantle(a, _floor(3)), "")
+	assert_false(s.source_blocked(grass.cell))

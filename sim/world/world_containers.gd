@@ -6,7 +6,7 @@ extends RefCounted
 ## 与一块 ItemContainer。放置与拆除时的材料、保护区与掉落在 B2 接入；这里只管登记、查找与存档。
 ## 横向坐标按世界环绕规整，接缝两侧是同一个容器。
 ## 占地（作者 2026-12-20：岩匣 2×1）：cell 为左上角锚点，size 取自物品表 places.size；占地内任何一格都能找到这个容器。
-## 存档写 size；没有 size 的旧条目（2×1 之前放下的岩匣）按 1×1 读入并保持 1×1，不挤占旁边已有的东西。
+## 存档必须写 size（世界档 v9）。2×1 之前放下的岩匣由 v8 → v9 迁移写成 [1, 1]，保持一格，不挤占旁边已有的东西。
 
 ## 一个世界容器。
 class Entry extends RefCounted:
@@ -183,15 +183,13 @@ func apply_array(list: Variant) -> String:
 		var spec := catalog.world_container_spec(kind)
 		if spec.is_empty():
 			return "世界容器 %s 的种类 %s 在当前数据中不是容器" % [id, kind]
-		# 占地：没写 size 的旧条目按 1×1；写了的只能是 1×1（旧岩匣）或物品表当前的占地
-		var sz := Vector2i.ONE
-		if d.has("size"):
-			var sv: Variant = d["size"]
-			if typeof(sv) != TYPE_ARRAY or (sv as Array).size() != 2 or _coord(sv[0]) == null or _coord(sv[1]) == null:
-				return "世界容器 %s 的占地格式错误" % id
-			sz = Vector2i(int(sv[0]), int(sv[1]))
-			if sz != Vector2i.ONE and sz != catalog.world_footprint(kind):
-				return "世界容器 %s 的占地 %s 与物品表不符" % [id, str(sz)]
+		# 占地：必填，缺了不猜（审查 0034 F1）；只能是 1×1（迁移来的旧岩匣）或物品表当前的占地
+		var sv: Variant = d.get("size")
+		if typeof(sv) != TYPE_ARRAY or (sv as Array).size() != 2 or _coord(sv[0]) == null or _coord(sv[1]) == null:
+			return "世界容器 %s 的占地缺失或格式错误" % id
+		var sz := Vector2i(int(sv[0]), int(sv[1]))
+		if sz != Vector2i.ONE and sz != catalog.world_footprint(kind):
+			return "世界容器 %s 的占地 %s 与物品表不符" % [id, str(sz)]
 		var fit := _fit_error(cell, sz, cover)
 		if fit != "":
 			return "世界容器 %s 的位置不合法：%s" % [id, fit]

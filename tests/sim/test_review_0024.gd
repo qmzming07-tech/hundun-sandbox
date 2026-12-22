@@ -232,13 +232,16 @@ func test_f3_v6_chest_over_safe_grass_seeds_another() -> void:
 	var wa := _actor(w)
 	var near := _near_harvestable(w, GRASS, 200.0)
 	assert_true(near.size() >= 1)
+	# v6 当时的岩匣只占一格、条目没有 size；现在放下的是 2×1（右边可能是山壁），所以按 v6 的格式直接写进文档
 	var covered: Array = []
+	var chests: Array = []
 	for e: WorldSources.Entry in near:
-		wa.cultivation.inventory.add(CHEST, 1)
-		assert_eq(w.place_item(wa, e.cell, CHEST, "c_a"), "", "岩匣压住 %s" % str(e.cell))
 		covered.append(e.cell)
+		chests.append({"id": "wc_%d" % covered.size(), "cell": [e.cell.x, e.cell.y], "kind": CHEST,
+			"items": ItemContainer.from_spec(w.catalog, w.catalog.world_container_spec(CHEST)).to_dict()})
 	var doc: Dictionary = JSON.parse_string(JSON.stringify(_serialize(w)))
 	doc["version"] = 6
+	doc["containers"] = chests
 	doc.erase("sources")
 	doc.erase("sources_seeded")
 	var r := WorldSave.deserialize(doc, reg, w.make_generator, w.catalog, w.source_kinds)
@@ -254,6 +257,7 @@ func test_f3_v6_chest_over_safe_grass_seeds_another() -> void:
 	for c: Vector2i in covered:
 		var under := w2.sources.at(c)
 		assert_true(under != null and w2.source_blocked(c), "箱下的产地照常登记、暂停")
+		assert_eq(w2.containers.at(c).size, Vector2i.ONE, "迁移来的岩匣仍占一格")
 
 
 func test_f3_altar_across_seam_over_safe_spot() -> void:

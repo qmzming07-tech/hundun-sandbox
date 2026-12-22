@@ -1,0 +1,13 @@
+# Codex 审查 0034 的答复（岩匣 2×1，原 PR #35）
+
+日期：2026-12-22。结论 `review/results/0034.json`：approve，F1 minor，采纳。同时把 PR #35 合进当前 main（世界档已是 v8），处理合并后失败的两项测试。
+
+| 项 | 处理 | 位置 |
+|---|---|---|
+| F1 旧客户端读入 2×1 岩匣再写回会丢 `size`，占地缩小（minor） | 按建议升世界档：v8 → v9，容器条目 `size` 必填。迁移给旧岩匣写 `[1, 1]`，保持一格。v9 缺 `size` 拒绝，v8 及更早的文档带 `size` 也拒绝（与 v8 处理死亡堆字段的做法一致）。旧客户端遇到 v9 会提示更新，不再有降级写回的问题 | `sim/save/world_save.gd`、`sim/world/world_containers.gd` |
+| 合并失败 1：`test_world_legacy_rejects_death_fields_and_v7_roundtrip` | 真问题：#35 没升版本却多写了字段，v7 → v8 重存不再逐字相同。升 v9 后，预期改为版本 9 且旧岩匣 `size` 为 `[1, 1]`，其余仍逐字比较 | `tests/sim/test_save_fixtures.gd` |
+| 合并失败 2：`test_f3_v6_chest_over_safe_grass_seeds_another` | 用例前提过时，不是代码错误：它用当前的放置代码摆“v6 旧岩匣”，而 2×1 的右半格正好撞上 (242, 38) 的山壁，被正确拒绝。改为按 v6 格式直接写入一格岩匣，原有断言全部保留，另加“迁移后仍占一格” | `tests/sim/test_review_0024.gd` |
+
+新增测试：历代样本 `world_v9.json`（含跨接缝 2×1 岩匣）读入与逐字重存；v9 缺 `size`、v3–v8 带 `size` 均拒绝且传入文档不变；右半格压住产地时暂停再生、拆除后恢复。坏档用例补上 `size`，确保仍因原来的理由被拒。
+
+已知未改：站在操作距离边缘、只有右半格够得着时，文字版岩匣能打开但存取提示 unavailable（`WorldSession.transfer_chest` 只量左上角）。正式背包的 PR #42 删除了这个函数并按点击的格子量距离，为避免与它冲突，这里不改。

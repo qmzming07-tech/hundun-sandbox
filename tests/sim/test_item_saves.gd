@@ -102,9 +102,9 @@ func test_world_containers_register_wrap_and_validate() -> void:
 	assert_eq(wc2.create(Vector2i(4, 50), CHEST).id, "wc_2", "读档后新 ID 不与旧的重复")
 	for bad: Variant in [
 		[{"id": "wc_1", "cell": [1, 1], "kind": STONE, "items": {}}],
-		[{"id": "wc_1", "cell": [1, 1], "kind": CHEST, "items": {}}, {"id": "wc_1", "cell": [2, 1], "kind": CHEST, "items": {}}],
-		[{"id": "wc_1", "cell": [1, 99999], "kind": CHEST, "items": {}}],
-		[{"id": "wc_1", "cell": [1, 1], "kind": CHEST, "items": {"stacks": [{"slot": 0, "id": "item.gone", "count": 1}]}}],
+		[{"id": "wc_1", "cell": [1, 1], "kind": CHEST, "size": [1, 1], "items": {}}, {"id": "wc_1", "cell": [2, 1], "kind": CHEST, "size": [1, 1], "items": {}}],
+		[{"id": "wc_1", "cell": [1, 99999], "kind": CHEST, "size": [1, 1], "items": {}}],
+		[{"id": "wc_1", "cell": [1, 1], "kind": CHEST, "size": [1, 1], "items": {"stacks": [{"slot": 0, "id": "item.gone", "count": 1}]}}],
 		"坏数据",
 	]:
 		assert_ne(wc2.apply_array(bad), "", "应拒绝：%s" % JSON.stringify(bad))

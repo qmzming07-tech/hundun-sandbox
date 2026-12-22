@@ -254,6 +254,8 @@ func test_world_save_v6_round_trip_and_strict_checks() -> void:
 	var old: Dictionary = doc.duplicate(true)
 	old["version"] = 5
 	old.erase("facilities")
+	for row: Dictionary in old["containers"]:
+		row.erase("size")   # 占地字段 v9 才有
 	var mr := WorldSave.deserialize(old, reg, gen, cat)
 	assert_true(mr.ok, mr.error)
 	assert_eq(mr.facilities.size(), 0)

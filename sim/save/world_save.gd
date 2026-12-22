@@ -4,7 +4,7 @@ extends RefCounted
 ##
 ## 角色档与世界档分离（见 character_save.gd），为阶段 4 的传承模式做准备：角色死亡后世界档继续使用。
 ##
-## 文档结构（version 8）：
+## 文档结构（version 9）：
 ## {
 ##   "kind": "world", "version": 8,
 ##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
@@ -16,7 +16,8 @@ extends RefCounted
 ##   "palette": [str, ...],          # 保存时的方块序号 -> id，序号 0 为空气 ""
 ##   "chunks": [ {"x": int, "y": int, "enc": "sparse", "idx": b64(int32[]), "val": b64(int32[])}
 ##             | {"x": int, "y": int, "enc": "full", "cells": b64(int32[1024])} ],
-##   "containers": [ {"id": "wc_…", "cell": [x, y], "kind": 物品 id, "items": ItemContainer} ],  # 留在世界的容器（v3，A2）
+##   "containers": [ {"id": "wc_…", "cell": [x, y], "size": [w, h], "kind": 物品 id, "items": ItemContainer} ],
+##                                    # 留在世界的容器（v3，A2；size 占地格数为 v9 必填，cell 是左上角）
 ##   "drops": [ {"id": "wd_…", "cell": [x, y], "category": 类别, "items": {物品 id: 数量}} ],   # 世界掉落（v4，B1）
 ##   "zones": [ {"id": "pz_…", "owner": 角色 id, "x", "y", "w", "h"} ],                   # 自伤保护区（v5，B2b）
 ##   "facilities": [ {"id": "wf_…", "kind": 物品 id, "cell": [x, y], "owner": 角色 id} ],  # 设施（v6，B2c1；占地按物品表）
@@ -26,11 +27,12 @@ extends RefCounted
 ## v2 → v3：补空的 containers。v3 → v4：补空的 drops（旧世界里还没有任何掉落）。v4 → v5：补空的 zones。
 ## v5 → v6：补空的 facilities（旧世界里引灵灯、归息台还不能放置）。
 ## v6 → v7：补空的 sources，sources_seeded = false（旧世界进来时按地形补生成一次产地）。
+## v8 → v9：给每个世界容器补 size = [1, 1]（岩匣改成 2×1 之前放下的，保持原来的一格，不挤占邻格）。
 ## 差分以“当前生成器在同一种子下的输出”为基准：sparse 只存与基准不同的格子（存最终值，不存增量），
 ## 改动超过 SPARSE_LIMIT 格时整块存储。
 
 const KIND := "world"
-const FORMAT_VERSION := 8
+const FORMAT_VERSION := 9
 const DEFAULT_NAME := "荒星"
 const SPARSE_LIMIT := 384
 
@@ -67,6 +69,7 @@ static func migrator() -> SaveMigrator:
 	m.register(5, _v5_to_v6)
 	m.register(6, _v6_to_v7)
 	m.register(7, _v7_to_v8)
+	m.register(8, _v8_to_v9)
 	return m
 
 
@@ -174,6 +177,16 @@ static func _v7_to_v8(doc: Dictionary) -> Dictionary:
 	return doc
 
 
+## v9 世界容器带占地 size。此前的岩匣都只占一格，迁移后仍是一格；条目本身的格式错误留给 WorldContainers 报。
+static func _v8_to_v9(doc: Dictionary) -> Dictionary:
+	doc["version"] = 9
+	if doc.get("containers") is Array:
+		for row: Variant in doc["containers"]:
+			if row is Dictionary:
+				row["size"] = [1, 1]
+	return doc
+
+
 static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Callable, catalog: ItemCatalog = null,
 		source_kinds: Variant = null) -> LoadResult:
 	var r := LoadResult.new()
@@ -186,6 +199,12 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		for row: Variant in doc.drops:
 			if row is Dictionary and (row.get("category") == WorldDrops.DEATH or row.has("owner") or row.has("world")):
 				r.error = "旧世界档包含 v8 专用掉落字段"
+				return r
+	# 同理：迁移会把 size 写成一格，越版带来的 size 必须先拒绝，不能悄悄改掉。
+	if int(doc.version) < 9 and doc.get("containers") is Array:
+		for row: Variant in doc.containers:
+			if row is Dictionary and row.has("size"):
+				r.error = "旧世界档包含 v9 专用的容器占地字段"
 				return r
 	var d := mig.doc
 	# v3 起 containers 是必需结构：缺失或类型错不当成“没有箱子”（审查 0010 F3；v2 迁移时补的是明确的空表）

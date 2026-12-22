@@ -5,7 +5,7 @@ extends TestCase
 
 const DIR := "res://tests/fixtures/saves/"
 const CHAR_VERSIONS := [5, 6, 7, 8]
-const WORLD_VERSIONS := [3, 4, 5, 6, 7, 8]
+const WORLD_VERSIONS := [3, 4, 5, 6, 7, 8, 9]
 
 var reg: TileRegistry
 var cat: ItemCatalog
@@ -132,8 +132,14 @@ func test_every_world_fixture_loads_with_its_values() -> void:
 		assert_eq(float(r.spawn_x), 30.0)
 		assert_eq(r.grid.shape.width_chunks, 8)
 		assert_eq(r.grid.modified_chunks().size(), 1, "改过的 chunk 原样恢复")
-		assert_eq(r.containers.size(), 1)
-		var chest := r.containers.entries()[0]
+		assert_eq(r.containers.size(), 2 if v >= 9 else 1)
+		var chest := r.containers.at(Vector2i(20, 52))
+		assert_eq(chest.size, Vector2i.ONE, "v%d：2×1 之前放下的岩匣保持一格" % v)
+		assert_true(r.containers.at(Vector2i(21, 52)) == null)
+		if v >= 9:
+			var wide := r.containers.at(Vector2i(0, 40))
+			assert_true(wide != null and wide.size == Vector2i(2, 1) and wide.cell == Vector2i(255, 40), "跨接缝的 2×1 岩匣")
+			assert_eq(wide.container.count("item.weathered_sand"), 4)
 		assert_eq(chest.kind, "item.rock_chest")
 		assert_eq(chest.container.count("item.rock_brick"), 7)
 		if v >= 8:
@@ -175,6 +181,7 @@ func test_world_fixtures_reject_missing_structures() -> void:
 		6: ["containers", "drops", "zones", "facilities"],
 		7: ["containers", "drops", "zones", "facilities", "sources", "sources_seeded"]}
 	required[8] = required[7]
+	required[9] = required[7]
 	for v: int in required:
 		var good := _load("world_v%d.json" % v)
 		for k: String in required[v]:
@@ -196,9 +203,35 @@ func test_world_legacy_rejects_death_fields_and_v7_roundtrip() -> void:
 			assert_eq(bad, before)
 	var doc := _load("world_v7.json")
 	var expected := doc.duplicate(true)
-	expected.version = 8
+	expected.version = 9
+	expected.containers[0].size = [1, 1]
 	for i in range(2):
 		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat, _source_kinds())
 		assert_true(r.ok)
 		doc = WorldSave.serialize(r.grid, doc.data_version, doc, r.containers, r.drops, r.zones, r.facilities, r.sources)
 		assert_eq(JSON.parse_string(JSON.stringify(doc)), JSON.parse_string(JSON.stringify(expected)))
+
+
+func test_v9_container_size_is_versioned() -> void:
+	# 审查 0034 F1：当前版本缺 size 拒绝（不当成一格）；旧版本带 size 拒绝（不悄悄改成一格）；传入文档不变
+	for i in 2:
+		var missing := _load("world_v9.json")
+		(missing.containers[i] as Dictionary).erase("size")
+		assert_false(WorldSave.deserialize(missing, reg, SimFixture.make_terrain, cat, _source_kinds()).ok, "v9 缺 size")
+	for v: int in range(3, 9):
+		for sz: Array in [[1, 1], [2, 1]]:
+			var bad := _load("world_v%d.json" % v)
+			bad.containers[0].size = sz
+			var before := bad.duplicate(true)
+			var r := WorldSave.deserialize(bad, reg, SimFixture.make_terrain, cat, _source_kinds())
+			assert_false(r.ok, "v%d 带 size 拒绝" % v)
+			assert_true("占地" in r.error, r.error)
+			assert_eq(bad, before)
+
+
+func test_v9_round_trip_is_stable() -> void:
+	var doc := _load("world_v9.json")
+	var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat, _source_kinds())
+	assert_true(r.ok, r.error)
+	var again := WorldSave.serialize(r.grid, doc.data_version, doc, r.containers, r.drops, r.zones, r.facilities, r.sources)
+	assert_eq(JSON.parse_string(JSON.stringify(again)), doc)
