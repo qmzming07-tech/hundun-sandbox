@@ -1,0 +1,24 @@
+{
+  "char.player.run": {
+    "anchor_px": [
+      28,
+      56
+    ],
+    "body_center_px": [
+      28,
+      28
+    ],
+    "cols": 12,
+    "count": 12,
+    "fps": 28,
+    "frame": [
+      56,
+      56
+    ],
+    "loop": true,
+    "size": [
+      672,
+      56
+    ]
+  }
+}

@@ -35,10 +35,11 @@ const BOOM_MIN_GAP := 0.6
 const BOOM_SCALE := 2.0
 const BOOM_FPS := 12.0
 const BOOM_FOLLOW := 0.1
-## 步幅（第三批素材实测）：跑步着地脚每帧后移 6 像素，走路 4 像素。按实际速度调播放倍率，让脚踩住地面
-const RUN_STRIDE_PX := 6.0
+## 步幅：跑步（tools/gen_player_run.py 画的大步跑）着地脚每帧后移 8 像素，走路（第三批实测）4 像素。
+## 按实际速度调播放倍率，让脚踩住地面；满速 14 格/秒时跑步正好 1 倍（28 帧/秒，每秒约 4.7 步）
+const RUN_STRIDE_PX := 8.0
 const WALK_STRIDE_PX := 4.0
-const RUN_RATE_MIN := 0.5
+const RUN_RATE_MIN := 0.25
 const RUN_RATE_MAX := 3.5
 ## 一次性动作的优先级（数值越大越优先）
 const PRIORITY := {"hurt_heavy": 6, "hurt": 5, "guard": 4, "cast": 3, "meditate_in": 2, "land": 1, "turn": 1}

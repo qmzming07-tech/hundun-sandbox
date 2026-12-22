@@ -81,6 +81,10 @@ func test_rows_variants_order_slices_hurtbox() -> void:
 func test_every_batch03_entry_reaches_game_manifest() -> void:
 	var doc: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://docs/art/batch-03/manifest.json"))
 	assert_true(typeof(doc) == TYPE_DICTIONARY)
+	# 后来重画的素材以新的交付清单为准，其余仍须与第三批一致
+	var redrawn: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://docs/art/run-v2/manifest.json"))
+	assert_true(typeof(redrawn) == TYPE_DICTIONARY)
+	(doc as Dictionary).merge(redrawn as Dictionary, true)
 	for aid in (doc as Dictionary).keys():
 		assert_true(art.has(aid), "第三批 %s 应已发布到 assets/game" % aid)
 		var want: Dictionary = doc[aid]

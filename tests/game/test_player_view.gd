@@ -47,10 +47,11 @@ func test_facing_follows_velocity() -> void:
 
 func test_loop_and_frames() -> void:
 	pv.on_floor = true
-	pv.velocity = Vector2(PlayerView.RUN_STRIDE_PX * 12.0 / 16.0, 0)   # 倍率正好 1
+	var fps := pv.art.fps("char.player.run")
+	pv.velocity = Vector2(PlayerView.RUN_STRIDE_PX * fps / 16.0, 0)   # 倍率正好 1
 	pv._advance(0.0)
 	assert_eq(pv.anim, "run")
-	pv._advance(1.0 / 12.0 * 9.5)   # 8 帧 12 fps，循环后回到第 1 帧
+	pv._advance(1.0 / fps * 13.5)   # 12 帧循环，第 13 帧回到第 1 帧
 	assert_eq(pv.frame, 1)
 
 
@@ -112,8 +113,11 @@ func test_run_rate_follows_speed() -> void:
 	pv.velocity = Vector2(14, 0)
 	pv._advance(0.0)
 	assert_eq(pv.anim, "run")
-	# 满速 14 格/秒 = 224 像素/秒，第三批跑步着地脚每帧后移 6 像素 → 约 37.3 帧/秒，是 12 FPS 的约 3.1 倍
-	assert_true(absf(pv.anim_rate() - 224.0 / 72.0) < 0.01, "跑速对上步幅，脚不打滑")
+	# 满速 14 格/秒 = 224 像素/秒，大步跑着地脚每帧后移 8 像素 → 28 帧/秒，正好是登记帧率
+	assert_true(absf(pv.anim_rate() - 1.0) < 0.01, "跑速对上步幅，脚不打滑")
+	# 一个循环两步；步频过高会显得腿乱蹬（作者 2026-12-22 反馈，原来每秒约 9 步）
+	var steps := pv.art.fps("char.player.run") * pv.anim_rate() * 2.0 / pv.art.frame_count("char.player.run")
+	assert_true(steps < 5.0, "满速时每秒不超过 5 步")
 	pv.velocity = Vector2(1, 0)
 	assert_eq(pv.anim_rate(), PlayerView.RUN_RATE_MIN, "起步很慢时不低于下限")
 	pv.on_floor = false
