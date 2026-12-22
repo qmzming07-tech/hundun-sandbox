@@ -75,6 +75,9 @@ class Sprite extends RefCounted:
 	var flip := false
 	var back := false
 
+## 突破爆发的一刻（震屏、顿帧接在这里）
+signal released(tier: int)
+
 var art: ArtManifest
 ## 丹田、掌心（像素）；由外部每帧写入
 var core := Vector2.ZERO
@@ -88,6 +91,10 @@ var progress := 0.0
 var veins: PackedVector2Array = []
 ## 给出 x 处的地面高度（像素），没有地面返回 INF
 var ground: Callable
+## 某点（像素）是否在实心方块里；洞里纳灵时，灵光只从看得见的空处来
+var solid: Callable
+## 世界一圈的宽度（像素）；主角跨过接缝时粒子跟着平移。0 表示不环绕
+var wrap_px := 0.0
 ## 脚下方块的色阶（暗到亮）；空则用灰褐。换色在赋值时就做好，免得爆发那一帧卡顿（先设 art 再设它）
 var dust_ramp := PackedColorArray():
 	set(v):
@@ -96,7 +103,10 @@ var dust_ramp := PackedColorArray():
 		dust_ramp = v
 		_dust_tex = null
 		if v.size() >= 3 and art != null and art.has(DUST_ID):
-			_dust_tex = FxLayer.recolor(art.texture(DUST_ID).get_image(), v)
+			var key := hash(v)
+			if not _dust_cache.has(key):
+				_dust_cache[key] = FxLayer.recolor(art.texture(DUST_ID).get_image(), v)
+			_dust_tex = _dust_cache[key]
 
 ## 供外部读取：人物描边强度 0–1、剪影闪一下（人物压成深色，衬在身后的亮团上）、环境压暗倍数
 var outline := 0.0
@@ -114,6 +124,9 @@ var _tier := -1
 var _bt := 0.0
 var _released := false
 var _dust_tex: Texture2D
+var _dust_cache := {}      # 色阶 -> 换色后的尘卷
+var _ground_cache := {}    # 列 -> 地面高度，每帧清空
+var _last_core := Vector2.INF
 var _pixels := 0
 var _paint_usec := 0
 
@@ -148,13 +161,15 @@ func clear() -> void:
 	_strands.clear()
 	_grains.clear()
 	_sprites.clear()
+	_due.clear()
+	_last_core = Vector2.INF
 	_tier = -1
 	outline = 0.0
 	flash = false
 	dim = 1.0
 
 
-## 开始突破演出。tier：0 初→中，1 中→后。
+## 开始突破演出。tier：0 初→中，1 中→后。爆发那一刻发 released。
 func breakthrough(tier: int) -> void:
 	_tier = clampi(tier, 0, TIERS.size() - 1)
 	_bt = 0.0
@@ -179,6 +194,10 @@ func release_time() -> float:
 
 func advance(dt: float) -> void:
 	_t += dt
+	_ground_cache.clear()
+	if wrap_px > 0.0 and _last_core.is_finite() and absf(core.x - _last_core.x) > wrap_px * 0.5:
+		_shift(roundf((core.x - _last_core.x) / wrap_px) * wrap_px)
+	_last_core = core
 	var still := _tier >= 0 and _bt >= GATHER_TIME and _bt < release_time()
 	if _tier >= 0:
 		_advance_breakthrough(dt)
@@ -213,8 +232,8 @@ func _emit_absorb(dt: float) -> void:
 	for i in _count("abs", 13.0, dt):
 		var ang := _rng.randf_range(-PI * 1.08, PI * 0.08)
 		var p := core + Vector2.from_angle(ang) * Vector2(1.25, 0.85) * _rng.randf_range(58.0, 118.0)
-		var g := _ground(p.x)
-		p.y = minf(p.y, g - 1.0)
+		p.y = minf(p.y, _ground(p.x) - 1.0)
+		p = _reach(p)
 		_flow(p, false, _rng.randf_range(10.0, 34.0) * (1.0 if p.x < core.x else -1.0), _rng.randf_range(1.2, 1.9), _rng.randi_range(1, 2))
 	if veins.is_empty():
 		return
@@ -329,6 +348,7 @@ func _advance_breakthrough(dt: float) -> void:
 				var ang := _rng.randf_range(-PI * 1.05, PI * 0.05)
 				var p := core + Vector2.from_angle(ang) * Vector2(1.2, 0.8) * _rng.randf_range(0.45, 0.95) * reach
 				p.y = minf(p.y, _ground(p.x) - 1.0)
+				p = _reach(p)
 				# 时长收口在“停”的前一刻：所有丝同时到
 				var s := _flow(p, false, _rng.randf_range(14.0, 40.0) * (1.0 if p.x < core.x else -1.0), minf(0.62, GATHER_TIME - _bt), _rng.randi_range(2, 3))
 				if s != null:
@@ -361,6 +381,7 @@ func _advance_breakthrough(dt: float) -> void:
 		if not _released:
 			_released = true
 			_release(cfg)
+			released.emit(_tier)
 		var since := _bt - release_time()
 		flash = since < 0.12
 		dim = 1.0 if since > 0.25 else (1.0 if since < 0.12 else 0.9)
@@ -529,7 +550,34 @@ func _move(dt: float) -> void:
 
 
 func _ground(x: float) -> float:
-	return float(ground.call(x)) if ground.is_valid() else feet_y
+	if not ground.is_valid():
+		return feet_y
+	var col := floori(x / 16.0)
+	if not _ground_cache.has(col):
+		_ground_cache[col] = float(ground.call(x))
+	return _ground_cache[col]
+
+
+## 从丹田朝 to 走，碰到实心方块就停在前一步。
+func _reach(to: Vector2) -> Vector2:
+	if not solid.is_valid():
+		return to
+	var n := maxi(1, ceili(core.distance_to(to) / 8.0))
+	for i in range(1, n + 1):
+		if solid.call(core.lerp(to, float(i) / n)):
+			return core.lerp(to, float(i - 1) / n)
+	return to
+
+
+## 跨接缝：把已有粒子整体平移，继续留在主角身边（跟着身体走的那些本来就是相对坐标）。
+func _shift(dx: float) -> void:
+	for s in _strands:
+		if s.path == Path.RISE or (s.path == Path.FLOW and not s.from_body):
+			s.a.x += dx
+	for g in _grains:
+		g.pos.x += dx
+	for s in _sprites:
+		s.pos.x += dx
 
 
 func _dust_color(q: float) -> Color:

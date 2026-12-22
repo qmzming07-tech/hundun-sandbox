@@ -89,13 +89,14 @@ func _banner_label(font_size: int, color: Color) -> Label:
 
 
 ## 屏幕中央显示一行大字，seconds 秒后淡出。detail 是大字下面的小字（可多行，突破时列三项上限）。
-func banner(text: String, seconds: float, detail: String = "") -> void:
+## delay 秒后才现身（突破：等气浪爆开），seconds 从现身算起。
+func banner(text: String, seconds: float, detail: String = "", delay: float = 0.0) -> void:
 	_banner.text = text
 	_banner_detail.text = detail
-	_banner_detail.visible = detail != ""
-	banner_left = seconds
+	banner_left = seconds + delay
 	_banner_total = seconds
-	_banner.visible = true
+	_banner.visible = delay <= 0.0
+	_banner_detail.visible = _banner.visible and detail != ""
 
 
 func refresh(delta: float) -> void:
@@ -103,7 +104,7 @@ func refresh(delta: float) -> void:
 	var vp := _canvas.get_viewport_rect().size
 	if banner_left > 0.0:
 		banner_left = maxf(0.0, banner_left - delta)
-		_banner.visible = banner_left > 0.0
+		_banner.visible = banner_left > 0.0 and banner_left <= _banner_total
 		_banner.size = Vector2(vp.x, BANNER_SIZE * 1.6)
 		# 由大到正常的一下“落定”，最后 BANNER_FADE 秒淡出
 		var age := _banner_total - banner_left

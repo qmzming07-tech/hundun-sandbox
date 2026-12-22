@@ -510,6 +510,11 @@ static func recolor(img: Image, ramp: PackedColorArray) -> Texture2D:
 	return ImageTexture.create_from_image(src)
 
 
+## 方块的材质色阶，供别的特效换色。
+func ramp_of(tile: int) -> PackedColorArray:
+	return _ramp(tile)
+
+
 ## 方块的材质色阶：图集里出现的颜色，按亮度升序。取不到时为空。
 func _ramp(tile: int) -> PackedColorArray:
 	if _ramps.has(tile):

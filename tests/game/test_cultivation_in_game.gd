@@ -347,3 +347,65 @@ func test_out_of_range_save_is_refused_without_side_effects() -> void:
 	main.store.reload()
 	assert_eq(JSON.stringify(main.store.read("characters", main.character_id)), raw, "原档没有被改写")
 	_cleanup()
+
+
+## 修行粒子接进主场景：过程中有粒子；突破收、停之后才震屏；演出中保持打坐，一走动就放手；传送后清空。
+func test_cultivation_fx_in_game() -> void:
+	var c: Cultivation = main.cultivation
+	var b: Body = main.body
+	b.velocity = Vector2.ZERO
+	b.on_floor = true
+	main._player_view.on_floor = true
+	var d: CultivationFxDriver = main._cult_fx
+	main.player.activity = "convert"
+	c.set_conversion_bp(5000)
+	assert_eq(CultivationFxDriver.gate_progress(c), 0.0)
+	for i in 60:
+		d.update(1.0 / 60.0, false)
+	assert_true(d.fx.particle_count() > 0, "修炼时有粒子")
+	main.player.stop_activity()
+	main._on_broke_through({"new_sub_rank": 2, "before": c.maxes(), "after": c.maxes()})
+	assert_true(d.fx.breaking())
+	assert_eq(main.feel.trauma, 0.0, "收与停的时候不震屏")
+	assert_eq(d.shown_activity(""), "convert", "演出中保持打坐")
+	assert_eq(d.shown_activity("absorb"), "absorb", "主动做别的不拦")
+	b.velocity = Vector2(10, 0)
+	assert_eq(d.shown_activity(""), "", "走动就起身")
+	b.velocity = Vector2.ZERO
+	for i in ceili(d.fx.release_time() * 60.0) + 1:
+		d.update(1.0 / 60.0, false)
+	assert_true(main.feel.trauma > 0.0, "爆发时震屏")
+	main._after_teleport()
+	assert_eq(d.fx.particle_count(), 0)
+	assert_false(d.fx.breaking())
+	assert_eq(main._renderer.modulate, Color.WHITE, "压暗复原")
+	c.set_conversion_bp(9900)
+	assert_eq(CultivationFxDriver.gate_progress(c), 1.0)
+	_cleanup()
+
+
+## 埋在土里的灵石脉从正上方的地面冒气，露头的从露头处；跨接缝时粒子跟着平移。
+func test_cultivation_fx_veins_and_seam() -> void:
+	var d: CultivationFxDriver = main._cult_fx
+	main._player_view.position = (main.body as Body).position * 16.0
+	d.update(1.0 / 60.0, false)
+	var cell := _underground(3, 1)
+	(main.grid as WorldGrid).set_cell(cell.x, cell.y, Cell.pack(_tile("tile.lingshi_vein.low"), 0))
+	var found := d.find_veins(6)
+	assert_true(found.size() >= 1)
+	for p in found:
+		assert_false(d.solid_at(p + Vector2(0, -2)), "从看得见的地方冒出来")
+	var fx := CultivationFx.new()
+	fx.wrap_px = 1000.0
+	fx.core = Vector2(990, 100)
+	fx.feet_y = 120.0
+	fx.activity = "absorb"
+	for i in 30:
+		fx.advance(1.0 / 60.0)
+	fx.activity = ""
+	fx.core.x = 5.0
+	fx.advance(1.0 / 60.0)
+	for s in fx._strands:
+		assert_true(absf(s.a.x - 5.0) < 250.0, "跨接缝后仍在身边")
+	fx.free()
+	_cleanup()
