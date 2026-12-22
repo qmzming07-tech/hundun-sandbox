@@ -26,7 +26,7 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, OVERLAY_SIZES, PALETTE, PART_COLORS, PARTS_SUFFIX, ROOT, TILE_ATLAS, WALL_ATLAS,  # noqa: E402
+from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, OVERLAY_SIZES, PALETTE, PART_COLORS, PARTS_SUFFIX, ROOT, TILE_ATLAS, WALL_ATLAS, hex_to_rgb,  # noqa: E402
                     WALL_SUFFIX, WORLD_PREFIXES, allowed_colors, load_art_manifest, parent_id, pending_ids,
                     size_ok, suffix_of, world_entries)
 
@@ -249,6 +249,11 @@ def _blend_seams(frames: list[Image.Image]) -> list[str]:
     return out
 
 
+RAMPS = ROOT / "art" / "player_ramps.json"
+PART_NAMES = {(255, 0, 0): "hair", (0, 255, 0): "skin", (0, 0, 255): "cloth"}
+RESERVED = [hex_to_rgb(c) for c in ("#3fa596", "#8ce0c8", "#7d4d93", "#c49be0", "#ffe6a0")]      # 灵机青、封岩紫、超凡金
+
+
 def _check_parts(path: Path) -> AssetReport:
     """换色分层图：对应的动作图必须存在，尺寸与不透明区域逐像素相同，只用五种部位色。"""
     rep = AssetReport(path.name)
@@ -273,7 +278,46 @@ def _check_parts(path: Path) -> AssetReport:
     stray = sorted({c[:3] for _, c in parts.getcolors(parts.width * parts.height) if c[3]} - set(PART_COLORS))
     if stray:
         rep.problems.append(f"用了五种部位色以外的颜色 {stray[:MAX_LISTED_PIXELS]}")
+    elif path.name.startswith("char.player") and RAMPS.exists():
+        known = base_colors(path.name.split(".")[1])
+        lost: dict[str, set] = {}
+        apx, ppx = art.load(), parts.load()
+        for y in range(art.height):
+            for x in range(art.width):
+                part = PART_NAMES.get(ppx[x, y][:3]) if ppx[x, y][3] else None
+                if part and apx[x, y][:3] not in known[part]:
+                    lost.setdefault(part, set()).add("#%02x%02x%02x" % apx[x, y][:3])
+        for part, colors in lost.items():
+            rep.problems.append(f"{part} 部位有换色表里没有的颜色 {sorted(colors)[:MAX_LISTED_PIXELS]}")
     return rep
+
+
+def base_colors(char: str) -> dict[str, set]:
+    """换色表里某套衣装各部位的基准色。char 是素材名第二段：player 或 player_<衣装>。"""
+    base = json.loads(RAMPS.read_text(encoding="utf-8"))["base"]
+    outfit = char.removeprefix("player_") if char != "player" else "hongling"
+    groups = {"hair": base["hair"], "skin": base["skin"], "cloth": base["cloth"][outfit]}
+    return {k: {hex_to_rgb(c) for step in v for c in step} for k, v in groups.items()}
+
+
+def check_ramps(doc: dict) -> list[str]:
+    """换色表：每个选项档数与基准相同、由暗到亮、不与超凡色撞色；青瓷、松石离超凡色至少 40。"""
+    out = []
+    def dist(a, b):
+        return sum((p - q) ** 2 for p, q in zip(a, b)) ** 0.5
+    for part, options in doc["ramps"].items():
+        steps = {len(v) for v in doc["base"]["cloth"].values()} if part == "cloth" else {len(doc["base"][part])}
+        for name, colors in options.items():
+            rgb = [hex_to_rgb(c) for c in colors]
+            light = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in rgb]
+            near = min(dist(c, s) for c in rgb for s in RESERVED)
+            if {len(colors)} != steps:
+                out.append(f"{part}.{name} 有 {len(colors)} 档，应为 {steps}")
+            if any(a >= b for a, b in zip(light, light[1:])):
+                out.append(f"{part}.{name} 没有由暗到亮排")
+            if near == 0 or (name in ("celadon", "turquoise") and near < 40):
+                out.append(f"{part}.{name} 离超凡色太近（{near:.0f}）")
+    return out
 
 
 def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] | None = None,
@@ -407,7 +451,12 @@ def main(argv=None) -> int:
             if r.ok:
                 shutil.copy2(p, args.dest / p.name)
         write_game_manifest(args.dest, manifest)
-    bad = sum(not r.ok for r in reports)
+    ramp_problems = check_ramps(json.loads(RAMPS.read_text(encoding="utf-8")))
+    for p in ramp_problems:
+        print("不合格 player_ramps.json\n        - " + p)
+    if args.apply and not ramp_problems and args.dest == ROOT / "assets" / "game":
+        shutil.copy2(RAMPS, args.dest / RAMPS.name)
+    bad = sum(not r.ok for r in reports) + bool(ramp_problems)
     print(f"素材验收：{len(reports)} 个文件，{bad} 个不合格；报告见 {args.report}")
     return 1 if bad else 0
 

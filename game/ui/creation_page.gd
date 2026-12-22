@@ -15,7 +15,7 @@ const BAD := Color("#ffa899")
 const PANEL_TOP := Color("#172a37d3")
 const PANEL_BOTTOM := Color("#101d2cdb")
 const EXCLUSIVE := {"swift": "slow", "slow": "swift", "strong": "frail", "frail": "strong"}
-## 三组颜色：[标题, Look 的键, 选项]。色块颜色取 PlayerSkin 的代表色，与穿上后一致
+## 三组颜色：[标题, Look 的键, 选项]。色块颜色取自换色表，与穿上后一致
 const TONES := [["发色", "hair", Look.HAIRS], ["肤色", "skin", Look.SKINS], ["衣色", "cloth", Look.CLOTHS]]
 ## 人物按 56×56 的整 8 倍画，脚底锚点 (28, 56) 对准石台
 const ACTOR_SCALE := 8
@@ -44,7 +44,6 @@ var _actor := Control.new()
 var _art := ArtManifest.load_default()
 var _skin := PlayerSkin.new(_art)
 var _cloth_picked := false      # 玩家自己选过衣色后，换衣装不再改它
-var _tone_hint: Label
 var _buttons := {}
 var _tone_buttons: Array = [[], [], []]
 var _tone_names: Array[Label] = []
@@ -204,7 +203,6 @@ func _update() -> void:
 	_explain.add_theme_color_override("font_color", BAD if err != "" else Color("#c1d4d6"))
 	_who.text = role_name()
 	_skin.set_look(look())
-	_tone_hint.visible = not PlayerSkin.can_recolor(look()["outfit"])
 
 
 ## 说明文字里的数值取自 origin.rates，改数据后自动跟随。
@@ -427,7 +425,7 @@ func _build_look() -> void:
 			b.position = Vector2(28 + n * 46.3, y + 32)
 			b.size = Vector2(36, 33)
 			b.tooltip_text = TONES[j][2][n][1]
-			var tone := Color(PlayerSkin.TONES[TONES[j][1]][TONES[j][2][n][0]])
+			var tone := PlayerSkin.swatch(TONES[j][1], TONES[j][2][n][0])
 			b.add_theme_stylebox_override("normal", _style(tone, Color("#162330"), 3))
 			b.add_theme_stylebox_override("hover", _style(tone.lightened(0.15), Color("#ffdb9d"), 2))
 			b.add_theme_stylebox_override("pressed", _style(tone, Color("#ffe4aa"), 3))
@@ -440,7 +438,6 @@ func _build_look() -> void:
 				choose_tone(j, n))
 			p.add_child(b)
 			_tone_buttons[j].append(b)
-	_tone_hint = _label(p, "换色图绘制中，选择会先存下", Vector2(104, 467), 14, Color("#adbdc3"))
 
 
 func _option_button(p: Control, id: String, rect: Rect2, group: String, index: int) -> void:

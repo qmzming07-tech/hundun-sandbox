@@ -53,6 +53,23 @@ class FontCharsetTest(unittest.TestCase):
             self.assertEqual(len(chars), len(set(chars)), p.name)
 
 
+class PlayerPartsTest(unittest.TestCase):
+    def test_hongling_parts_match_generator_and_approved_sample(self):
+        import gen_player_parts
+        src = ROOT / "assets" / "source"
+        for name in gen_player_parts.ANIMS:
+            built = gen_player_parts.build(name, Image.open(src / f"char.player.{name}.png"))
+            self.assertEqual(built.tobytes(), Image.open(src / f"char.player.{name}@parts.png").convert("RGBA").tobytes(), name)
+        approved = Image.open(ROOT / "docs/art/batch-04/M0-r2/char.player.idle@parts.png").convert("RGBA")
+        self.assertEqual(approved.tobytes(), Image.open(src / "char.player.idle@parts.png").convert("RGBA").tobytes())
+
+    def test_ramps(self):
+        doc = json.loads(check_assets.RAMPS.read_text(encoding="utf-8"))
+        self.assertEqual(check_assets.check_ramps(doc), [])
+        doc["ramps"]["cloth"]["celadon"] = ["#3fa596", "#8ce0c8"]
+        self.assertGreaterEqual(len(check_assets.check_ramps(doc)), 2)
+
+
 class CheckDraftDataTest(TmpDir):
     def test_real_project_is_clean(self):
         self.assertEqual(check_draft_data.check(ROOT), [])
