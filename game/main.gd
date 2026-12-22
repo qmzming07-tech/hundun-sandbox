@@ -23,11 +23,9 @@ const STONE_ID := "item.lingshi.low"
 const PLAYER_HIT_SHAKE := 0.3
 const PLAYER_KNOCKBACK := Vector2(14.0, -10.0)
 const PLAYER_HURT_FLASH := 0.25
-## 突破到新的小境界时的演出：震屏、顿帧、镜头拉远、屏幕中央大字（阶段 3 试玩反馈：要比全力一击更有分量）
+## 突破到新的小境界时的演出：震屏、顿帧、屏幕中央大字（阶段 3 试玩反馈：要比全力一击更有分量）
 const BREAKTHROUGH_SHAKE := 0.8
 const BREAKTHROUGH_HITSTOP := 0.18
-const BREAKTHROUGH_ZOOM := 0.6
-const BREAKTHROUGH_ZOOM_HOLD := 0.9
 const BREAKTHROUGH_BANNER := 4.0   # 三行上限要来得及读完
 ## 重要提示（突破、第一次同阶受伤）至少保留多久不被别的提示盖掉（秒）
 const IMPORTANT_MESSAGE_HOLD := 3.0
@@ -1353,11 +1351,11 @@ func _on_broke_through(change: Dictionary) -> void:
 	_cult_fx.breakthrough(int(change["new_sub_rank"]))
 
 
-## 突破演出先收、再停，爆发的一刻才震屏、顿帧、拉远（大字也在这时现身）。
+## 突破演出先收、再停，爆发的一刻才震屏、顿帧（大字也在这时现身）。
+## 镜头不拉远：作者认可的样张就是原镜头，拉远会把气浪缩小、像素也不再是整数倍。
 func _on_breakthrough_released(_tier: int) -> void:
 	feel.shake(BREAKTHROUGH_SHAKE)
 	feel.hitstop(BREAKTHROUGH_HITSTOP)
-	feel.punch_zoom(BREAKTHROUGH_ZOOM, BREAKTHROUGH_ZOOM_HOLD)
 
 
 ## 突破横幅第二行：三项上限“旧值 → 新值”。
