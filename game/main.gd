@@ -601,6 +601,9 @@ func _process(delta: float) -> void:
 	_player_view.on_floor = body.on_floor
 	_player_view.velocity = body.velocity
 	_player_view.holding = power.lift.holding()
+	_player_view.activity = activity
+	_player_view.boosting = -1 if not body.flying else (1 if player.flight_mode == FlightRule.Mode.BOOST else 0)
+	_update_body_fx(delta)
 	_hurt_flash = maxf(0.0, _hurt_flash - delta)
 	# 有正式受伤动作时不再给主角整体染红（第三批 B 组 hurt / hurt_heavy 自带受击表现）
 	var hurt_art := _player_view.art != null and _player_view.art.has("char.player.hurt")
@@ -857,6 +860,9 @@ func _run_demo() -> void:
 				cultivation.add_item(STONE_ID, 6)
 				_craft_panel.toggle()
 				_on_craft_requested("recipe.r06")
+		"moves":
+			# 第三批 B/D 组：按时间表模拟按键（走真实输入路径）演示跑、转身、跳、落地、纳灵、凝聚、修炼、出掌、常速与高速飞行
+			_demo_moves(f, c)
 		"hud":
 			# 第三批 E/G 组：随身包放入物品、同阶受击两次（真实结算），看三条、损失段、快捷栏图标（截图用）
 			if f == 2:
@@ -947,10 +953,13 @@ func _update_cultivation(delta: float) -> void:
 			"no_lingji":
 				_say("没有灵机可以投入转化")
 			"refined":
+				_player_view.attach_fx("fx.refine")
 				_say("炼化一块%s，得灵机 %d" % [data.text(STONE_ID), roundi(float(e["amount"]))])
 			"rank":
 				_say("这块灵石的位格高于你，炼化不了")
 			"condensed":
+				_condense_done = true
+				_player_view.release_fx("fx.condense")
 				_say("凝聚一枚%s，花灵机 %d（按住 Z）" % [data.text(str(e["item"])), roundi(cultivation.condense_cost(player.condense_item))])
 			"condense_no_lingji":
 				_say("灵机不够凝聚%s（要 %d）" % [data.text(STONE_ID), roundi(cultivation.condense_cost(player.condense_item))])
@@ -992,6 +1001,34 @@ func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.refine_progress = 0.0 if cultivation.refine_left < 0.0 else 1.0 - cultivation.refine_left / maxf(0.001, cultivation.refine_seconds())
 	_cult_hud.refresh(delta)
 	_refresh_status_hud(delta)
+
+
+## 动作演示时间表：[帧, 动作, 按下 true / 松开 false]
+const DEMO_MOVES := [
+	[10, "move_right", true], [55, "move_right", false], [56, "move_left", true], [90, "move_left", false],
+	[100, "jump", true], [108, "jump", false],
+	[160, "absorb", true], [250, "absorb", false],
+	[260, "condense", true], [420, "condense", false],
+	[430, "condense", true], [450, "condense", false],
+	[470, "cultivate", true], [560, "cultivate", false],
+	[620, "toggle_fly", true], [622, "toggle_fly", false], [630, "move_right", true],
+	[700, "boost", true], [800, "boost", false], [820, "move_right", false],
+]
+
+
+func _demo_moves(f: int, c: Vector2i) -> void:
+	if f == 2:
+		cultivation.gain(400.0)
+		cultivation.add_item(STONE_ID, 3)
+	for e: Array in DEMO_MOVES:
+		if int(e[0]) == f:
+			if bool(e[2]):
+				Input.action_press(str(e[1]))
+			else:
+				Input.action_release(str(e[1]))
+	if f == 580:
+		power.fire_full(c + Vector2i(6, 3))
+		_player_view.play_once("cast", 1)
 
 
 ## 正式状态区：只读模拟层的数值（护体、体魄、灵机、修为、额度、随身包），不改任何东西。
@@ -1052,6 +1089,7 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	if h.result.guarded():
 		player_guarded += 1
 		_fx.guarded(me_px, from_px)
+		_player_view.play_once("guard", 1 if from_px >= me_px.x else -1)
 		var now := Time.get_ticks_msec()
 		if now - _last_guard_msg_ms > 1500:
 			_last_guard_msg_ms = now
@@ -1263,8 +1301,10 @@ func _view_rect() -> Rect2:
 
 
 func _draw_cursor() -> void:
+	_draw_motes()
 	if activity != "":
-		_draw_activity_aura()
+		if not _player_view.has_art():
+			_draw_activity_aura()
 	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
 	# 全力档：预览化尘范围。合法取 ui.range_preview 0–1 帧，超距取 2–3 帧；只贴在范围边缘的格子上。
 	if power != null and power.tier.is_area() and not power.lift.holding():
@@ -1301,7 +1341,71 @@ func _draw_cursor() -> void:
 	_cursor.draw_texture_rect_region(tex, Rect2(pos, src.size), src)
 
 
-## 纳灵、炼化、修炼时主角周围的灵光（灰盒：absorb 动作与灵光特效还没画）。
+## 第三批 D 组：凝聚（持续段循环、完成段在 condensed 事件后播、中途松手换失败散开）、
+## 纳灵光点（从附近已加载的灵石脉飘向胸口）、高速付不起降回常速时的断流。只读模拟状态。
+const MOTE_ID := "fx.absorb_mote"
+const MOTE_EVERY := 0.18
+const MOTE_RADIUS := 7
+var _condense_done := false
+var _prev_activity := ""
+var _was_boost_denied := false
+var _mote_left := 0.0
+var _motes: Array = []   # [起点像素, 已飞时间, 总时间]
+
+
+func _update_body_fx(delta: float) -> void:
+	var a := activity
+	if a == "condense" and _prev_activity != "condense":
+		_condense_done = false
+		_player_view.attach_fx("fx.condense")
+	elif _prev_activity == "condense" and a != "condense" and not _condense_done:
+		_player_view.drop_fx("fx.condense")
+		_player_view.attach_fx("fx.condense_fail")
+	_prev_activity = a
+	if player.boost_denied and not _was_boost_denied and body.flying:
+		_player_view.attach_fx("fx.boost_fail", false)
+	_was_boost_denied = player.boost_denied
+	# 纳灵光点：按真实灵石脉位置生成，飞向胸口（只取已加载 chunk 的格，不触发生成）
+	var chest := _player_view.frame_point("absorb", Vector2(29, 26)) if _player_view.has_art() else body.center() * TileSetFactory.TILE_PX
+	if a == "absorb" and art != null and art.has(MOTE_ID):
+		_mote_left -= delta
+		if _mote_left <= 0.0:
+			_mote_left = MOTE_EVERY
+			var c := Vector2i(body.center().floor())
+			var cell := c + Vector2i(randi_range(-MOTE_RADIUS, MOTE_RADIUS), randi_range(-MOTE_RADIUS, MOTE_RADIUS))
+			var cx := floori(float(grid.shape.wrap_x(cell.x)) / WorldShape.CHUNK_SIZE)
+			var cy := floori(float(cell.y) / WorldShape.CHUNK_SIZE)
+			if grid.shape.in_bounds_y(cell.y) and grid.is_loaded(cx, cy) and registry.id_of(grid.get_fg(cell.x, cell.y)).begins_with("tile.lingshi_vein"):
+				var from := (Vector2(cell) + Vector2(0.5, 0.5)) * TileSetFactory.TILE_PX
+				from.x = chest.x + grid.shape.delta_x(chest.x / TileSetFactory.TILE_PX, from.x / TileSetFactory.TILE_PX) * TileSetFactory.TILE_PX
+				_motes.append([from, 0.0, 0.6 + randf() * 0.4])
+	var keep: Array = []
+	for m: Array in _motes:
+		m[1] += delta
+		if m[1] < m[2]:
+			keep.append(m)
+	_motes = keep
+	if not _motes.is_empty() or a == "absorb":
+		_cursor.queue_redraw()
+	_mote_chest = chest
+
+
+var _mote_chest := Vector2.ZERO
+
+
+func _draw_motes() -> void:
+	if _motes.is_empty() or art == null or not art.has(MOTE_ID):
+		return
+	var tex := art.texture(MOTE_ID)
+	var n := art.frame_count(MOTE_ID)
+	for m: Array in _motes:
+		var k: float = m[1] / m[2]
+		var p: Vector2 = (m[0] as Vector2).lerp(_mote_chest, k * k)
+		var src := art.frame_rect(MOTE_ID, int((m[1] + float(m[2])) * art.fps(MOTE_ID)) % n)
+		_cursor.draw_texture_rect_region(tex, Rect2((p - src.size * 0.5).round(), src.size), src)
+
+
+## 纳灵、炼化、修炼时主角周围的灵光（灰盒：没有正式动作素材时才画）。
 ## 纳灵与炼化：光点由外向内汇聚；修炼：光点贴着身体缓缓旋转。
 func _draw_activity_aura() -> void:
 	var c := _player_view.position + body.size * TileSetFactory.TILE_PX * 0.5
