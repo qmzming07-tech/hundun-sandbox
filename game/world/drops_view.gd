@@ -179,7 +179,6 @@ func _draw_pickups() -> void:
 func _draw_box_piles() -> void:
 	var w_px := float(shape.width_cells) * TILE
 	var bob := sin(Time.get_ticks_msec() / 300.0) * 1.5
-	var font := ThemeDB.fallback_font
 	for e in drops.entries():
 		if not visible_to_me(e):
 			continue
@@ -196,4 +195,4 @@ func _draw_box_piles() -> void:
 		draw_polyline(pts, OUTLINE, 1.0)
 		var n := e.total()
 		if n > 1:
-			draw_string(font, p + Vector2(6, -4), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+			draw_string(GameFont.DIGIT, p + Vector2(6, -4), str(n), HORIZONTAL_ALIGNMENT_LEFT, -1, GameFont.DIGIT_PX / 2, Color.WHITE)

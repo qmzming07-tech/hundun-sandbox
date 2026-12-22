@@ -92,7 +92,7 @@
 | 6 | `DissolveQueue` 全力化尘 | 包与待领取都满，且世界掉落拒收（只有测试替身会拒收） | 原块已破坏、灵机已扣，产物消散 | 破坏前确认能交付，或失败时恢复 |
 | 7 | `WorldDrops`（`wd_`）、`ProtectZones`（`pz_`）读档 | 坏档或手改的存档里编号接近整数上限 | 下一个编号溢出、可能重号，之后存档失败 | 照 0045 对岩匣编号的做法，限定规范正整数和上限 |
 
-**第四批美术**：作者 2026-12-22 起全部交 Claude。红绫换色已定稿并接入；字体定稿为标题、小数字自画，正文用缝合像素 12px 原样（许可说明 `docs/art/batch-04/README-r2.md`），待接入；月白形象由 Claude 绘制，规格 `docs/art/yuebai-spec.md`；接入说明 `docs/art/batch-04-integration.md`。用字清单用 `tools/font_charset.py` 更新。
+**第四批美术**：作者 2026-12-22 起全部交 Claude。红绫换色已定稿并接入；字体也已接入：标题、小数字自画，正文用缝合像素 12px 原样，由 `tools/build_fonts.py` 生成，说明与许可在 `assets/fonts/`；界面字号一律取 `GameFont` 的常量（48 / 24 / 16），新标题用到没画过的字要先补 `art/fonts/src/title-strokes.txt`；月白形象由 Claude 绘制，规格 `docs/art/yuebai-spec.md`；接入说明 `docs/art/batch-04-integration.md`。用字清单用 `tools/font_charset.py` 更新。
 
 UI 和美术跟着各步做，正式 UI 美术等 2c 布局定下后再画。Astra 欠的素材：第二批第二组、第三批。
 

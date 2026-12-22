@@ -39,7 +39,7 @@ func _page(title: String, box: Control) -> VBoxContainer:
 	box.add_child(col)
 	var h := Label.new()
 	h.text = title
-	h.add_theme_font_size_override("font_size", 26)
+	GameFont.title(h)
 	h.add_theme_color_override("font_color", Color("#f3d79e"))
 	col.add_child(h)
 	_pages.append(col)
@@ -63,7 +63,7 @@ func fail(msg: String) -> void:
 func _list(page: Control, list: ItemList, entries: Array[Dictionary], ids: Array, title: String) -> void:
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	JourneyMenuFrame.skin(list)
-	list.custom_minimum_size.y = 100
+	list.custom_minimum_size.y = 125
 	page.add_child(list)
 	list.add_item("＋  新建" + title)
 	for row in entries:
@@ -96,23 +96,21 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 		_size.select(0)
 		_confirm("", "", 0))
 	var hint := Label.new()
-	hint.text = "B / I 背包    ·    右键 / O 岩匣    ·    P 采集    ·    F5 保存    ·    F2 保存并返回此页"
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.text = "B / I 背包  ·  右键 / O 岩匣  ·  P 采集\nF5 保存  ·  F2 保存并返回此页"
 	home.add_child(hint)
-	var role := _page("01    选择角色", layout)
+	var role := _page("01  选择角色", layout)
 	_list(role, _chars, db.list("characters"), _char_ids, "角色")
 	_button(role, "下一步    →", func() -> void:
 		_cid = _char_ids[_chars.get_selected_items()[0]]
 		_show(4 if _cid == "" else 2))
 	_button(role, "返回主菜单", func() -> void: _show(0))
-	var worlds := _page("02    选择世界", layout)
+	var worlds := _page("02  选择世界", layout)
 	_list(worlds, _worlds, db.list("worlds"), _world_ids, "世界")
 	_seed.placeholder_text = "输入整数，留空随机生成"
 	JourneyMenuFrame.skin(_seed)
 	var seed_row := HBoxContainer.new()
 	var caption := Label.new()
 	caption.text = "世界种子"
-	caption.add_theme_font_size_override("font_size", 20)
 	caption.add_theme_color_override("font_color", CreationPage.GOLD)
 	seed_row.add_theme_constant_override("separation", 20)
 	seed_row.add_child(caption)
@@ -129,8 +127,7 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 		_size.visible = i == 0)
 	_button(worlds, "核对组合    →", func() -> void: _confirm(_cid, _world_ids[_worlds.get_selected_items()[0]], 2))
 	_button(worlds, "返回角色", func() -> void: _show(4 if _cid == "" else 1))
-	var final_page := _page("03    确认启程", layout)
-	_summary.add_theme_font_size_override("font_size", 21)
+	var final_page := _page("03  确认启程", layout)
 	_summary.add_theme_constant_override("line_spacing", 7)
 	_summary.add_theme_color_override("font_color", Color("#e9e5d7"))
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

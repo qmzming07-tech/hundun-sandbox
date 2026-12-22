@@ -54,7 +54,6 @@ var rank_text := ""
 var status_text := ""
 
 var _root: Control
-var _font: Font
 var _hover := {}          # {"ref":, "i":} 或 {"button": 名字}
 var _pinned := {}
 var _press := {}          # 按下时的格子与位置
@@ -81,7 +80,6 @@ class Root extends Control:
 func _ready() -> void:
 	layer = 10
 	visible = false
-	_font = ThemeDB.fallback_font
 	_root = Root.new()
 	_root.panel = self
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -184,14 +182,14 @@ func hit_test(p: Vector2) -> bool:
 ## 页签与按钮（逻辑坐标）
 func _buttons() -> Dictionary:
 	var b := {
-		"tab_carry": Rect2(BAG_RECT.position + Vector2(7, 7), Vector2(54, 14)),
-		"tab_bag": Rect2(BAG_RECT.position + Vector2(65, 7), Vector2(48, 14)),
-		"sort": Rect2(BAG_RECT.position + Vector2(BAG_RECT.size.x - 63, 7), Vector2(56, 14)),
-		"craft": Rect2(BAG_RECT.position + Vector2(BAG_RECT.size.x - 107, 7), Vector2(40, 14)),
+		"tab_carry": Rect2(BAG_RECT.position + Vector2(7, 6), Vector2(54, 16)),
+		"tab_bag": Rect2(BAG_RECT.position + Vector2(65, 6), Vector2(48, 16)),
+		"sort": Rect2(BAG_RECT.position + Vector2(BAG_RECT.size.x - 63, 6), Vector2(56, 16)),
+		"craft": Rect2(BAG_RECT.position + Vector2(BAG_RECT.size.x - 107, 6), Vector2(40, 16)),
 		"equip_close": Rect2(EQUIP_RECT.position + Vector2(EQUIP_RECT.size.x - 19, 7), Vector2(12, 12)),
 	}
 	if chest_ref != "":
-		b["take_all"] = Rect2(CHEST_RECT.position + Vector2(CHEST_RECT.size.x - 85, 7), Vector2(58, 14))
+		b["take_all"] = Rect2(CHEST_RECT.position + Vector2(CHEST_RECT.size.x - 85, 6), Vector2(58, 16))
 		b["chest_close"] = Rect2(CHEST_RECT.position + Vector2(CHEST_RECT.size.x - 19, 8), Vector2(12, 12))
 	return b
 
@@ -387,13 +385,13 @@ func _button(key: String, label: String, enabled := true) -> void:
 	var r: Rect2 = _buttons()[key]
 	var st := 3 if not enabled else (2 if (_hover.get("button") == key and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)) else (1 if _hover.get("button") == key else 0))
 	UiDraw.nine(_root, art.texture("ui.button"), art.frame_rect("ui.button", st), art.slice_ltrb("ui.button"), SR(r), SCALE)
-	_text(S(r.position) + Vector2(0, r.size.y * SCALE - 8), label, 16, TEXT if enabled else TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x * SCALE)
+	_text(S(r.position) + Vector2(0, r.size.y * SCALE - 7), label, GameFont.BODY_PX, TEXT if enabled else TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x * SCALE)
 
 
 func _tab(key: String, label: String, on: bool) -> void:
 	var r: Rect2 = _buttons()[key]
 	UiDraw.nine(_root, art.texture("ui.tab"), art.frame_rect("ui.tab", 1 if on else 0), art.slice_ltrb("ui.tab"), SR(r), SCALE)
-	_text(S(r.position) + Vector2(0, r.size.y * SCALE - 8), label, 16, TEXT if on else TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x * SCALE)
+	_text(S(r.position) + Vector2(0, r.size.y * SCALE - 7), label, GameFont.BODY_PX, TEXT if on else TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x * SCALE)
 
 
 func _draw_bag() -> void:
@@ -402,17 +400,17 @@ func _draw_bag() -> void:
 	_tab("tab_bag", "储物袋", tab == "bag")
 	var c := _container(tab)
 	if c != null:
-		_text(S(BAG_RECT.position + Vector2(122, 19)), "%d / %d" % [c.size() - c.free_slots(), c.size()], 18, TEXT)
+		_text(S(BAG_RECT.position + Vector2(122, 19)), "%d / %d" % [c.size() - c.free_slots(), c.size()], GameFont.BODY_PX, TEXT)
 	var waiting := actor.cultivation.inventory.pending.size()
 	if waiting > 0:
-		_text(S(BAG_RECT.position + Vector2(158, 19)), "待领 %d 类" % waiting, 16, WARN)
+		_text(S(BAG_RECT.position + Vector2(158, 19)), "待领 %d 类" % waiting, GameFont.BODY_PX, WARN)
 	_button("sort", "一键整理")
 	_button("craft", "制作")
 	for s: Array in _slots():
 		if s[0] == tab:
 			_draw_slot(str(s[0]), int(s[1]), s[2])
 	if _status_left > 0.0:
-		_text(S(BAG_RECT.position + Vector2(8, BAG_RECT.size.y + 14)), status_text, 16, WARN)
+		_text(S(BAG_RECT.position + Vector2(8, BAG_RECT.size.y + 14)), status_text, GameFont.BODY_PX, WARN)
 
 
 func _draw_chest() -> void:
@@ -420,7 +418,7 @@ func _draw_chest() -> void:
 	var c := _container(chest_ref)
 	if c == null:
 		return
-	_text(S(CHEST_RECT.position + Vector2(10, 19)), "岩匣   %d / %d" % [c.size() - c.free_slots(), c.size()], 18, TEXT)
+	_text(S(CHEST_RECT.position + Vector2(10, 19)), "岩匣   %d / %d" % [c.size() - c.free_slots(), c.size()], GameFont.BODY_PX, TEXT)
 	_button("take_all", "全部取回", not c.is_empty())
 	_close_button("chest_close")
 	for s: Array in _slots():
@@ -437,18 +435,18 @@ func _draw_equip() -> void:
 	_panel(EQUIP_RECT)
 	var head := Rect2(EQUIP_RECT.position + Vector2(5, 5), Vector2(EQUIP_RECT.size.x - 10, 16))
 	UiDraw.nine(_root, art.texture("ui.panel_header"), art.frame_rect("ui.panel_header", 0), art.slice_ltrb("ui.panel_header"), SR(head), SCALE)
-	_text(S(head.position + Vector2(10, 13)), "装备", 18, TEXT)
+	_text(S(head.position + Vector2(10, 13)), "装备", GameFont.BODY_PX, TEXT)
 	_close_button("equip_close")
-	_text(S(Vector2(EQUIP_LEFT_X, EQUIP_TOP - 6)), "衣装", 16, TEXT_DIM)
-	_text(S(Vector2(EQUIP_RIGHT_X, EQUIP_TOP - 6)), "法器", 16, TEXT_DIM)
+	_text(S(Vector2(EQUIP_LEFT_X, EQUIP_TOP - 6)), "衣装", GameFont.BODY_PX, TEXT_DIM)
+	_text(S(Vector2(EQUIP_RIGHT_X, EQUIP_TOP - 6)), "法器", GameFont.BODY_PX, TEXT_DIM)
 	# 立像框原寸 64×80，里面画主角当前外观的待机第一帧
 	UiDraw.blit(_root, art.texture("ui.portrait_frame"), art.frame_rect("ui.portrait_frame", 0), S(PORTRAIT_TL), SCALE)
 	var idle := (skin.prefix() if skin != null else "char.player.") + "idle"
 	if art.has(idle):
 		var src := art.frame_rect(idle, 0)
 		UiDraw.blit(_root, skin.texture(idle) if skin != null else art.texture(idle), src, S(PORTRAIT_TL + Vector2(4, 10)), SCALE)
-	_text(S(PORTRAIT_TL + Vector2(0, 74)), Look.outfit_name(skin.look["outfit"]) if skin != null else "红绫", 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 64 * SCALE)
-	_text(S(PORTRAIT_TL + Vector2(-8, 98)), rank_text, 16, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, 80 * SCALE)
+	_text(S(PORTRAIT_TL + Vector2(0, 74)), Look.outfit_name(skin.look["outfit"]) if skin != null else "红绫", GameFont.BODY_PX, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 64 * SCALE)
+	_text(S(PORTRAIT_TL + Vector2(-8, 98)), rank_text, GameFont.BODY_PX, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, 80 * SCALE)
 	var worn := 0
 	var total := 0
 	for s: Array in _slots():
@@ -458,7 +456,7 @@ func _draw_equip() -> void:
 			var c := _container(str(s[0]))
 			if c != null and c.at(int(s[1])) != null:
 				worn += 1
-	_text(S(EQUIP_RECT.position + Vector2(8, EQUIP_RECT.size.y - 8)), "已穿戴 %d / %d" % [worn, total], 16, TEXT_DIM)
+	_text(S(EQUIP_RECT.position + Vector2(8, EQUIP_RECT.size.y - 8)), "已穿戴 %d / %d" % [worn, total], GameFont.BODY_PX, TEXT_DIM)
 
 
 ## 格子状态：0 普通、1 悬停、2 选中（固定详情）、3 禁用、4 待领取（ui.slot 帧序）
@@ -485,7 +483,7 @@ func _draw_slot(ref: String, i: int, r: Rect2) -> void:
 		return
 	_draw_icon(stack.id, at)
 	if stack.count > 1:
-		_text(at + Vector2(SLOT * SCALE - 44, SLOT * SCALE - 4), str(stack.count), 14, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
+		_text(at + Vector2(SLOT * SCALE - 44, SLOT * SCALE - 4), str(stack.count), GameFont.DIGIT_PX, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
 
 
 ## 24×24 图标放进 28×28 格内四周各留 2；物品还没有正式图标时写名字的第一个字（文字由游戏绘制）。
@@ -494,7 +492,7 @@ func _draw_icon(id: String, slot_tl: Vector2) -> void:
 		UiDraw.blit(_root, art.texture(id), art.frame_rect(id, 0), slot_tl + Vector2.ONE * 2 * SCALE, SCALE)
 	else:
 		var n := data.text(id) if data != null else id
-		_text(slot_tl + Vector2(0, SLOT * SCALE * 0.5 + 9), n.left(1), 24, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, SLOT * SCALE)
+		_text(slot_tl + Vector2(0, SLOT * SCALE * 0.5 + 9), n.left(1), GameFont.BODY_PX, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, SLOT * SCALE)
 
 
 func _draw_drag() -> void:
@@ -524,8 +522,8 @@ func _draw_tooltip(ref: String, i: int) -> void:
 	if st.contents != null:
 		lines.append("内有 %d / %d 格" % [st.contents.size() - st.contents.free_slots(), st.contents.size()])
 	lines.append("右键：" + _quick_hint(ref, st.id))
-	var w := 190.0
-	var h := 10.0 + lines.size() * 11.0
+	var w := 230.0
+	var h := 10.0 + lines.size() * 14.0
 	var anchor := _mouse / SCALE + Vector2(12, 12)
 	var vp := _root.get_viewport_rect().size / SCALE
 	anchor.x = minf(anchor.x, vp.x - w - 4)
@@ -534,7 +532,7 @@ func _draw_tooltip(ref: String, i: int) -> void:
 	UiDraw.nine(_root, art.texture("ui.tooltip"), art.frame_rect("ui.tooltip", 0), art.slice_ltrb("ui.tooltip"), SR(r), SCALE,
 		Color.WHITE, minf(1.0, PANEL_ALPHA + 0.1))
 	for k in lines.size():
-		_text(S(r.position + Vector2(7, 14 + 11 * k)), lines[k], 18 if k == 0 else 15, TEXT if k == 0 else TEXT_DIM)
+		_text(S(r.position + Vector2(7, 15 + 14 * k)), lines[k], GameFont.BODY_PX, TEXT if k == 0 else TEXT_DIM)
 
 
 func _quick_hint(ref: String, id: String) -> String:
@@ -556,5 +554,6 @@ func _quick_hint(ref: String, id: String) -> String:
 
 
 func _text(pos: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
-	_root.draw_string_outline(_font, pos, s, align, width, size, 4, SHADOW)
-	_root.draw_string(_font, pos, s, align, width, size, col)
+	var font := GameFont.DIGIT if size == GameFont.DIGIT_PX else (GameFont.TITLE if size == GameFont.TITLE_PX else GameFont.BODY)
+	_root.draw_string_outline(font, pos, s, align, width, size, 4, SHADOW)
+	_root.draw_string(font, pos, s, align, width, size, col)

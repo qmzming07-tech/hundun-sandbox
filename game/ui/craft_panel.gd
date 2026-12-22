@@ -139,7 +139,7 @@ static func row_text(r: RecipeBook.Recipe, check: Dictionary, p_data: WorldData)
 	for id in r.input_order:
 		var s := "%s×%d" % [p_data.text(id), int(r.inputs[id])]
 		if missing.has(id):
-			s += "（缺 %d）" % int(missing[id])
+			s += "(缺 %d)" % int(missing[id])
 		parts.append(s)
 	var tail := ""
 	match str(check.get("reason", "")):
@@ -153,7 +153,7 @@ static func row_text(r: RecipeBook.Recipe, check: Dictionary, p_data: WorldData)
 			tail = "成品放不下"
 		_:
 			tail = str(check.get("reason", ""))
-	return "%s ← %s   [%s]" % [p_data.text(r.name_key), "、".join(parts), tail]
+	return "%s ← %s  [%s]" % [p_data.text(r.name_key), "、".join(parts), tail]
 
 
 func refresh() -> void:

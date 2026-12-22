@@ -91,7 +91,6 @@ var _minimap_img: Image
 var _minimap_row := 0
 var _minimap_origin := Vector2i.ZERO
 var _minimap_bytes := PackedByteArray()
-var _font: Font
 
 
 func _ready() -> void:
@@ -101,7 +100,6 @@ func _ready() -> void:
 	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_canvas.draw.connect(_draw_hud)
 	add_child(_canvas)
-	_font = ThemeDB.fallback_font
 
 
 func has_art() -> bool:
@@ -216,9 +214,9 @@ func _draw_hotbar() -> void:
 			var k := art.name_index("ui.ability", "order", str(s["ability"]))
 			if k >= 0:
 				UiDraw.blit(_canvas, ab_tex, art.frame_rect("ui.ability", k), at + Vector2.ONE * 2.0 * SCALE, SCALE, dim)
-			_text(at + Vector2(3, 13), str(s["key"]), 12, TEXT_DIM)
+			_text(at + Vector2(3, 17), str(s["key"]), GameFont.DIGIT_PX, TEXT)
 			if str(s["ability"]) in ["refine", "condense"]:
-				_text(at + Vector2(SLOT_PX * SCALE - 44, SLOT_PX * SCALE - 4), stone_grade, 13, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
+				_text(at + Vector2(SLOT_PX * SCALE - 44, SLOT_PX * SCALE - 4), stone_grade, GameFont.BODY_PX, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
 		elif carry != null and int(s["carry"]) < carry.size():
 			var stack := carry.at(int(s["carry"]))
 			if stack != null:
@@ -226,13 +224,13 @@ func _draw_hotbar() -> void:
 				if art.has(icon_id):
 					UiDraw.blit(_canvas, art.texture(icon_id), art.frame_rect(icon_id, 0), at + Vector2.ONE * 2.0 * SCALE, SCALE)
 				if stack.count > 1:
-					_text(at + Vector2(SLOT_PX * SCALE - 44, SLOT_PX * SCALE - 4), str(stack.count), 13, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
+					_text(at + Vector2(SLOT_PX * SCALE - 44, SLOT_PX * SCALE - 4), str(stack.count), GameFont.DIGIT_PX, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
 		if st == 1 and sel_tex != null:
 			var n := maxi(1, art.frame_count("ui.hotbar_select"))
 			var fr := int(t * art.fps("ui.hotbar_select")) % n
 			UiDraw.blit(_canvas, sel_tex, art.frame_rect("ui.hotbar_select", fr), at - Vector2.ONE * 2.0 * SCALE, SCALE)
 	if not panel_open:
-		_text(to_screen(Vector2(22, 66)), selected_ability_text(), 20, TEXT)
+		_text(to_screen(Vector2(22, 66)), selected_ability_text(), GameFont.BODY_PX, TEXT)
 
 
 func _draw_quota() -> void:
@@ -258,11 +256,11 @@ func _draw_ring() -> void:
 		var step := ring_step(conversion, art.frame_count("ui.realm_ring_fill") - 1)
 		UiDraw.blit(_canvas, art.texture("ui.realm_ring_fill"), art.frame_rect("ui.realm_ring_fill", step), tl, SCALE)
 	var c := to_screen(RING_CENTER)
-	_text(c + Vector2(-60, 15), realm_glyph, 40, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	_text(c + Vector2(-60, 18), realm_glyph, GameFont.TITLE_PX, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120)
 	var label := "%s · %s" % [rank_text, conversion_text]
-	_text(to_screen(Vector2(RING_CENTER.x - 60, 94)), label, 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
+	_text(to_screen(Vector2(RING_CENTER.x - 60, 94)), label, GameFont.BODY_PX, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
 	if at_cap:
-		_text(to_screen(Vector2(RING_CENTER.x - 60, 105)), CAP_TEXT, 16, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
+		_text(to_screen(Vector2(RING_CENTER.x - 60, 107)), CAP_TEXT, GameFont.BODY_PX, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
 
 
 const BAR_LABEL := ["护体", "体魄", "灵机"]
@@ -273,7 +271,7 @@ func _draw_bar(i: int) -> void:
 	var frame_rect := Rect2(to_screen(Vector2(BAR_X, y - 5)), Vector2(bar_width(), 10) * SCALE)
 	# 图标与名称在条左侧
 	UiDraw.blit(_canvas, art.texture("ui.bar_icon"), art.frame_rect("ui.bar_icon", i), to_screen(Vector2(BAR_X - 50, y - 5)), SCALE)
-	_text(to_screen(Vector2(BAR_X - 36, y + 6)), BAR_LABEL[i], 18, TEXT)
+	_text(to_screen(Vector2(BAR_X - 37, y + 5)), BAR_LABEL[i], GameFont.BODY_PX, TEXT)
 	# 透明槽：外框内缩左右 4、上下 3
 	var slot := Rect2(frame_rect.position + Vector2(4, 3) * SCALE, Vector2(bar_width() - 8, 4) * SCALE)
 	var ratios := [_ratio(guard, max_guard), _ratio(vitality, max_vitality), _ratio(lingji, capacity)]
@@ -299,7 +297,8 @@ func _draw_bar(i: int) -> void:
 	var vals := [[guard, max_guard], [vitality, max_vitality], [lingji, capacity]]
 	var v: Array = vals[i]
 	var num := "重构中" if i == 0 and guard_rebuilding else "%d / %d" % [ceili(v[0]) if i < 2 else floori(v[0]), roundi(v[1])]
-	_text(frame_rect.position + Vector2(0, 17), num, 15, TEXT, HORIZONTAL_ALIGNMENT_CENTER, frame_rect.size.x)
+	var worded := i == 0 and guard_rebuilding
+	_text(frame_rect.position + Vector2(0, 19 if worded else 17), num, GameFont.BODY_PX if worded else GameFont.DIGIT_PX, TEXT, HORIZONTAL_ALIGNMENT_CENTER, frame_rect.size.x)
 
 
 func _draw_minimap() -> void:
@@ -312,8 +311,8 @@ func _draw_minimap() -> void:
 		_canvas.draw_rect(Rect2((inner.get_center() - Vector2.ONE * SCALE).round(), Vector2.ONE * 2 * SCALE), TEXT)
 	UiDraw.nine(_canvas, art.texture("ui.minimap_frame"), art.frame_rect("ui.minimap_frame", 0),
 		art.slice_ltrb("ui.minimap_frame"), r, SCALE)
-	_text(Vector2(r.position.x + 6, r.end.y + 26), "荒星", 18, TEXT)
-	_text(Vector2(r.position.x, r.end.y + 26), "M 大地图", 15, TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6)
+	_text(Vector2(r.position.x + 6, r.end.y + 26), "荒星", GameFont.BODY_PX, TEXT)
+	_text(Vector2(r.position.x, r.end.y + 26), "M 大地图", GameFont.BODY_PX, TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6)
 
 
 ## 小地图只读已加载的 chunk，不触发生成；未加载处画成底色。前景按方块主色，只有背景墙的格子压暗。
@@ -363,5 +362,6 @@ func _cell_color(x: int, y: int) -> Color:
 
 
 func _text(pos: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
-	_canvas.draw_string_outline(_font, pos, s, align, width, size, 4, SHADOW)
-	_canvas.draw_string(_font, pos, s, align, width, size, col)
+	var font := GameFont.DIGIT if size == GameFont.DIGIT_PX else (GameFont.TITLE if size == GameFont.TITLE_PX else GameFont.BODY)
+	_canvas.draw_string_outline(font, pos, s, align, width, size, 4, SHADOW)
+	_canvas.draw_string(font, pos, s, align, width, size, col)

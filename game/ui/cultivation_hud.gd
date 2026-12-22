@@ -5,7 +5,7 @@ extends CanvasLayer
 ## 灰盒画法：Astra 第二批第二组的 ui.lingji_bar、ui.conversion_ring、ui.rank_badge 还没画，先用调色板色块。
 ## 文字只在内容变化时重排（Label 改字要重新排版，每帧改很贵），条与环每帧重画。
 
-const WIDTH := 240.0
+const WIDTH := 480.0
 const MARGIN := 16.0
 const BAR_H := 8.0
 ## 调色板：焦炭 / 灰褐 / 骨白 / 灵石青 / 灵光 / 地火 / 超凡金光
@@ -42,8 +42,6 @@ var flash_left := 0.0
 
 ## 屏幕中央的大字（突破等），淡出前保留多久
 const BANNER_FADE := 0.8
-const BANNER_SIZE := 44
-const BANNER_DETAIL_SIZE := 24
 
 ## 正式状态区（StatusHud）接管三条、境界环与数值时为 true：本层只保留突破大字与活动提示
 var compact := false
@@ -65,17 +63,17 @@ func _ready() -> void:
 	_canvas.draw.connect(_draw_bars)
 	add_child(_canvas)
 	_label = Label.new()
-	_label.add_theme_font_size_override("font_size", 13)
 	_label.add_theme_color_override("font_color", TEXT)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
-	_banner = _banner_label(BANNER_SIZE, GOLD)
-	_banner_detail = _banner_label(BANNER_DETAIL_SIZE, TEXT)
+	_banner = _banner_label(GameFont.TITLE, GameFont.TITLE_PX, GOLD)
+	_banner_detail = _banner_label(GameFont.BODY, GameFont.BODY_PX, TEXT)
 
 
-func _banner_label(font_size: int, color: Color) -> Label:
+func _banner_label(font: Font, font_size: int, color: Color) -> Label:
 	var l := Label.new()
 	var ls := LabelSettings.new()
+	ls.font = font
 	ls.font_size = font_size
 	ls.font_color = color
 	ls.outline_size = 8
@@ -104,7 +102,7 @@ func refresh(delta: float) -> void:
 	if banner_left > 0.0:
 		banner_left = maxf(0.0, banner_left - delta)
 		_banner.visible = banner_left > 0.0
-		_banner.size = Vector2(vp.x, BANNER_SIZE * 1.6)
+		_banner.size = Vector2(vp.x, GameFont.TITLE_PX * 1.6)
 		# 由大到正常的一下“落定”，最后 BANNER_FADE 秒淡出
 		var age := _banner_total - banner_left
 		_banner.modulate.a = clampf(banner_left / BANNER_FADE, 0.0, 1.0) * clampf(age / 0.15, 0.0, 1.0)
@@ -124,7 +122,7 @@ func refresh(delta: float) -> void:
 	if text != _last_text:
 		_last_text = text
 		_label.text = text
-	_label.position = Vector2(vp.x - WIDTH - MARGIN, MARGIN) if not compact else Vector2(vp.x * 0.5 - 40, vp.y * 0.62)
+	_label.position = Vector2(vp.x - WIDTH - MARGIN, MARGIN) if not compact else Vector2(vp.x * 0.5 - 36, vp.y * 0.62)
 	_canvas.queue_redraw()
 
 
@@ -133,7 +131,7 @@ func _draw_bars() -> void:
 		return
 	var vp := _canvas.get_viewport_rect().size
 	var x := vp.x - WIDTH - MARGIN
-	var line_h := 18.0
+	var line_h := 30.0
 	# 第一行右侧：转化率环（50% 起，满到阶段上限）
 	var ring_c := Vector2(vp.x - MARGIN - 14, MARGIN + 14)
 	_canvas.draw_circle(ring_c, 13.0, Color(BG, 0.8))
@@ -141,8 +139,8 @@ func _draw_bars() -> void:
 	var k := clampf(conversion, 0.0, 1.0)
 	_canvas.draw_arc(ring_c, 11.0, -PI * 0.5, -PI * 0.5 + TAU * k, 40, GOLD if conversion >= stage_cap - 1e-6 else LING_GLOW, 3.0)
 	# 灵机条与体魄条画在对应文字行的右边
-	var bar_x := x + 120.0
-	var bar_w := WIDTH - 120.0 - 34.0
+	var bar_x := x + 260.0
+	var bar_w := WIDTH - 260.0 - 34.0
 	_bar(Rect2(bar_x, MARGIN + line_h * 1 + 5, bar_w, BAR_H), lingji / maxf(1.0, capacity),
 		LING_GLOW if flash_left > 0.0 else LING)
 	_bar(Rect2(bar_x, MARGIN + line_h * 2 + 5, bar_w, BAR_H), guard / maxf(1.0, max_guard), GUARD)
