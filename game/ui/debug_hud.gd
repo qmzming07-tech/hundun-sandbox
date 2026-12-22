@@ -27,10 +27,10 @@ func _ready() -> void:
 	var box := VBoxContainer.new()
 	panel.add_child(box)
 	_label = Label.new()
-	_label.add_theme_font_size_override("font_size", 14)
+	_label.add_theme_font_size_override("font_size", GameFont.DEBUG_PX)
 	box.add_child(_label)
 	var help := Label.new()
-	help.add_theme_font_size_override("font_size", 14)
+	help.add_theme_font_size_override("font_size", GameFont.DEBUG_PX)
 	help.text = "\n" + HELP
 	box.add_child(help)
 	add_child(panel)

@@ -7,8 +7,6 @@ extends CanvasLayer
 ## 三行的顶边（占屏幕高度的比例）：在“修炼中”等活动提示之下、左下角采集预览之上
 const TOP := 0.80
 const LINE_H := 42.0
-const FONT_SIZE := 22
-const HINT_SIZE := 17
 ## 消失前多少秒开始淡出
 const FADE := 0.5
 const TEXT := Color("#e8ddcc")
@@ -25,15 +23,16 @@ var hint_label: Label
 
 func _ready() -> void:
 	layer = 9
-	main_label = _make_label(0, FONT_SIZE, TEXT)
-	minor_label = _make_label(1, FONT_SIZE, TEXT)
-	hint_label = _make_label(2, HINT_SIZE, TEXT_DIM)
+	main_label = _make_label(0, TEXT)
+	minor_label = _make_label(1, TEXT)
+	hint_label = _make_label(2, TEXT_DIM)
 
 
-func _make_label(row: int, size: int, col: Color) -> Label:
+func _make_label(row: int, col: Color) -> Label:
 	var l := Label.new()
 	var ls := LabelSettings.new()
-	ls.font_size = size
+	ls.font = GameFont.BODY
+	ls.font_size = GameFont.BODY_PX
 	ls.font_color = col
 	ls.outline_size = 6
 	ls.outline_color = OUTLINE

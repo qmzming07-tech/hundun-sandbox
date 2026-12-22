@@ -1842,6 +1842,7 @@ func _step_notices(delta: float) -> void:
 	_minor_time = maxf(0.0, _minor_time - delta)
 	_message_lock = maxf(0.0, _message_lock - delta)
 	_notice_hud.visible = not _cli.has("hide_hud")
+	_notice_hud.offset.x = 400.0 if _craft_panel.visible else 0.0      # 制作面板占着左半边，提示让到右边
 	_notice_hud.refresh(_message, _message_time, _message_important, _minor_message, _minor_time,
 		_build.summary() if _build.active() else "")
 

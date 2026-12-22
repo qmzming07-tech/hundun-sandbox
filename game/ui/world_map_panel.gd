@@ -44,7 +44,6 @@ var _root: Control
 var _group: CanvasGroup
 var _map: Node2D
 var _overlay: Control
-var _font: Font
 var _dragging := false
 var _outline: Array[Texture2D] = []
 var _tiles: Dictionary = {}   # Vector2i -> {chunk, revision, tex}
@@ -55,7 +54,6 @@ var _rgba: Dictionary = {}    # Cell 编码 -> 颜色（RGBA8 小端整数）
 func _ready() -> void:
 	layer = 12
 	visible = false
-	_font = ThemeDB.fallback_font
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -300,8 +298,8 @@ func _draw_overlay() -> void:
 	var m := map_rect()
 	_overlay.draw_rect(Rect2(m.position - Vector2(0, HEADER), Vector2(m.size.x, HEADER)), HEADER_BG)
 	var base := m.position + Vector2(0, -14)
-	_overlay.draw_string(_font, base + Vector2(16, 0), "荒星", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, TEXT)
-	_overlay.draw_string(_font, base, HINT, HORIZONTAL_ALIGNMENT_RIGHT, m.size.x - 16, 17, TEXT_DIM)
+	_overlay.draw_string(GameFont.BODY, base + Vector2(16, 0), "荒星", HORIZONTAL_ALIGNMENT_LEFT, -1, GameFont.BODY_PX, TEXT)
+	_overlay.draw_string(GameFont.BODY, base, HINT, HORIZONTAL_ALIGNMENT_RIGHT, m.size.x - 16, GameFont.BODY_PX, TEXT_DIM)
 	_draw_player(m)
 	if art != null and art.has("ui.minimap_frame"):
 		UiDraw.nine(_overlay, art.texture("ui.minimap_frame"), art.frame_rect("ui.minimap_frame", 0),

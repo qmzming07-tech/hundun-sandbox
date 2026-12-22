@@ -15,7 +15,7 @@ const HAIRS := [["ink", "墨黑"], ["dark_blue", "乌青"], ["frost_white", "霜
 	["chestnut", "栗棕"], ["bamboo", "竹青"], ["violet", "黛紫"], ["dusk_gold", "暮金"]]
 const SKINS := [["warm_jade", "暖玉"], ["almond", "杏仁"], ["peach", "桃白"], ["honey", "蜜糖"],
 	["wheat", "棕麦"], ["terracotta", "赤陶"], ["tea", "茶褐"], ["umber", "深褐"]]
-const CLOTHS := [["moon_white", "月白"], ["frost_blue", "霜蓝"], ["celadon", "青瓷"], ["turquoise", "松石"],
+const CLOTHS := [["moon_white", "素白"], ["frost_blue", "霜蓝"], ["celadon", "青瓷"], ["turquoise", "松石"],
 	["bamboo", "竹青"], ["amber", "琥珀"], ["cinnabar", "朱砂"], ["lotus", "藕紫"]]
 
 

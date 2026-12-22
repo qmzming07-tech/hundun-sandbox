@@ -39,7 +39,6 @@ func _ready() -> void:
 	_canvas.draw.connect(_draw_icons)
 	add_child(_canvas)
 	_label = Label.new()
-	_label.add_theme_font_size_override("font_size", 13)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
 
@@ -53,7 +52,7 @@ func refresh() -> void:
 			_canvas.queue_redraw()  # 选框有动画
 		return
 	_last_state = state
-	_label.position = Vector2(MARGIN, vp.y - MARGIN - (36 if preview_text != "" else 18))
+	_label.position = Vector2(MARGIN, vp.y - MARGIN - (64 if preview_text != "" else 32))
 	var name := "收敛" if tier == PowerTier.Tier.RESTRAINED else "全力"
 	_label.text = "%s   灵机消耗 %d%s" % [name, spent, "   力场托举中（E 放下，右键放回）" if holding else ""]
 	if preview_text != "":
@@ -69,7 +68,7 @@ func _draw_icons() -> void:
 	if compact:
 		return
 	var vp := _canvas.get_viewport_rect().size
-	var base := Vector2(MARGIN, vp.y - MARGIN - 24 - SLOT)
+	var base := Vector2(MARGIN, vp.y - MARGIN - 38 - SLOT)
 	if _has_art():
 		_draw_art_icons(base)
 		return
@@ -89,7 +88,7 @@ func _draw_icons() -> void:
 				_canvas.draw_line(c + Vector2.from_angle(a) * 13.0, c + Vector2.from_angle(a) * 17.0, col, 2.0)
 			if ready_ratio < 1.0:
 				_canvas.draw_rect(Rect2(r.position + Vector2(0, SLOT * ready_ratio), Vector2(SLOT, SLOT * (1.0 - ready_ratio))), Color(BG, 0.6))
-		_canvas.draw_string(ThemeDB.fallback_font, r.position + Vector2(3, 12), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)
+		_canvas.draw_string(GameFont.DIGIT, r.position + Vector2(3, 17), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, GameFont.DIGIT_PX, DIM)
 
 
 func _draw_art_icons(base: Vector2) -> void:
@@ -114,4 +113,4 @@ func _draw_art_icons(base: Vector2) -> void:
 			_canvas.draw_texture_rect_region(frame, Rect2(fat, fsrc.size * ART_SCALE), fsrc)
 		elif not on:
 			_canvas.draw_rect(r, DIM, false, 1.0)
-		_canvas.draw_string(ThemeDB.fallback_font, r.position + Vector2(3, 12), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, DIM)
+		_canvas.draw_string(GameFont.DIGIT, r.position + Vector2(3, 17), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, GameFont.DIGIT_PX, DIM)

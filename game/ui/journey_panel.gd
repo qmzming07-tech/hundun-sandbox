@@ -41,10 +41,11 @@ func _init() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(_box)
 	_box.resized.connect(_fit)
-	_box.set_anchor_and_offset(SIDE_LEFT, 0.14, 0)
+	# 先设右、下：左锚点不能超过当时的右锚点，反过来设左边会被压回 0
 	_box.set_anchor_and_offset(SIDE_RIGHT, 0.86, 0)
-	_box.set_anchor_and_offset(SIDE_TOP, 0.12, 0)
+	_box.set_anchor_and_offset(SIDE_LEFT, 0.14, 0)
 	_box.set_anchor_and_offset(SIDE_BOTTOM, 0.88, 0)
+	_box.set_anchor_and_offset(SIDE_TOP, 0.12, 0)
 	_box.add_theme_constant_override("separation", 12)
 	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note.add_theme_color_override("font_color", Color("#ffe3a8"))

@@ -193,7 +193,7 @@ func _book() -> void:
 		var at := center + Vector2(x, -49)
 		draw_texture(art.texture(id + ".portrait"), at)
 		if data != null:
-			draw_string(ThemeDB.fallback_font, at + Vector2(0, 88), data.text(id), HORIZONTAL_ALIGNMENT_CENTER, 96, 15, BONE)
+			draw_string(GameFont.BODY, at + Vector2(-8, 92), data.text(id), HORIZONTAL_ALIGNMENT_CENTER, 112, GameFont.BODY_PX, BONE)
 		x += 112
 	draw_set_transform(Vector2.ZERO)
 

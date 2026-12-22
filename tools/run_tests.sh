@@ -14,6 +14,8 @@ fi
 echo "== 1/5 数据校验 =="
 python3 world-data/tools/validate.py --root world-data
 python3 tools/check_draft_data.py
+# 界面用字清单要跟得上文案；字体是否画齐由 tests/game/test_game_font.gd 查
+python3 tools/font_charset.py
 
 echo "== 2/5 分层依赖检查 =="
 python3 tools/check_layers.py

@@ -1,12 +1,15 @@
 class_name CreationPage
 extends Control
-## 创角 V1 页面（美术：Codex，docs/art/creation-v1/）。设计尺寸 1536×864，等比适配。
+## 创角 V1 页面（美术：Codex，docs/art/creation-v1/）。坐标按样张的 1536×864 写，构件放到舞台时乘 UNIT，
+## 舞台就是游戏的 1920×1080，这样文字正好按字格整数倍显示。
 ## 只管草稿与表现；点数、互斥与一次性奖励仍由 OriginPlan 校验、Cultivation.start_as 发放。
 ## 形貌（衣装/发色/肤色/衣色）由 look() 给出，存进角色档（ADR 0023），只影响画面。
 signal back_requested
 signal next_requested
 
 const DESIGN := Vector2(1536, 864)
+const UNIT := 1.25
+const STAGE := Vector2(1920, 1080)
 const DIR := "res://assets/ui/creation/"
 const GOLD := Color("#edc58c")
 const SEA := Color("#99ead9")
@@ -15,7 +18,7 @@ const BAD := Color("#ffa899")
 const PANEL_TOP := Color("#172a37d3")
 const PANEL_BOTTOM := Color("#101d2cdb")
 const EXCLUSIVE := {"swift": "slow", "slow": "swift", "strong": "frail", "frail": "strong"}
-## 三组颜色：[标题, Look 的键, 选项]。色块颜色取 PlayerSkin 的代表色，与穿上后一致
+## 三组颜色：[标题, Look 的键, 选项]。色块颜色取自换色表，与穿上后一致
 const TONES := [["发色", "hair", Look.HAIRS], ["肤色", "skin", Look.SKINS], ["衣色", "cloth", Look.CLOTHS]]
 ## 人物按 56×56 的整 8 倍画，脚底锚点 (28, 56) 对准石台
 const ACTOR_SCALE := 8
@@ -44,7 +47,6 @@ var _actor := Control.new()
 var _art := ArtManifest.load_default()
 var _skin := PlayerSkin.new(_art)
 var _cloth_picked := false      # 玩家自己选过衣色后，换衣装不再改它
-var _tone_hint: Label
 var _buttons := {}
 var _tone_buttons: Array = [[], [], []]
 var _tone_names: Array[Label] = []
@@ -67,16 +69,17 @@ func setup(origin_rules: Dictionary) -> void:
 	add_child(fill)
 	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_stage)
-	_stage.size = DESIGN
+	_stage.size = STAGE
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bg := TextureRect.new()
 	bg.texture = backdrop()
 	bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	bg.size = DESIGN
+	bg.size = STAGE
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(bg)
 	_actor.size = DESIGN
+	_actor.scale = Vector2.ONE * UNIT
 	_actor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_actor.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_actor.draw.connect(_draw_actor)
@@ -91,9 +94,9 @@ func setup(origin_rules: Dictionary) -> void:
 
 
 func _fit() -> void:
-	var s := minf(size.x / DESIGN.x, size.y / DESIGN.y)
+	var s := minf(size.x / STAGE.x, size.y / STAGE.y)
 	_stage.scale = Vector2(s, s)
-	_stage.position = ((size - DESIGN * s) / 2.0).floor()
+	_stage.position = ((size - STAGE * s) / 2.0).floor()
 
 
 func _process(delta: float) -> void:
@@ -204,7 +207,6 @@ func _update() -> void:
 	_explain.add_theme_color_override("font_color", BAD if err != "" else Color("#c1d4d6"))
 	_who.text = role_name()
 	_skin.set_look(look())
-	_tone_hint.visible = not PlayerSkin.can_recolor(look()["outfit"])
 
 
 ## 说明文字里的数值取自 origin.rates，改数据后自动跟随。
@@ -229,15 +231,26 @@ func describe(id: String) -> String:
 
 # ---------- 构件 ----------
 
-func _label(parent: Control, text: String, at: Vector2, px: int, color: Color, spacing := 0) -> Label:
+## 样张坐标 → 舞台坐标（整像素）。
+static func at_stage(r: Rect2) -> Rect2:
+	var a := (r.position * UNIT).round()
+	return Rect2(a, (r.end * UNIT).round() - a)
+
+
+static func _place(c: Control, r: Rect2) -> void:
+	var to := at_stage(r)
+	c.position = to.position
+	c.size = to.size
+
+
+func _label(parent: Control, text: String, at: Vector2, color: Color, spacing := 0) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.position = at
-	l.add_theme_font_size_override("font_size", px)
+	l.position = (at * UNIT).round()
 	l.add_theme_color_override("font_color", color)
 	if spacing > 0:
 		var f := FontVariation.new()
-		f.base_font = ThemeDB.fallback_font
+		f.base_font = GameFont.BODY
 		f.spacing_glyph = spacing
 		l.add_theme_font_override("font", f)
 	l.add_theme_color_override("font_shadow_color", Color("#281d2b"))
@@ -258,14 +271,12 @@ func _style(bg: Color, border: Color, width := 1) -> StyleBoxFlat:
 	return s
 
 
-func _button(parent: Control, text: String, rect: Rect2, px := 18, toggle := true) -> Button:
+func _button(parent: Control, text: String, rect: Rect2, toggle := true) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.position = rect.position
-	b.size = rect.size
+	_place(b, rect)
 	b.toggle_mode = toggle
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", px)
 	b.add_theme_color_override("font_color", TEXT)
 	b.add_theme_color_override("font_hover_color", Color("#fff3da"))
 	b.add_theme_color_override("font_pressed_color", Color("#c2f9df"))
@@ -282,8 +293,7 @@ func _button(parent: Control, text: String, rect: Rect2, px := 18, toggle := tru
 
 func _frame(rect: Rect2) -> Panel:
 	var p := Panel.new()
-	p.position = rect.position
-	p.size = rect.size
+	_place(p, rect)
 	var s := _style(PANEL_TOP.lerp(PANEL_BOTTOM, 0.5), Color("#bc9161"), 2)
 	s.shadow_size = 14
 	s.shadow_offset = Vector2(0, 12)
@@ -296,7 +306,8 @@ func _frame(rect: Rect2) -> Panel:
 
 
 func _draw_corners(p: Control) -> void:
-	var w := p.size
+	p.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * UNIT)
+	var w := p.size / UNIT
 	p.draw_rect(Rect2(Vector2(3, 3), w - Vector2(6, 6)), Color("#90734e80"), false, 1.0)
 	for k in 4:
 		var flip := Vector2(-1 if k in [1, 2] else 1, -1 if k >= 2 else 1)
@@ -309,14 +320,14 @@ func _draw_corners(p: Control) -> void:
 
 
 func _sub(parent: Control, text: String, y: float) -> Label:
-	var l := _label(parent, "◆  " + text, Vector2(28, y), 18, Color("#e2cba1"))
+	var l := _label(parent, "◆  " + text, Vector2(28, y), Color("#e2cba1"))
 	l.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 	return l
 
 
-func _icon(parent: Control, id: String, at: Vector2, px := 2.0) -> void:
+func _icon(parent: Control, id: String, at: Vector2, px := 3.0) -> void:
 	var c := Control.new()
-	c.position = at
+	c.position = (at * UNIT).round()
 	c.size = Vector2(13, 13) * px
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.draw.connect(func() -> void:
@@ -330,24 +341,24 @@ func _icon(parent: Control, id: String, at: Vector2, px := 2.0) -> void:
 
 
 func _head(parent: Control, text: String, icon: String) -> void:
-	_icon(parent, icon, Vector2(28, 30))
-	_label(parent, text, Vector2(64, 18), 30, Color("#ffe1a9"), 3)
+	_icon(parent, icon, Vector2(28, 26))
+	GameFont.title(_label(parent, text, Vector2(70, 18), Color("#ffe1a9")))
 	var line := ColorRect.new()
 	line.color = Color("#ba966478")
-	line.position = Vector2(28, 74)
-	line.size = Vector2(parent.size.x - 56, 1)
+	_place(line, Rect2(28, 74, 370, 1))
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(line)
 
 
 func _build_header() -> void:
-	var title := _label(_stage, "创建角色", Vector2.ZERO, 52, Color("#ffe1a9"), 9)
-	title.size = Vector2(DESIGN.x, 70)
-	title.position = Vector2(0, 42)
+	var title := _label(_stage, "创建角色", Vector2.ZERO, Color("#ffe1a9"))
+	GameFont.title(title)
+	_place(title, Rect2(0, 52, DESIGN.x, 50))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_constant_override("shadow_offset_y", 3)
 	var orn := Control.new()
 	orn.size = DESIGN
+	orn.scale = Vector2.ONE * UNIT
 	orn.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	orn.draw.connect(func() -> void:
 		for side: int in [-1, 1]:
@@ -366,7 +377,7 @@ func _build_header() -> void:
 func _build_look() -> void:
 	var p := _frame(Rect2(86, 164, 426, 556))
 	_head(p, "形貌", "person")
-	var shuffle := _button(p, "随机外观", Rect2(296, 26, 110, 32), 16, false)
+	var shuffle := _button(p, "随机外观", Rect2(296, 26, 110, 32), false)
 	shuffle.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	shuffle.add_theme_color_override("font_color", Color("#b4d8d1"))
 	shuffle.pressed.connect(func() -> void:
@@ -375,38 +386,36 @@ func _build_look() -> void:
 		tones = [randi() % 8, randi() % 8, randi() % 8]
 		_update())
 	_sub(p, "姓名", 88)
-	name_edit.position = Vector2(28, 118)
-	name_edit.size = Vector2(304, 46)
+	_place(name_edit, Rect2(28, 118, 304, 46))
 	name_edit.max_length = 10
 	name_edit.placeholder_text = CharacterSave.DEFAULT_NAME
-	name_edit.add_theme_font_size_override("font_size", 20)
 	name_edit.add_theme_stylebox_override("normal", _style(Color("#0b1826c4"), Color("#687b81")))
 	name_edit.add_theme_stylebox_override("focus", _style(Color("#0b1826c4"), Color("#ffdb9d")))
 	(name_edit.get_theme_stylebox("normal") as StyleBoxFlat).content_margin_left = 14
 	(name_edit.get_theme_stylebox("focus") as StyleBoxFlat).content_margin_left = 14
 	name_edit.text_changed.connect(func(_t: String) -> void: _update())
 	p.add_child(name_edit)
-	var dice := _button(p, "", Rect2(344, 118, 54, 46), 24, false)
-	_icon(dice, "dice", Vector2(14, 10))
+	var dice := _button(p, "", Rect2(344, 118, 54, 46), false)
+	_icon(dice, "dice", Vector2(11, 8))
 	dice.tooltip_text = "随机姓名"
 	dice.pressed.connect(func() -> void:
 		name_edit.text = SURNAMES[randi() % SURNAMES.length()] + GIVEN[randi() % GIVEN.size()]
 		_update())
 	_sub(p, "衣装", 178)
 	for i in Look.OUTFITS.size():
-		var b := _button(p, "", Rect2(28 + i * 190, 208, 180, 74), 20)
-		var tag := _label(b, Look.OUTFITS[i][1], Vector2(84, 22), 20, TEXT)
+		var b := _button(p, "", Rect2(28 + i * 190, 208, 180, 74))
+		var tag := _label(b, Look.OUTFITS[i][1], Vector2(84, 24), TEXT)
 		tag.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 		var icon := TextureRect.new()
-		var head := AtlasTexture.new()      # 待机首帧的头肩，整 2 倍
+		var head := AtlasTexture.new()      # 待机首帧的头肩
 		var idle := PlayerSkin.prefix_of(Look.OUTFITS[i][0]) + "idle"
 		head.atlas = _art.texture(idle)
-		head.region = Rect2(12, 5, 33, 33)
+		head.region = Rect2(12, 5, 33, 30)
 		icon.texture = head
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
-		icon.position = Vector2(8, 4)
-		icon.size = Vector2(66, 66)
+		icon.position = Vector2(4, 2)      # 整 3 倍
+		icon.size = Vector2(99, 90)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(icon)
 		b.pressed.connect(func() -> void:
@@ -415,8 +424,8 @@ func _build_look() -> void:
 	for j in 3:
 		var y := 296.0 + j * 84
 		_sub(p, TONES[j][0], y)
-		var nm := _label(p, "", Vector2(300, y + 2), 16, Color("#adbdc3"))
-		nm.size = Vector2(98, 24)
+		var nm := _label(p, "", Vector2.ZERO, Color("#adbdc3"))
+		_place(nm, Rect2(278, y, 120, 24))
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		nm.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 		_tone_names.append(nm)
@@ -424,10 +433,9 @@ func _build_look() -> void:
 			var b := Button.new()
 			b.toggle_mode = true
 			b.focus_mode = Control.FOCUS_NONE
-			b.position = Vector2(28 + n * 46.3, y + 32)
-			b.size = Vector2(36, 33)
+			_place(b, Rect2(28 + n * 46.3, y + 32, 36, 33))
 			b.tooltip_text = TONES[j][2][n][1]
-			var tone := Color(PlayerSkin.TONES[TONES[j][1]][TONES[j][2][n][0]])
+			var tone := PlayerSkin.swatch(TONES[j][1], TONES[j][2][n][0])
 			b.add_theme_stylebox_override("normal", _style(tone, Color("#162330"), 3))
 			b.add_theme_stylebox_override("hover", _style(tone.lightened(0.15), Color("#ffdb9d"), 2))
 			b.add_theme_stylebox_override("pressed", _style(tone, Color("#ffe4aa"), 3))
@@ -440,7 +448,6 @@ func _build_look() -> void:
 				choose_tone(j, n))
 			p.add_child(b)
 			_tone_buttons[j].append(b)
-	_tone_hint = _label(p, "换色图绘制中，选择会先存下", Vector2(104, 467), 14, Color("#adbdc3"))
 
 
 func _option_button(p: Control, id: String, rect: Rect2, group: String, index: int) -> void:
@@ -460,15 +467,13 @@ func _option_button(p: Control, id: String, rect: Rect2, group: String, index: i
 func _build_story() -> void:
 	var p := _frame(Rect2(DESIGN.x - 86 - 426, 164, 426, 556))
 	_head(p, "天赋", "star")
-	var pts := _label(p, "剩余点数", Vector2(220, 30), 17, Color("#b5cad0"))
+	var pts := _label(p, "剩余点数", Vector2(214, 30), Color("#b5cad0"))
 	pts.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
-	_points.position = Vector2(318, 20)
-	_points.size = Vector2(36, 36)
+	_place(_points, Rect2(314, 30, 42, 24))
 	_points.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_points.add_theme_font_size_override("font_size", 25)
 	_points.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(_points)
-	_label(p, "/ %d" % int(rules.budget), Vector2(360, 30), 17, Color("#b5cad0")).add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+	_label(p, "/ %d" % int(rules.budget), Vector2(364, 30), Color("#b5cad0")).add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 	var w := 370.0
 	_sub(p, "资质", 88)
 	for i in OriginPlan.APTITUDE.size():
@@ -482,14 +487,11 @@ func _build_story() -> void:
 		_option_button(p, OriginPlan.PAST[i], Rect2(28 + (i % 2) * (w + 10) / 2, 354 + (i / 2) * 56, (w - 10) / 2, 46), "past", i)
 	var line := ColorRect.new()
 	line.color = Color("#8d785c8c")
-	line.position = Vector2(28, 474)
-	line.size = Vector2(w, 1)
+	_place(line, Rect2(28, 474, w, 1))
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(line)
-	_explain.position = Vector2(28, 484)
-	_explain.size = Vector2(w, 56)
+	_place(_explain, Rect2(28, 482, w, 62))
 	_explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_explain.add_theme_font_size_override("font_size", 16)
 	_explain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(_explain)
 
@@ -506,21 +508,20 @@ func _footer_style(b: Button, primary: bool) -> void:
 
 func _build_footer() -> void:
 	var y := DESIGN.y - 51 - 56
-	var back := _button(_stage, "‹    返回", Rect2(86, y, 194, 56), 21, false)
+	var back := _button(_stage, "‹    返回", Rect2(86, y, 194, 56), false)
 	_footer_style(back, false)
 	back.pressed.connect(func() -> void: back_requested.emit())
-	var reset_button := _button(_stage, "默认散修", Rect2(DESIGN.x - 86 - 260 - 12 - 194, y, 194, 56), 21, false)
+	var reset_button := _button(_stage, "默认散修", Rect2(DESIGN.x - 86 - 260 - 12 - 194, y, 194, 56), false)
 	_footer_style(reset_button, false)
 	reset_button.pressed.connect(reset)
-	next_button = _button(_stage, "选择世界    ›", Rect2(DESIGN.x - 86 - 260, y, 260, 56), 21, false)
+	next_button = _button(_stage, "选择世界    ›", Rect2(DESIGN.x - 86 - 260, y, 260, 56), false)
 	_footer_style(next_button, true)
 	next_button.pressed.connect(func() -> void:
 		if error() == "":
 			next_requested.emit())
 	var steps := HBoxContainer.new()
 	steps.alignment = BoxContainer.ALIGNMENT_CENTER
-	steps.position = Vector2(0, y + 13)
-	steps.size = Vector2(DESIGN.x, 30)
+	_place(steps, Rect2(0, y + 13, DESIGN.x, 30))
 	steps.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	steps.add_theme_constant_override("separation", 18)
 	_stage.add_child(steps)
@@ -531,25 +532,24 @@ func _build_footer() -> void:
 			dash.custom_minimum_size = Vector2(44, 1)
 			dash.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			steps.add_child(dash)
-		var step := _label(steps, ["◆  角色", "世界", "启程"][i], Vector2.ZERO, 17, GOLD if i == 0 else Color("#97a1b1"))
+		var step := _label(steps, ["◆  角色", "世界", "启程"][i], Vector2.ZERO, GOLD if i == 0 else Color("#97a1b1"))
 		step.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
-	_who.position = Vector2(523, 600)
-	_who.size = Vector2(490, 44)
+	_place(_who, Rect2(523, 600, 490, 44))
 	_who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_who.clip_text = true
 	_who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_who.add_theme_font_size_override("font_size", 32)
+	_who.add_theme_font_size_override("font_size", GameFont.BODY_PX * 2)
 	_who.add_theme_color_override("font_color", Color("#ffe1a9"))
 	var f := FontVariation.new()
-	f.base_font = ThemeDB.fallback_font
+	f.base_font = GameFont.BODY
 	f.spacing_glyph = 5
 	_who.add_theme_font_override("font", f)
 	_who.add_theme_color_override("font_shadow_color", Color("#000000c0"))
 	_who.add_theme_constant_override("shadow_offset_y", 3)
 	_who.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(_who)
-	var realm := _label(_stage, "蜕凡初期    ·    %s" % Cultivation.format_bp(5000), Vector2(523, 650), 17, Color("#bbdad5"), 3)
-	realm.size = Vector2(490, 26)
+	var realm := _label(_stage, "蜕凡初期 · %s" % Cultivation.format_bp(5000), Vector2.ZERO, Color("#bbdad5"), 2)
+	_place(realm, Rect2(523, 650, 490, 26))
 	realm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
