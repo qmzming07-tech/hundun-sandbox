@@ -97,6 +97,41 @@ def check(root: Path) -> list[str]:
     errors += check_items(manifest, draft, ids)
     errors += check_b1(manifest, draft, ids, lore_ids)
     errors += check_b2(manifest, draft, ids, lore_ids)
+    errors += check_sources(manifest, draft, ids, lore_ids)
+    return errors
+
+
+SOURCE_PLACEMENTS = {"surface", "ceiling", "cliff"}
+
+
+def check_sources(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]:
+    """B2c2 材料产地表（ADR 0017）。"""
+    errors: list[str] = []
+    rel = manifest.get("tables", {}).get("material_sources")
+    if not rel:
+        return errors
+    items = {e.get("id") for e in load(draft / manifest["tables"]["items"]).get("entries", [])}
+    for e in load(draft / rel).get("entries", []):
+        eid = e.get("id", "")
+        if not eid.startswith("source."):
+            errors.append(f"{eid}：产地 id 必须以 source. 开头")
+        if e.get("item") not in items:
+            errors.append(f"{eid}：产出物品 {e.get('item')} 不存在")
+        for k in ("stock_max", "spacing"):
+            v = e.get(k)
+            if not (isinstance(v, int) and not isinstance(v, bool) and v >= 1):
+                errors.append(f"{eid}：{k} 必须是正整数")
+        if not (_num(e.get("regen_seconds")) and e["regen_seconds"] > 0):
+            errors.append(f"{eid}：regen_seconds 必须大于 0")
+        if not (_num(e.get("chance")) and 0 <= e["chance"] <= 1):
+            errors.append(f"{eid}：chance 必须在 [0, 1]")
+        if e.get("placement") not in SOURCE_PLACEMENTS:
+            errors.append(f"{eid}：placement 必须是 {sorted(SOURCE_PLACEMENTS)} 之一")
+        for t in e.get("on_tiles", []):
+            if t not in lore_ids:
+                errors.append(f"{eid}：on_tiles 里的方块 {t} 不存在")
+        if e.get("placement") == "ceiling" and not (0 < e.get("min_depth", 3) < e.get("max_depth", 40)):
+            errors.append(f"{eid}：min_depth 必须小于 max_depth 且大于 0")
     return errors
 
 

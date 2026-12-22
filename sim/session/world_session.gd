@@ -50,6 +50,10 @@ var problems: PackedStringArray = []
 var containers: WorldContainers
 ## 世界掉落（B1）：随世界档保存
 var world_drops: WorldDrops
+var world_id := ""
+var fallen: Actor
+var last_loss: WorldDrops.Entry
+var _settling := false
 ## 自伤保护区（B2b，随世界档）
 var zones: ProtectZones
 ## 建造（B2b）：计划与原子提交
@@ -57,6 +61,12 @@ var builder: Builder
 ## 设施（B2c1，随世界档 v6）与设施、世界容器的放置与拆除
 var facilities: WorldFacilities
 var placer: FacilityPlacer
+## 材料产地点（B2c2，随世界档 v7）与种类表（draft-data/sources.json）
+var sources: WorldSources
+var source_kinds: Dictionary = {}
+## 产地再生每隔多少秒世界时间结算一次（再生以分钟计，不必每帧算）
+## 产地再生按整数毫秒逐步推进，不足 1 毫秒的零头留到下一步（审查 0024 F2：每步按当时的占用判断）
+var _source_carry := 0.0
 ## 当前星球的灵气浓度条目（draft-data/aura.json）
 var aura: Dictionary = {}
 var actors: Array[Actor] = []
@@ -88,6 +98,9 @@ func _init(p_data: WorldData, p_registry: TileRegistry, p_scheduler: FrameBudget
 			drops[t] = str(item["id"])
 	builder = Builder.new(self)
 	placer = FacilityPlacer.new(self)
+	var sk := WorldSources.kinds_from_table(data.table("material_sources"), catalog.has)
+	source_kinds = sk[0]
+	problems.append_array(sk[1])
 	recipes = RecipeBook.from_data(data, catalog)
 	problems.append_array(recipes.problems())
 	_index_place_tiles()
@@ -150,7 +163,7 @@ func find_actor(actor_id: String) -> Actor:
 ## 换上一张网格（新世界或读档）：清空调度器，重建流式加载与敌人。世界容器、世界掉落换成读档得到的
 ## p_containers / p_drops，没给时为空表（新世界）。
 func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: WorldDrops = null,
-		p_zones: ProtectZones = null, p_facilities: WorldFacilities = null) -> void:
+		p_zones: ProtectZones = null, p_facilities: WorldFacilities = null, p_sources: WorldSources = null) -> void:
 	scheduler.clear()
 	grid = g
 	if streamer == null:
@@ -163,10 +176,15 @@ func install_grid(g: WorldGrid, p_containers: WorldContainers = null, p_drops: W
 	creatures.enabled = creatures_enabled
 	creatures.player_invulnerable = invulnerable
 	containers = p_containers if p_containers != null else WorldContainers.new(catalog, grid.shape)
+	world_id = ""
+	fallen = null
+	last_loss = null
 	world_drops = p_drops if p_drops != null else WorldDrops.new(catalog, grid.shape)
 	creatures.world_drops = world_drops
 	zones = p_zones if p_zones != null else ProtectZones.new(grid.shape)
 	facilities = p_facilities if p_facilities != null else WorldFacilities.new(catalog, grid.shape)
+	sources = p_sources if p_sources != null else WorldSources.new(source_kinds, grid.shape)
+	_source_carry = 0.0
 	world_time = 0.0
 	# 换世界或读档：进行中的制作作废（材料从未预扣，见 CraftJob）
 	for a in actors:
@@ -178,6 +196,7 @@ func new_world(seed: int, x: float, shape: WorldShape = null) -> void:
 	var gen := make_generator(seed, shape if shape != null else WorldShape.new()) as TerrainGenerator
 	install_grid(WorldGrid.new(gen, registry))
 	spawn_x = grid.shape.wrap_xf(x)
+	ensure_sources()
 
 
 ## 第 x 列自上而下第一个能站人的高度（身体宽 body_size.x）。
@@ -204,11 +223,16 @@ func set_invulnerable(on: bool) -> void:
 
 ## 推进一个物理步。intents：actor.id → Actor.Intent（缺的按空意图）。frozen 为顿帧：修士与敌人都停住。
 func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
-	if grid == null:
+	if grid == null or fallen != null:
 		return
 	world_time += dt
 	for a in actors:
 		a.behavior.advance(dt)
+	_source_carry += dt * 1000.0
+	var ms := floori(_source_carry)
+	if ms > 0:
+		_source_carry -= ms
+		sources.advance_ms(ms, source_blocked)
 	if frozen:
 		return
 	_step_crafts(dt)
@@ -224,7 +248,7 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 		if a.cultivation != null:
 			# 瞬时额度只随模拟步恢复（不随面板、读档、渲染帧）
 			a.cultivation.quota.advance(dt)
-			var picked := world_drops.pickup(a.body.center(), a.cultivation.inventory)
+			var picked := world_drops.pickup(a.body.center(), a.cultivation.inventory, a.character_id, world_id)
 			if not picked.is_empty():
 				picked_any(a, picked)
 	if actors.is_empty():
@@ -253,23 +277,127 @@ func update_activities(dt: float, intents: Dictionary, allowed: Dictionary = {})
 
 
 ## 重伤：损失一部分灵机，回到出生点，周围的敌人清空。返回损失的灵机。
-## （日常死亡的完整处理与死亡掉落在第 2c 步做，审查 0004 F12。）
+## 有存档身份时进入待选状态，模拟暂停，只有一次重生机会。
 func knockout(a: Actor, by_id: String) -> float:
+	if fallen != null or _settling or InventoryTx.covering(a.cultivation.inventory):
+		return 0.0
+	_settling = true
 	knocking_out.emit(a)
+	last_loss = world_drops.leave_stones(Vector2i(a.body.center().floor()), a.cultivation.inventory, a.character_id, world_id)
+	if not a.character_id.is_empty() and not world_id.is_empty():
+		fallen = a
 	a.behavior.record("knockout.%s" % by_id)
 	var lost := a.cultivation.knockout()
 	a.stop_activity()
 	a.craft = null
 	put_at_spawn(a)
 	creatures.clear()
+	_settling = false
 	knocked_out.emit(a, by_id, lost)
 	return lost
+
+
+## 只按当前登记解析，设施失效、上方被封或脚下悬空时留在出生点。
+func altar_position(a: Actor, e: WorldFacilities.Entry) -> Variant:
+	var floor_y := e.cell.y + e.size.y
+	if not grid.shape.in_bounds_y(floor_y):
+		return null
+	var x := e.cell.x + (e.size.x - a.body.size.x) * 0.5
+	var pos := Vector2(grid.shape.wrap_xf(x), floor_y - a.body.size.y - 0.01)
+	if pos.y < 0.0 or BodyPhysics.overlaps(grid, pos, a.body.size):
+		return null
+	for col in range(floori(x), ceili(x + a.body.size.x)):
+		if not grid.is_solid(col, floor_y):
+			return null
+	return pos
+
+
+func respawn(a: Actor, altar_id: String) -> bool:
+	if fallen != a or a == null:
+		return false
+	fallen = null
+	put_at_spawn(a)
+	for e in facilities.respawn_points():
+		if e.id == altar_id:
+			var pos: Variant = altar_position(a, e)
+			if pos != null:
+				a.body.position = pos
+				return true
+			break
+	return altar_id.is_empty()
+
+
+func transfer_chest(a: Actor, box: WorldContainers.Entry, deposit: bool, index: int, reach: float) -> String:
+	if box == null or containers.at(box.cell) != box or not in_reach(a, box.cell, reach) or fallen != null:
+		return "unavailable"
+	var inv := a.cultivation.inventory
+	if InventoryTx.covering(inv) or InventoryTx.covering_container(box.container):
+		return PLACE_IN_TX
+	var src := inv.carry if deposit else box.container
+	var dst := box.container if deposit else inv.carry
+	return InventoryTx.run([src, dst], func() -> String:
+		return Inventory.move(src, index, dst))
 
 
 ## cell 是否在修士的出手距离 reach（格）以内。按最短路计算 x，跨接缝也对。
 func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 	var d := Vector2(grid.shape.delta_x(a.body.center().x, cell.x + 0.5), cell.y + 0.5 - a.body.center().y)
 	return d.length() <= reach
+
+
+## 产地所在格被占用（再生暂停）：前景有方块（只看已加载的 chunk；没加载的 chunk 保持生成时的样子，产地格是空气），
+## 或有设施、岩匣。
+func source_blocked(cell: Vector2i) -> bool:
+	if occupied(cell):
+		return true
+	var cs := WorldShape.CHUNK_SIZE
+	return grid.is_loaded(floori(float(cell.x) / cs), floori(float(cell.y) / cs)) and grid.get_fg(cell.x, cell.y) != TileRegistry.AIR
+
+
+## 这个世界还没生成过产地（新世界、或 v6 及更早的档）就按地形生成一次。出生点 spawn_x 要先设好。
+## 已改过的地形按当前网格判断（产地只放在空气格上，不顶掉玩家放的方块）。
+func ensure_sources() -> void:
+	if sources.seeded:
+		return
+	var gen := grid.generator
+	var probe := func(x: int, y: int) -> int:
+		var cs := WorldShape.CHUNK_SIZE
+		if gen is TerrainGenerator and not grid.is_loaded(floori(float(x) / cs), floori(float(y) / cs)):
+			return Cell.fg((gen as TerrainGenerator).cell_at(x, y))
+		return grid.get_fg(x, y)
+	var surface := func(x: int) -> int:
+		if gen is TerrainGenerator:
+			return (gen as TerrainGenerator).surface_y(x)
+		for y in grid.shape.height_cells:
+			if grid.get_fg(x, y) != TileRegistry.AIR:
+				return y
+		return grid.shape.height_cells - 1
+	sources.seed_world(grid.world_seed, probe, surface, registry, spawn_x, source_blocked)
+
+
+## 从产地点 cell 徒手收取一件：不耗灵机、不占采集额度，只受存量限制。包里放不下就不收；被外层库存事务
+## 包裹时拒绝（产地存量不在事务里）。返回原因码："" 收到、nothing_here、empty（采空，等再生）、space、in_transaction。
+func harvest(a: Actor, cell: Vector2i) -> String:
+	var e := sources.at(cell)
+	if e == null:
+		return "nothing_here"
+	if source_blocked(cell):
+		return "nothing_here"
+	if e.stock <= 0:
+		return "empty"
+	var inv := a.cultivation.inventory if a.cultivation != null else null
+	if inv == null:
+		return "space"
+	if InventoryTx.covering(inv):
+		return PLACE_IN_TX
+	var item := sources.kind_of(e).item
+	var err := InventoryTx.run([inv], func() -> String:
+		return "" if inv.add(item, 1) == 0 else "space")
+	if err != "":
+		return err
+	e.stock -= 1
+	a.behavior.record("gather." + e.kind)
+	return ""
 
 
 ## 格子被世界容器或设施占用（前景为空，但不能落块、不能被托举放下的地形压住）。
