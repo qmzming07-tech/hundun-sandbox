@@ -38,6 +38,8 @@ const LOST_DECAY := 0.6
 ## 调色板：骨白 / 灰褐 / 焦炭 / 夜空蓝
 const TEXT := Color("#e8ddcc")
 const TEXT_DIM := Color("#a8978a")
+const GOLD := Color("#ffe6a0")
+const CAP_TEXT := "外物已极 · 需一点真"
 const SHADOW := Color("#1f1a18")
 const SKY := Color("#24303f")
 
@@ -55,6 +57,8 @@ var capacity := 1.0
 var conversion := 0.0
 var rank_text := ""
 var conversion_text := ""
+## 转化率已到本阶段上限（Cultivation.at_cap）：在转化率下常驻标出
+var at_cap := false
 var realm_glyph := "蜕"
 ## PowerTier.Tier
 var tier := 0
@@ -258,6 +262,8 @@ func _draw_ring() -> void:
 	_text(c + Vector2(-60, 15), realm_glyph, 40, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120)
 	var label := "%s · %s" % [rank_text, conversion_text]
 	_text(to_screen(Vector2(RING_CENTER.x - 60, 94)), label, 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
+	if at_cap:
+		_text(to_screen(Vector2(RING_CENTER.x - 60, 105)), CAP_TEXT, 16, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
 
 
 const BAR_LABEL := ["护体", "体魄", "灵机"]
