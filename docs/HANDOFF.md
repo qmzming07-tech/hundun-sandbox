@@ -48,7 +48,7 @@
 - 叠加链，按顺序合并：#27 管线与素材（审查包 0030）→ #28 视口 960×540（免审）→ #30 A/E/G（0031）→ #31 B/D（0032）→ #33 C/F（0033）→ #36 H/I/J（0035）。链开出时 PR #26 还没合进 main，合并前先与 main 同步。
 - 正式背包取代文字版（2026-12-22 作者定）：接在 #36 之后，审查包 0039。B / I 同开正式背包，右键 / O 同开正式岩匣；文字版 `JourneyPanel.pack / chest`、`Cultivation.slot_action`、`WorldSession.transfer_chest` 已删除，库存操作只剩 `InventoryOps` 一条路。顺带修复：正式背包穿脱护具原先不更新护体、体魄上限，也不能服用丹药。**未做**：文字版的 Ctrl 加减缩放没有移植，正式背包的 75% / 125% 缩放（T26）要连同岩匣、装备面板的排布一起做。
 - 审查 0039 修复（PR #42）：背包与制作面板互斥，点“制作”即关背包、世界恢复，另加“连续制作”；岩匣距离按占地最近格量。答复 `docs/audit/0039-response.md`，复审包 0041。
-- #43 岩匣 2×1 + 世界档 v9（0040 独立审查通过，取代 #35）：迁移不可逆，等 Codex 用 0043 交叉审核后再合并；合入后把 `tile.rock_chest` 开合两帧接到 `FacilityView`。
+- #43 岩匣 2×1 + 世界档 v9（取代 #35）：独立审查 0040 通过；Codex 交叉审核 0043 提的两条 major 已修（答复 `docs/audit/0043-response.md`），等复审 0045 通过后再合并；合入后把 `tile.rock_chest` 开合两帧接到 `FacilityView`。
 - 接入报告与 112 项逐项状态：`docs/art/batch-03-import.md`；实机截图 `docs/art/batch-03/ingame/`。
 - K/L 组四只生灵与 C1 数据表移交 Codex（工作区 `prompts/codex-art03-KL.md`、总表 `prompts/codex-todo-all.md`）。
 - 审查编号：Claude 连续号段已用到 0043（0040、0043 为 PR #43）；Codex 用 9xxx（9001 已用）。
@@ -73,6 +73,6 @@ UI 和美术跟着各步做，正式 UI 美术等 2c 布局定下后再画。Ast
 
 - 一个会话只做一步。做完后更新本文件和项目记忆，下一步开新会话。
 - 改动后先只跑相关测试（`--filter=`），提交前再跑一次完整的 `tools/run_tests.sh`。
-- 审查包用 `tools/make_review_packet.py --id <编号>`。编号不要与 `review/results/` 里已有的结论重复（0004 已被占用，第 1a 步用 0005，1b 用 0006，1c 用 0007，A1 用 0008，A1 修复用 0009，A2 用 0010，A2 修复用 0011，A2 二次修复用 0012，A2 三次修复用 0013，B1 用 0014，B1 修复用 0015，B2a 用 0016，B2a 修复用 0017，B2b 用 0018，B2b 修复用 0019，B2b 二次修复用 0020，B2c1 用 0021，B2c1 修复用 0022，B2c1 二次修复用 0023，B2c2 用 0024，岩匣 2×1 用 0034、合入主线后的复审用 0040、交叉审核用 0043；9xxx 是 Claude 审 Codex 代码的号段）。
+- 审查包用 `tools/make_review_packet.py --id <编号>`。编号不要与 `review/results/` 里已有的结论重复（0004 已被占用，第 1a 步用 0005，1b 用 0006，1c 用 0007，A1 用 0008，A1 修复用 0009，A2 用 0010，A2 修复用 0011，A2 二次修复用 0012，A2 三次修复用 0013，B1 用 0014，B1 修复用 0015，B2a 用 0016，B2a 修复用 0017，B2b 用 0018，B2b 修复用 0019，B2b 二次修复用 0020，B2c1 用 0021，B2c1 修复用 0022，B2c1 二次修复用 0023，B2c2 用 0024，岩匣 2×1 用 0034、合入主线后的复审用 0040、交叉审核用 0043、修复复审用 0045（0044 留给正式背包修复）；9xxx 是 Claude 审 Codex 代码的号段）。
 - 扩展约定（作者要求）：内容走数据表（物品、布局、怪物、境界），系统按注册表/接口挂接，存档带版本号并注册迁移函数，旧档迁移失败时报具体原因、原档不动。升角色档版本时：在 `CharacterSave._KEYS_BY_VERSION` 固定一份新版本的必填修行字段表（旧版本的表不改），并在 `tests/fixtures/saves/` 加一份新版本样本；升世界档版本同样加样本。`test_save_fixtures.gd` 会在漏做时失败。
 - 容器里的 Godot：从 github.com/godotengine/godot/releases/download/4.8-stable/ 下载 linux.x86_64.zip，解压后链接到 /usr/local/bin/godot；第一次运行先执行 `godot --headless --path . --import`。

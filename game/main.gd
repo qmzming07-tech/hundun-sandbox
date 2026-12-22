@@ -432,6 +432,8 @@ func _save_game() -> bool:
 	# 读不回来的世界容器状态不得成为最新提交（审查 0010 F1）
 	var bad := session.containers.validate()
 	if bad == "":
+		bad = session.containers.world_error(grid)
+	if bad == "":
 		bad = session.world_drops.validate(world_id)
 	if bad == "":
 		bad = session.facilities.validate()

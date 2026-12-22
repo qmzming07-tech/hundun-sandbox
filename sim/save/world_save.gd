@@ -304,6 +304,11 @@ static func deserialize(doc: Variant, registry: TileRegistry, make_generator: Ca
 		if cerr != "":
 			r.error = cerr
 			return r
+		# 岩匣占地里不能有方块（地形差分已恢复，与写档前同一条检查，审查 0043 F1）
+		var cwerr := r.containers.world_error(grid)
+		if cwerr != "":
+			r.error = cwerr
+			return r
 		r.drops = WorldDrops.new(catalog, shape)
 		var derr := r.drops.apply_array(d["drops"], r.id)
 		if derr != "":

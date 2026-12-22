@@ -72,18 +72,18 @@ func test_load_rejects_fractional_and_out_of_range_cells() -> void:
 func test_invalid_state_cannot_become_latest_commit() -> void:
 	var g := SimFixture.terrain_grid(3)
 	var wc := WorldContainers.new(cat, g.shape)
-	var e := wc.create(Vector2i(10, 80), CHEST)
+	var e := wc.create(Vector2i(10, 10), CHEST)
 	e.container.add(STONE, 7)
 	assert_eq(store.commit({"worlds": {"w_1": {"doc": _world_doc(g, wc), "name": "w_1"}}}), "")
 	# 有人绕过 create 把位置改坏：存档前的校验拦下，最新有效提交仍是上一次
 	e.cell = Vector2i(10, -1)
 	assert_ne(wc.validate(), "", "与读档同一套检查")
-	e.cell = Vector2i(10, 80)
+	e.cell = Vector2i(10, 10)
 	# 真实存档库提交后重开：能读回，物品还在
 	store = SaveStore.new(ROOT)
 	var r := WorldSave.deserialize(store.read("worlds", "w_1"), SimFixture.registry(), SimFixture.make_terrain, cat)
 	assert_eq(r.error, "")
-	assert_eq(r.containers.at(Vector2i(10, 80)).container.count(STONE), 7)
+	assert_eq(r.containers.at(Vector2i(10, 10)).container.count(STONE), 7)
 
 
 # ---- F2 物品守恒 ----

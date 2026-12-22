@@ -42,7 +42,7 @@ func _world_entry(id: String, seed: int, chest_stones: int = -1) -> Dictionary:
 	var g := SimFixture.terrain_grid(seed)
 	var wc := WorldContainers.new(cat, g.shape)
 	if chest_stones >= 0:
-		var e := wc.create(Vector2i(10, 80), CHEST)
+		var e := wc.create(Vector2i(10, 10), CHEST)
 		e.container.add(STONE, chest_stones)
 	return {"doc": WorldSave.serialize(g, "", {"id": id, "name": id}, wc), "name": id}
 
@@ -67,7 +67,7 @@ func test_items_follow_character_chests_stay_in_world() -> void:
 	# 甲（c_a）从世界一取 5 块灵石后去世界二；同名的另一位甲（c_b）留在世界一
 	var w1 := _load_world("w_1")
 	var a := _load_char("c_a")
-	var box := w1.containers.at(Vector2i(10, 80))
+	var box := w1.containers.at(Vector2i(10, 10))
 	assert_true(box.container.remove(STONE, 5))
 	assert_eq(a.inventory.add(STONE, 5), 0)
 	assert_eq(store.commit({"characters": {"c_a": _char_entry("c_a", "甲", a)},
@@ -78,7 +78,7 @@ func test_items_follow_character_chests_stay_in_world() -> void:
 	assert_eq(a.item_count(STONE), 12, "随身灵石跟着角色")
 	assert_eq(a.inventory.count(SAND, true), 12, "储物袋及其内容跟着角色")
 	assert_eq(b.item_count(STONE), 3, "同名角色各存各的，互不覆盖")
-	assert_eq(_load_world("w_1").containers.at(Vector2i(10, 80)).container.count(STONE), 25, "箱子留在世界一")
+	assert_eq(_load_world("w_1").containers.at(Vector2i(10, 10)).container.count(STONE), 25, "箱子留在世界一")
 	assert_eq(_load_world("w_2").containers.size(), 0, "世界二没有箱子")
 
 
@@ -184,7 +184,7 @@ func test_interrupted_commit_keeps_item_ledger_consistent() -> void:
 		var err := s.commit({"characters": {"c_a": _char_entry("c_a", "甲", _cult(30))}, "worlds": {"w_1": _world_entry("w_1", 1, 10)}})
 		store = SaveStore.new(ROOT)
 		var carried := _load_char("c_a").item_count(STONE)
-		var boxed := _load_world("w_1").containers.at(Vector2i(10, 80)).container.count(STONE)
+		var boxed := _load_world("w_1").containers.at(Vector2i(10, 10)).container.count(STONE)
 		assert_eq(carried + boxed, 40, "第 %d 点：物品总数守恒" % k)
 		if err == "":
 			assert_eq(carried, 30)
