@@ -1,0 +1,96 @@
+[
+  {
+    "input": {
+      "habitat": "nest",
+      "clear": true,
+      "in_range": true,
+      "available": true
+    },
+    "expected": {
+      "warn": true
+    }
+  },
+  {
+    "input": {
+      "habitat": "nest",
+      "clear": false,
+      "in_range": true,
+      "available": true
+    },
+    "expected": {
+      "warn": false
+    }
+  },
+  {
+    "input": {
+      "habitat": "air",
+      "clear": true,
+      "in_range": true,
+      "available": true,
+      "hidden": false
+    },
+    "expected": {
+      "warn": true
+    }
+  },
+  {
+    "input": {
+      "habitat": "air",
+      "clear": true,
+      "in_range": true,
+      "available": true,
+      "hidden": true
+    },
+    "expected": {
+      "warn": false
+    }
+  },
+  {
+    "input": {
+      "habitat": "pool",
+      "clear": true,
+      "in_range": true,
+      "available": true,
+      "ripple": true
+    },
+    "expected": {
+      "warn": true
+    }
+  },
+  {
+    "input": {
+      "habitat": "pool",
+      "clear": true,
+      "in_range": true,
+      "available": true,
+      "ripple": false
+    },
+    "expected": {
+      "warn": false
+    }
+  },
+  {
+    "input": {
+      "habitat": "wall",
+      "clear": true,
+      "in_range": true,
+      "available": true,
+      "tremor": true
+    },
+    "expected": {
+      "warn": true
+    }
+  },
+  {
+    "input": {
+      "habitat": "wall",
+      "clear": true,
+      "in_range": true,
+      "available": true,
+      "tremor": false
+    },
+    "expected": {
+      "warn": false
+    }
+  }
+]

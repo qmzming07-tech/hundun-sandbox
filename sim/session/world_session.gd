@@ -254,6 +254,7 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 	if actors.is_empty():
 		return
 	var target := actors[0]
+	creatures.spawn_x = spawn_x
 	for h: CreatureField.Hit in creatures.step(dt, target.body, target.rank, target.cultivation):
 		attacked.emit(target, h)
 		if h.knocked_out:

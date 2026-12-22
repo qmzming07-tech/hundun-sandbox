@@ -39,6 +39,233 @@
       "group": [1, 1],
       "drops": [{"item": "item.lingshi.low", "count": [2, 3]}],
       "note": "长期汲取灵石脉而灵化的荒星走兽。一阶初期，与蜕凡初期同阶相争，按小境界差结算。"
+    },
+    {
+      "id": "creature.m01_chiji",
+      "name_key": "creature.m01_chiji",
+      "canon": "game_only",
+      "rank": {
+        "rank": 1,
+        "sub_rank": 1
+      },
+      "is_mundane": false,
+      "size": [
+        1.9,
+        1.05
+      ],
+      "max_hp": 45,
+      "walk_speed": 2.0,
+      "jump_speed": 0,
+      "aggro_range": 10,
+      "attack_range": 13,
+      "attack_damage": 8,
+      "attack_cooldown": 2.5,
+      "habitat": "nest",
+      "group": [
+        1,
+        1
+      ],
+      "drops": [
+        {
+          "item": "item.red_iron_ore",
+          "count": [
+            1,
+            1
+          ]
+        }
+      ],
+      "encounter": {
+        "windup": 0.6,
+        "recovery": 0.75,
+        "speed": 16,
+        "leash": 15,
+        "cap": 1,
+        "respawn": 55,
+        "patrol": 1.25,
+        "water_radius": 3,
+        "wake": 0.5,
+        "max_depth": 3,
+        "relief": 2,
+        "safe_radius": 96,
+        "zone_width": 160,
+        "zone_chance": 50,
+        "disengage": 1.5,
+        "return_margin": 0.5,
+        "pullup_mult": 2,
+        "provoke": 8
+      }
+    },
+    {
+      "id": "creature.m05_jianfeng",
+      "name_key": "creature.m05_jianfeng",
+      "canon": "game_only",
+      "rank": {
+        "rank": 1,
+        "sub_rank": 1
+      },
+      "is_mundane": false,
+      "size": [
+        1.55,
+        0.55
+      ],
+      "max_hp": 34,
+      "walk_speed": 2.0,
+      "jump_speed": 0,
+      "aggro_range": 15,
+      "attack_range": 18,
+      "attack_damage": 10,
+      "attack_cooldown": 2.5,
+      "habitat": "air",
+      "group": [
+        1,
+        1
+      ],
+      "drops": [
+        {
+          "item": "item.wind_plume",
+          "count": [
+            1,
+            1
+          ]
+        }
+      ],
+      "encounter": {
+        "windup": 0.6,
+        "recovery": 0.5,
+        "speed": 21,
+        "leash": 20,
+        "cap": 1,
+        "respawn": 55,
+        "patrol": 1.25,
+        "water_radius": 3,
+        "wake": 0.5,
+        "altitude": 12,
+        "safe_radius": 96,
+        "zone_width": 160,
+        "zone_chance": 50,
+        "disengage": 1.5,
+        "return_margin": 0.5,
+        "pullup_mult": 2,
+        "provoke": 8
+      }
+    },
+    {
+      "id": "creature.m09_jiling",
+      "name_key": "creature.m09_jiling",
+      "canon": "game_only",
+      "rank": {
+        "rank": 1,
+        "sub_rank": 2
+      },
+      "is_mundane": false,
+      "size": [
+        1.7,
+        1
+      ],
+      "max_hp": 65,
+      "walk_speed": 2.0,
+      "jump_speed": 0,
+      "aggro_range": 11,
+      "attack_range": 14,
+      "attack_damage": 12,
+      "attack_cooldown": 2.5,
+      "habitat": "pool",
+      "group": [
+        1,
+        1
+      ],
+      "drops": [
+        {
+          "item": "item.tide_pearl",
+          "count": [
+            1,
+            1
+          ]
+        }
+      ],
+      "encounter": {
+        "windup": 0.5,
+        "recovery": 0.4,
+        "speed": 14,
+        "leash": 16,
+        "cap": 1,
+        "respawn": 55,
+        "patrol": 1.25,
+        "water_radius": 3,
+        "wake": 0.5,
+        "min_depth": 14,
+        "emit_x": 1.125,
+        "emit_y": -1.1875,
+        "ripple_above": 1,
+        "ripple_below": 0.65,
+        "safe_radius": 96,
+        "zone_width": 160,
+        "zone_chance": 50,
+        "disengage": 1.5,
+        "return_margin": 0.5,
+        "pullup_mult": 2,
+        "provoke": 8
+      }
+    },
+    {
+      "id": "creature.m13_jingji",
+      "name_key": "creature.m13_jingji",
+      "canon": "game_only",
+      "rank": {
+        "rank": 1,
+        "sub_rank": 2
+      },
+      "is_mundane": false,
+      "size": [
+        1,
+        1.1
+      ],
+      "max_hp": 50,
+      "walk_speed": 2.0,
+      "jump_speed": 0,
+      "aggro_range": 9,
+      "attack_range": 12,
+      "attack_damage": 14,
+      "attack_cooldown": 2.5,
+      "habitat": "wall",
+      "group": [
+        1,
+        1
+      ],
+      "drops": [
+        {
+          "item": "item.amethyst",
+          "count": [
+            1,
+            1
+          ]
+        }
+      ],
+      "encounter": {
+        "windup": 0.8,
+        "recovery": 0.4,
+        "speed": 12,
+        "leash": 14,
+        "cap": 1,
+        "respawn": 55,
+        "patrol": 1.25,
+        "water_radius": 3,
+        "wake": 0.5,
+        "min_depth": 8,
+        "vein_radius": 7,
+        "emit_x": 0.1875,
+        "emit_y": 0,
+        "fan": 0.46,
+        "tremor": 2.5,
+        "detach_delay": 1.5,
+        "safe_radius": 96,
+        "zone_width": 160,
+        "zone_chance": 50,
+        "disengage": 1.5,
+        "return_margin": 0.5,
+        "pullup_mult": 2,
+        "provoke": 8
+      }
     }
   ]
 }
