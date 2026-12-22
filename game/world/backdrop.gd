@@ -21,8 +21,17 @@ const BODY_FX := 0.04
 const SUN_AT := Vector2(0.70, 36.0)
 const MOON_AT := Vector2(0.22, 72.0)
 const CAVE_FX := 0.2
+## 星云（第三批 I 组）：四幅 128×128 独立星云，按天空格子稳定散放（不平铺）。每 NEB_CELL 素材像素一格、上下两层，
+## 每格按“世界种子 + 格号”哈希决定有没有、哪一幅（与左邻不同）、是否翻转、格内偏移；视差略大于星点，分层不糊在一起。
+const NEB_ID := "bg.nebula"
+const NEB_FX := 0.03
+const NEB_CELL := 352.0
+const NEB_ROWS := 2
+const NEB_CHANCE := 55
 
 var art: ArtManifest
+## 世界种子：星云散放用（main 每帧写入，换世界即换布局）
+var sky_seed := 0
 ## 镜头中心（世界像素，x 为连续累计值）、缩放、视口大小
 var cam := Vector2.ZERO
 var zoom := 1.0
@@ -71,7 +80,9 @@ func _draw() -> void:
 		# 按像素放大横向平铺（第二批天空带抖动像素，整张拉伸会变成竖条纹）
 		_draw_tiled(sky, Rect2(0, sky_top, w, h), 0.0, Vector2.ZERO, s)
 		draw_rect(Rect2(0, sky_top + h, w, maxf(0.0, view_size.y - sky_top - h)), _edge_color("bg.sky", false))
-	# 星海：只铺在天际线以上
+	# 星云在星点之下；都只铺在天际线以上
+	_draw_nebulae(sky_top + (REF_HORIZON - 80.0) * s, s)
+	# 星海：512×512 双向平铺（第三批 I 组）
 	var stars := art.texture("bg.stars")
 	if stars != null:
 		var bottom := sky_top + (REF_HORIZON - 80.0) * s
@@ -100,6 +111,45 @@ func _draw() -> void:
 		top = maxf(top, 0.0)
 		var phase_y := (top - view_size.y * 0.5) / s + cam.y * zoom * CAVE_FX / s
 		_draw_tiled(tex, Rect2(0, top, w, view_size.y - top), CAVE_FX, Vector2(0, phase_y), s)
+
+
+## 第 k 格第 row 层星云：[幅号, 翻转位, 格内 x 偏移, y 位置比例]；没有返回空数组（静态，可单测）。
+static func nebula_slot(seed: int, k: int, row: int) -> Array:
+	var h := ChunkGenerator.mix32(ChunkGenerator.mix32(k, row * 7919 + 17), seed)
+	if h % 100 >= NEB_CHANCE:
+		return []
+	var v := (h >> 7) % 4
+	# 与左邻同层不用同一幅，避免紧挨着重复
+	var left := ChunkGenerator.mix32(ChunkGenerator.mix32(k - 1, row * 7919 + 17), seed)
+	if left % 100 < NEB_CHANCE and (left >> 7) % 4 == v:
+		v = (v + 1 + (h >> 13) % 3) % 4
+	return [v, (h >> 16) & 3, float((h >> 18) % 160), float((h >> 26) % 64) / 63.0]
+
+
+func _draw_nebulae(bottom: float, s: float) -> void:
+	var tex := art.texture(NEB_ID) if art.has(NEB_ID) else null
+	if tex == null or bottom <= 0.0:
+		return
+	var fw := 128.0
+	var band := bottom / s - fw   # 素材像素：星云整幅都在天际线以上，不切出硬边
+	if band < 0.0:
+		return
+	var u := cam.x * zoom * NEB_FX / s - view_size.x * 0.5 / s   # 屏幕左边在天空中的位置（素材像素）
+	var k0 := floori(u / NEB_CELL) - 1
+	var k1 := floori((u + view_size.x / s) / NEB_CELL) + 1
+	for k in range(k0, k1 + 1):
+		for row in NEB_ROWS:
+			var slot := nebula_slot(sky_seed, k, row)
+			if slot.is_empty():
+				continue
+			var x := (k * NEB_CELL + float(slot[2]) - u) * s
+			var y := (band * (float(row) + float(slot[3])) / float(NEB_ROWS)) * s
+			var src := art.frame_rect(NEB_ID, int(slot[0]))
+			var flip := Vector2(-1 if int(slot[1]) & 1 else 1, -1 if int(slot[1]) & 2 else 1)
+			var at := Vector2(x, y).round()
+			draw_set_transform(at + Vector2(fw * s * 0.5, fw * s * 0.5), 0.0, flip)
+			draw_texture_rect_region(tex, Rect2(-Vector2(fw, fw) * s * 0.5, Vector2(fw, fw) * s), src)
+			draw_set_transform(Vector2.ZERO)
 
 
 ## 日月的水平位移（屏幕像素）。只随镜头 x 变化，不乘缩放：否则全力一击拉远镜头时日月会横向滑动，

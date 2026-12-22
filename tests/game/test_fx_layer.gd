@@ -141,3 +141,21 @@ func test_ember_floats_up_and_glows() -> void:
 	assert_true(f.gravity < 0.0, "余烬上浮，和下落的碎石分开")
 	assert_true(f.color.r > 1.0, "余烬提亮")
 	fx.free()
+
+
+func test_scorch_glow_row_then_static_same_index() -> void:
+	# 第三批 J 组：同一编号先播余温第 i 行 4 帧（3 fps），再换静态焦痕第 i 格
+	var fx := FxLayer.new()
+	fx.art = ArtManifest.load_default()
+	assert_eq(fx.art.frame_count("fx.scorch"), 6, "6 种焦痕")
+	fx.scorch(Vector2i(3, 4))
+	var i := int(fx._decals[0][1])
+	var f0 := fx.decal_frame(0)
+	assert_eq(f0, ["fx.scorch_glow", i * 4], "命中帧是第 i 行首帧")
+	fx.advance(0.4)
+	assert_eq(fx.decal_frame(0), ["fx.scorch_glow", i * 4 + 1])
+	fx.advance(1.0)
+	assert_eq(fx.decal_frame(0), ["fx.scorch", i], "约 1.33 秒后留下同编号的静态焦痕")
+	fx.forget_scorch(Vector2i(3, 4))
+	assert_eq(fx.decal_count(), 0, "背景墙被破坏时焦痕一并去掉")
+	fx.free()
