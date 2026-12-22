@@ -79,3 +79,23 @@ func test_descriptions_follow_rates() -> void:
 		assert_true(page.describe(id) != "", id)
 	assert_true(page.describe("clear").contains("15%"))
 	_free(s)
+
+
+func test_world_confirm_frame_keeps_seed_and_scale() -> void:
+	var s := _make()
+	s._show(2)
+	s._seed.text = "1234"
+	s._size.select(1)
+	for dims: Vector2 in [Vector2(960,540), Vector2(1280,720), Vector2(1920,1080)]:
+		s._frame.size = dims
+		s._frame._fit()
+		var stage := s._frame.stage
+		assert_eq(stage.scale.x, stage.scale.y)
+		assert_true((stage.position + stage.size * stage.scale * 0.5).distance_to(dims * 0.5) < 2)
+	s._confirm("", "", 2)
+	assert_eq(s._number, 1234)
+	assert_true(s._summary.text.contains("4800"))
+	s._show(2)
+	assert_eq(s._seed.text, "1234")
+	assert_eq(s._size.selected, 1)
+	_free(s)
