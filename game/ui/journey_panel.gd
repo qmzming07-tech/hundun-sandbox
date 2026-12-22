@@ -1,16 +1,15 @@
 class_name JourneyPanel
 extends CanvasLayer
-## 独立于背包美术的模态页，操作仅发请求。列表可滚动，不随世界镜头缩放。
+## 死亡重生与采集预设的模态页，操作仅发请求。列表可滚动，不随世界镜头缩放。
+## 背包、装备与岩匣用正式界面 InventoryPanel。
 
 var retrying_save := false
 var _revive_button: Button
 
 signal revive(id: String)
-signal transfer(deposit: bool, index: int)
 signal closed
 
 var _list := ItemList.new()
-var _other := ItemList.new()
 var _note := Label.new()
 var _ids: Array[String] = [""]
 var _box := VBoxContainer.new()
@@ -52,7 +51,6 @@ func _init() -> void:
 	_box.add_child(_note)
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_other.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 func _button(label: String, action: Callable) -> Button:
@@ -65,7 +63,6 @@ func _button(label: String, action: Callable) -> Button:
 
 
 func death(s: WorldSession, a: Actor, data: WorldData, world: String, loss: float) -> void:
-	_other.free()
 	_note.text = "重生    /    %s\n损失灵机 %d" % [world, int(loss)]
 	var e := s.last_loss
 	if e == null:
@@ -99,156 +96,11 @@ func show_save_retry() -> void:
 	_revive_button.text = "重试存档"
 
 
-func chest() -> void:
-	var row := HBoxContainer.new()
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_box.add_child(row)
-	row.add_child(_list)
-	row.add_child(_other)
-	_list.item_activated.connect(_move.bind(true))
-	_other.item_activated.connect(_move.bind(false))
-	_button("关闭岩匣    Esc", func() -> void: closed.emit())
-
-
-func _move(i: int, deposit: bool) -> void:
-	var list := _list if deposit else _other
-	transfer.emit(deposit, int(list.get_item_metadata(i)))
-
-
-func refresh(inv: Inventory, box: ItemContainer, data: WorldData, msg: String = "") -> void:
-	_note.text = "随身包    →    岩匣    /    双击或回车转移整叠    " + msg
-	_fill(_list, inv.carry, data)
-	_fill(_other, box, data)
-
-
-func _fill(list: ItemList, container: ItemContainer, data: WorldData) -> void:
-	list.clear()
-	for i in container.size():
-		var st := container.at(i)
-		if st != null:
-			var row := list.add_item("%02d    %s   ×%d" % [i + 1, data.text(st.id), st.count])
-			list.set_item_metadata(row, i)
-	if list.item_count == 0:
-		list.add_item("空")
-		list.set_item_disabled(0, true)
-
-## B3 的独立操作页。使用文字占位，后续正式背包沿用相同规则接口。
-signal slot_action(kind: String, index: int, command: String)
-var _selection := ""
-var _index := -1
-var _detail: Label
-var _grids: HBoxContainer
-var _actions: HBoxContainer
-var _bag_page := false
-
-
-func pack(c: Cultivation, data: WorldData) -> void:
-	_list.free()
-	_other.free()
-	_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_box.custom_minimum_size = Vector2(784, 356)
-	(_box.get_parent() as Control).resized.connect(_fit)
-	_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_grids = HBoxContainer.new()
-	_grids.alignment = BoxContainer.ALIGNMENT_CENTER
-	_grids.add_theme_constant_override("separation", 12)
-	_box.add_child(_grids)
-	_detail = Label.new()
-	_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_detail.add_theme_color_override("font_color", Color("#96d6c7"))
-	_box.add_child(_detail)
-	_actions = HBoxContainer.new()
-	_actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	_box.add_child(_actions)
-	refresh_pack(c, data)
-
-
-func _action(title: String, cb: Callable, disabled := false) -> void:
-	var b := Button.new()
-	b.text = title
-	b.disabled = disabled
-	b.pressed.connect(cb)
-	_actions.add_child(b)
-
-
-func _column(title: String, width: int, columns: int) -> GridContainer:
-	var col := VBoxContainer.new()
-	col.custom_minimum_size.x = width
-	_grids.add_child(col)
-	var h := Label.new()
-	h.text = title
-	col.add_child(h)
-	var g := GridContainer.new()
-	g.columns = columns
-	col.add_child(g)
-	return g
-
-
-func _cell(g: GridContainer, c: ItemContainer, i: int, kind: String, data: WorldData) -> void:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(44, 44)
-	b.clip_text = true
-	b.add_theme_constant_override("outline_size", 0)
-	b.add_theme_font_size_override("font_size", 13)
-	var st := c.at(i)
-	var title := "空格"
-	if st != null:
-		title = "%s  × %d" % [data.text(st.id), st.count]
-		b.text = data.text(st.id).left(2) + ("\n%d" % st.count if st.count > 1 else "")
-		b.add_theme_color_override("font_color", Color("#f9dda0"))
-	else:
-		b.text = "·"
-		b.disabled = true
-	b.tooltip_text = title
-	b.mouse_entered.connect(func() -> void:
-		if _index < 0:
-			_detail.text = title)
-	b.pressed.connect(func() -> void:
-		_selection = kind
-		_index = i
-		_detail.text = "已选    " + title)
-	g.add_child(b)
-
-
-func refresh_pack(c: Cultivation, data: WorldData, msg := "") -> void:
-	for node: Control in [_grids, _actions]:
-		for child in node.get_children():
-			node.remove_child(child)
-			child.queue_free()
-	_index = -1
-	_selection = ""
-	var inv := c.inventory
-	var bags := inv.bags()
-	_bag_page = _bag_page and not bags.is_empty()
-	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_note.text = "行囊    /    体魄 %d · 护体 %d · 灵机 %d    /    待领 %d 类" % [c.max_vitality(), c.max_guard(), c.lingji, inv.pending.size()]
-	var src: ItemContainer = bags[0] if _bag_page else inv.carry
-	var left := _column("储物袋" if _bag_page else "随身包", 500, 10)
-	for i in src.size():
-		_cell(left, src, i, "bag" if _bag_page else "carry", data)
-	var right := _column("穿戴    /    法器    /    储物", 272, 4)
-	for k: String in inv.equip_kinds:
-		var group: ItemContainer = inv.equip[k]
-		for i in group.size():
-			_cell(right, group, i, k, data)
-	_detail.text = msg if msg != "" else "悬停查看    ·    单击选定    ·    Ctrl 加减缩放"
-	_action("随身包" if _bag_page else "储物袋", func() -> void:
-		_bag_page = not _bag_page
-		refresh_pack(c, data), bags.is_empty())
-	_action("穿戴 / 服用", func() -> void: slot_action.emit(_selection, _index, "use"), _bag_page)
-	_action("卸下", func() -> void: slot_action.emit(_selection, _index, "off"))
-	_action("取出" if _bag_page else "存入", func() -> void: slot_action.emit(_selection, _index, "move"), bags.is_empty())
-	_action("关闭  I", func() -> void: closed.emit())
-
-
 signal route_changed(refine: bool)
 
 
 func gather(preview: String, refine: bool, busy: bool) -> void:
 	_list.free()
-	_other.free()
 	_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_note.text = "采集    /    当前指向\n\n" + (preview if preview != "" else "没有可预览的目标")
 	_note.text += "\n\n收敛档    ·    " + ("灵石就地炼化，灵机满时留原块" if refine else "灵石收入随身包，包满留原块")

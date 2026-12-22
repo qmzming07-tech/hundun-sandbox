@@ -61,46 +61,25 @@ func scan_scale() -> float:
 	return float(params.loadout.scan_scale) if _equipped(inventory, "crown") else 1.0
 
 
-func slot_action(kind: String, i: int, command: String) -> String:
-	if InventoryTx.covering(inventory):
-		return "库存操作进行中"
-	if i < 0:
-		return "请先选定物品"
-	if command == "use" and kind == "carry":
-		return use_slot(i)
-	if command == "off" and inventory.equip.has(kind):
-		var err := inventory.unequip(kind, i)
-		if err == "":
-			sync_gear()
-		return err
-	if command == "move" and kind in ["carry", "bag"] and not inventory.bags().is_empty():
-		var bag: ItemContainer = inventory.bags()[0]
-		if InventoryTx.covering_container(bag):
-			return "库存操作进行中"
-		return Inventory.move(inventory.carry, i, bag) if kind == "carry" else Inventory.move(bag, i, inventory.carry)
-	return "该位置不支持此操作"
+## 能否直接服用（目前只有归元丹，登记在 cultivation.json 的 loadout.pill）。
+func is_pill(id: String) -> bool:
+	return params.has("loadout") and id == str(params.loadout.pill)
 
 
-func use_slot(i: int) -> String:
-	if InventoryTx.covering(inventory):
-		return "库存操作进行中"
-	var st := inventory.carry.at(i)
+## 服用 src 第 i 格的一枚丹药：满池不耗。返回错误信息，"" 表示成功。由 InventoryOps.use 调用并检查事务。
+func take_pill(src: ItemContainer, i: int) -> String:
+	var st := src.at(i)
 	if st == null:
 		return "空格"
-	if st.id == params.loadout.pill:
-		if lingji >= capacity():
-			return "灵机已满"
-		if not st.plain():
-			return "无法服用"
-		st.count -= 1
-		if st.count == 0:
-			inventory.carry.slots[i] = null
-		gain(float(params.loadout.restore))
-		return ""
-	var err := inventory.equip_from(inventory.carry, i)
-	if err == "":
-		sync_gear()
-	return err
+	if not is_pill(st.id) or not st.plain():
+		return "无法服用"
+	if lingji >= capacity():
+		return "灵机已满"
+	st.count -= 1
+	if st.count == 0:
+		src.slots[i] = null
+	gain(float(params.loadout.restore))
+	return ""
 
 
 var origin: Array = ["plain", "unknown"]

@@ -100,7 +100,7 @@ func setup(db: SaveStore, options: Dictionary) -> void:
 		_size.select(0)
 		_confirm("", "", 0))
 	var hint := Label.new()
-	hint.text = "I 行囊    ·    O 岩匣    ·    P 采集    ·    F5 保存    ·    F2 保存并返回此页"
+	hint.text = "B / I 背包    ·    右键 / O 岩匣    ·    P 采集    ·    F5 保存    ·    F2 保存并返回此页"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	home.add_child(hint)
 	var role := _page("01    选择角色", layout)

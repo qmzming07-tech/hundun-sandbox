@@ -21,6 +21,40 @@ func _check(view: SubViewport, panel: CanvasLayer, tag: String) -> void:
 			errors += 1
 
 
+## 正式背包按 1920×1080 画布绘制（窗口缩放由 project.godot 的 canvas_items 统一处理），
+## 只需在这一个尺寸上查：按钮和格子都在画布内、互不重叠（含打开岩匣时）。
+func _check_bag() -> void:
+	var s := WorldSession.new(SimFixture.data(), SimFixture.registry(), FrameBudgetScheduler.new(100000))
+	s.install_grid(SimFixture.flat_grid(64))
+	s.spawn_x = 40.0
+	var rank := RankValue.new(1, 1)
+	var a := Actor.new("actor.a", rank, SimFixture.cultivation(rank))
+	s.add_actor(a)
+	s.put_at_spawn(a)
+	var cell := Vector2i(int(a.body.center().x) + 2, 63)
+	s.containers.create(cell, "item.rock_chest")
+	var bag := InventoryPanel.new()
+	bag.setup(s, a, SimFixture.data())
+	bag.chest_ref = InventoryOps.world_ref(cell)
+	var rects: Array[Rect2] = []
+	for r: Rect2 in bag._buttons().values():
+		rects.append(bag.SR(r))
+	for slot: Array in bag._slots():
+		rects.append(bag.SR(slot[2]))
+	var area := Rect2(0, 0, 1920, 1080)
+	for i in rects.size():
+		count += 1
+		if not area.encloses(rects[i]):
+			print("越界 正式背包 ", rects[i])
+			errors += 1
+		for j in i:
+			if rects[i].intersects(rects[j]):
+				print("重叠 正式背包 ", rects[i], " ", rects[j])
+				errors += 1
+	print("正式背包 按钮与格子=", rects.size())
+	bag.free()
+
+
 func _run() -> void:
 	var view := SubViewport.new()
 	root.add_child(view)
@@ -29,9 +63,7 @@ func _run() -> void:
 	var menu := StartScreen.new()
 	menu.setup(SaveStore.new("user://b3_layout_empty"), c.params.origin)
 	view.add_child(menu)
-	var pack := JourneyPanel.new()
-	view.add_child(pack)
-	pack.pack(c, SimFixture.data())
+	_check_bag()
 	for dims: Vector2i in [Vector2i(960, 540), Vector2i(1280, 720), Vector2i(1536, 864), Vector2i(1920, 1080)]:
 		view.size = dims
 		for page in 5:
@@ -42,11 +74,5 @@ func _run() -> void:
 			await process_frame
 			await process_frame
 			_check(view, menu, str([dims, page]))
-		for zoom: float in [0.75, 1.0, 1.25]:
-			pack.zoom = zoom
-			pack._fit()
-			await process_frame
-			_check(view, pack, str([dims, zoom]))
-			print(dims, " ", zoom, " panel=", pack._box.size, " scale=", pack._box.scale.x)
 	print("B3 buttons=", count, " errors=", errors)
 	quit(1 if errors > 0 or count == 0 else 0)

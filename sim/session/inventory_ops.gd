@@ -2,11 +2,13 @@ class_name InventoryOps
 extends RefCounted
 ## 背包界面（第三批 F 组，紧凑版 V2）发出的库存操作：移动 / 互换 / 合并、装备与卸下、整理、从岩匣全部取回。
 ## 规则都在 core（Inventory.move、equip_from、unequip、ItemContainer.sort、refuse_reason 禁止递归储物）；
-## 这里只负责按引用找到容器、检查世界容器的距离，并把每次操作包进 InventoryTx（失败整体退回，不留半步）。
+## 这里只负责按引用找到容器、检查世界容器的距离，并把每次操作包进 InventoryTx（失败整体退回，不留半步），
+## 成功后按新的装备重算护体、体魄上限（Cultivation.sync_gear）。
 ##
 ## 容器引用（界面用字符串）：
 ## - "carry"：随身包；"bag"：储物位里装备着的储物袋的内容；"equip:<种类>"：装备位（apparel / artifact / storage）；
-## - "world:<x>,<y>"：该格的世界容器（岩匣），修士身体中心离它不超过 CONTAINER_REACH 格才能存取。
+## - "world:<x>,<y>"：该格的世界容器（岩匣），修士身体中心离它占地内最近的一格不超过
+##   CONTAINER_REACH 格才能存取。
 
 ## 存取世界容器的距离（格）。提案值，试玩再调
 const CONTAINER_REACH := 5.0
@@ -14,6 +16,7 @@ const CONTAINER_REACH := 5.0
 const ERR_NO_CONTAINER := "找不到这个容器"
 const ERR_TOO_FAR := "离岩匣太远"
 const ERR_IN_TX := "正在进行别的库存操作"
+const ERR_FALLEN := "重伤未归，不能动用行囊"
 
 
 static func world_ref(cell: Vector2i) -> String:
@@ -50,12 +53,24 @@ static func resolve(session: WorldSession, a: Actor, ref: String, why: Array = [
 		if e == null:
 			why.append(ERR_NO_CONTAINER)
 			return null
-		if not session.in_reach(a, cell, CONTAINER_REACH):
+		if not _in_reach(session, a, e):
 			why.append(ERR_TOO_FAR)
 			return null
 		return e.container
 	why.append(ERR_NO_CONTAINER)
 	return null
+
+
+## 按占地内最近的一格量距离（审查 0039 F2）：多格容器从哪一侧靠近都一样远。
+## 占地取自物品表，再逐格核对确实属于它（改为多格之前放下的旧岩匣只占一格）。
+static func _in_reach(session: WorldSession, a: Actor, e: WorldContainers.Entry) -> bool:
+	var sz := session.catalog.world_footprint(e.kind)
+	for dy in sz.y:
+		for dx in sz.x:
+			var c := e.cell + Vector2i(dx, dy)
+			if session.containers.at(c) == e and session.in_reach(a, c, CONTAINER_REACH):
+				return true
+	return false
 
 
 static func _roots(a: Actor, extra: Array) -> Array:
@@ -66,6 +81,22 @@ static func _roots(a: Actor, extra: Array) -> Array:
 	return out
 
 
+## 所有操作的共同出口：死亡结算未完成、或外层事务已覆盖角色库存或涉及的容器（含岩匣）时拒绝；
+## 整批提交成功后同步装备加成（穿脱可能来自装备、卸下，也可能来自拖放互换）。
+static func _commit(session: WorldSession, a: Actor, touched: Array, fn: Callable) -> String:
+	if session != null and session.fallen == a:
+		return ERR_FALLEN
+	if InventoryTx.covering(a.cultivation.inventory):
+		return ERR_IN_TX
+	for c: ItemContainer in touched:
+		if InventoryTx.covering_container(c):
+			return ERR_IN_TX
+	var err := InventoryTx.run(_roots(a, touched), fn)
+	if err == "":
+		a.cultivation.sync_gear()
+	return err
+
+
 ## 把 src 第 i 格整叠移到 dst 第 j 格（j < 0 为任意合法位置）。返回错误信息，"" 表示成功。
 static func move(session: WorldSession, a: Actor, src_ref: String, i: int, dst_ref: String, j: int = -1) -> String:
 	var why: Array = []
@@ -73,9 +104,7 @@ static func move(session: WorldSession, a: Actor, src_ref: String, i: int, dst_r
 	var dst := resolve(session, a, dst_ref, why)
 	if src == null or dst == null:
 		return str(why[0])
-	if InventoryTx.covering(a.cultivation.inventory):
-		return ERR_IN_TX
-	return InventoryTx.run(_roots(a, [src, dst]), func() -> String: return Inventory.move(src, i, dst, j))
+	return _commit(session, a, [src, dst], func() -> String: return Inventory.move(src, i, dst, j))
 
 
 ## 装备 src 第 i 格的物品（同种装备位满时与第一格互换）。
@@ -84,10 +113,17 @@ static func equip(session: WorldSession, a: Actor, src_ref: String, i: int) -> S
 	var src := resolve(session, a, src_ref, why)
 	if src == null:
 		return str(why[0])
-	if InventoryTx.covering(a.cultivation.inventory):
-		return ERR_IN_TX
 	var inv := a.cultivation.inventory
-	return InventoryTx.run(_roots(a, [src]), func() -> String: return inv.equip_from(src, i))
+	return _commit(session, a, [src], func() -> String: return inv.equip_from(src, i))
+
+
+## 服用 src 第 i 格的丹药一枚。
+static func use(session: WorldSession, a: Actor, src_ref: String, i: int) -> String:
+	var why: Array = []
+	var src := resolve(session, a, src_ref, why)
+	if src == null:
+		return str(why[0])
+	return _commit(session, a, [src], func() -> String: return a.cultivation.take_pill(src, i))
 
 
 ## 卸下 kind 装备位第 i 格到 dst（默认随身包）的空格。
@@ -96,10 +132,8 @@ static func unequip(session: WorldSession, a: Actor, kind: String, i: int, dst_r
 	var dst := resolve(session, a, dst_ref, why)
 	if dst == null:
 		return str(why[0])
-	if InventoryTx.covering(a.cultivation.inventory):
-		return ERR_IN_TX
 	var inv := a.cultivation.inventory
-	return InventoryTx.run(_roots(a, [dst]), func() -> String: return inv.unequip(kind, i, dst))
+	return _commit(session, a, [dst], func() -> String: return inv.unequip(kind, i, dst))
 
 
 ## 一键整理（合并同种、按物品表排序）。
@@ -108,9 +142,7 @@ static func sort(session: WorldSession, a: Actor, ref: String) -> String:
 	var c := resolve(session, a, ref, why)
 	if c == null:
 		return str(why[0])
-	if InventoryTx.covering(a.cultivation.inventory):
-		return ERR_IN_TX
-	return InventoryTx.run(_roots(a, [c]), func() -> String:
+	return _commit(session, a, [c], func() -> String:
 		c.sort()
 		return "")
 
@@ -121,11 +153,9 @@ static func take_all(session: WorldSession, a: Actor, src_ref: String) -> Array:
 	var src := resolve(session, a, src_ref, why)
 	if src == null:
 		return [0, str(why[0])]
-	if InventoryTx.covering(a.cultivation.inventory):
-		return [0, ERR_IN_TX]
 	var carry := a.cultivation.inventory.carry
 	var moved := [0]
-	var err := InventoryTx.run(_roots(a, [src]), func() -> String:
+	var err := _commit(session, a, [src], func() -> String:
 		for i in src.size():
 			if src.at(i) != null and Inventory.move(src, i, carry, -1) == "":
 				moved[0] += 1

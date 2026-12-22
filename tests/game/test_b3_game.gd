@@ -98,23 +98,25 @@ func test_chest_panel_and_close() -> void:
 	var e: WorldContainers.Entry = main.session.containers.create(cell, "item.rock_chest")
 	main.cultivation.inventory.reset()
 	main.cultivation.inventory.add(LOW, 2)
-	main._open_chest(cell)
-	main._journey.transfer.emit(true, 0)
+	assert_true(main._try_open_chest(cell))
+	assert_eq(main._journey, null, "岩匣只走正式界面")
+	main._inv_panel.quick_action("carry", 0)
 	assert_eq(e.container.count(LOW), 2)
-	main._journey.transfer.emit(false, 0)
+	main._inv_panel.quick_action(InventoryOps.world_ref(cell), 0)
 	assert_eq(e.container.count(LOW), 0)
-	main._journey.closed.emit()
-	assert_eq(main._journey, null)
+	assert_eq(main.cultivation.inventory.count(LOW), 2)
+	main._inv_panel.toggle()
+	assert_false(main._modal_open())
 	_cleanup()
 
 
 func test_compact_pack_and_gather_preference() -> void:
 	main.cultivation.inventory.reset()
 	main.cultivation.inventory.add("item.storage_bag", 1)
-	main._open_pack()
-	main._journey.slot_action.emit("carry", 0, "use")
+	main._inv_panel.toggle()
+	main._inv_panel.quick_action("carry", 0)
 	assert_eq(main.cultivation.inventory.bags().size(), 1)
-	main._journey.closed.emit()
+	main._inv_panel.toggle()
 	main._open_gather()
 	main._journey.route_changed.emit(true)
 	assert_true(main.power.queue.presets["restrained"].refine.has("category:lingshi"))
@@ -176,8 +178,8 @@ func test_modal_pauses_world_enemy_and_quota_until_closed() -> void:
 	main.session.containers.create(cell, "item.rock_chest")
 	for mode: String in ["pack", "chest", "gather"]:
 		match mode:
-			"pack": main._open_pack()
-			"chest": main._open_chest(cell)
+			"pack": main._inv_panel.toggle()
+			"chest": assert_true(main._try_open_chest(cell))
 			"gather": main._open_gather()
 		var now: float = main.session.world_time
 		mob.immune_left = 1.0
@@ -186,7 +188,10 @@ func test_modal_pauses_world_enemy_and_quota_until_closed() -> void:
 		assert_eq(main.session.world_time, now)
 		assert_eq(mob.immune_left, 1.0)
 		assert_eq(main.cultivation.quota.value, 0.0)
-		main._journey.closed.emit()
+		if mode == "gather":
+			main._journey.closed.emit()
+		else:
+			main._inv_panel.toggle()
 		main._physics_process(0.05)
 		assert_true(main.session.world_time > now)
 		assert_true(mob.immune_left < 1.0)
