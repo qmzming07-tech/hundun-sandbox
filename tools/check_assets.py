@@ -26,7 +26,7 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, PALETTE, ROOT, TILE_ATLAS, WALL_ATLAS,  # noqa: E402
+from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, OVERLAY_SIZES, PALETTE, ROOT, TILE_ATLAS, WALL_ATLAS,  # noqa: E402
                     WALL_SUFFIX, WORLD_PREFIXES, allowed_colors, load_art_manifest, parent_id, pending_ids,
                     size_ok, suffix_of, world_entries)
 
@@ -86,6 +86,10 @@ def _check_layout(asset_id: str, w: int, h: int, spec: dict | None) -> list[str]
             n = MACRO_SUFFIXES[suf] * TILE_PX
             if (fw, fh) != (n, n) or rows != 1:
                 out.append(f"{suf} 大图案应为每帧 {n}×{n}、横排一行")
+        elif suf in OVERLAY_SIZES:
+            want = OVERLAY_SIZES[suf]
+            if (fw, fh) != (TILE_PX, TILE_PX) or tuple(spec["size"]) != want:
+                out.append(f"{suf} 贴片应为 {want[0]}×{want[1]}、每格 16×16")
         elif suf == WALL_SUFFIX or (fw, fh) == (TILE_PX, TILE_PX):
             want = WALL_ATLAS if suf == WALL_SUFFIX else TILE_ATLAS
             if (fw, fh) != (TILE_PX, TILE_PX) or tuple(spec["size"]) not in {(TILE_PX, TILE_PX), want}:
@@ -231,6 +235,20 @@ def _macro_seams(asset_id: str, frames: list[Image.Image], n: int, source_dir: P
     return []
 
 
+def _blend_seams(frames: list[Image.Image]) -> list[str]:
+    """过渡贴片：上沿必须铺满（与本方块相接），下沿必须透明，左右两端边缘一致（任意两种可以横向相接）。"""
+    out = []
+    alpha = [f.getchannel("A") for f in frames]
+    if any(a.crop((0, 0, 16, 1)).getextrema()[0] != 255 for a in alpha):
+        out.append("过渡贴片的上沿没有铺满")
+    if any(a.crop((0, 15, 16, 16)).getextrema()[1] != 0 for a in alpha):
+        out.append("过渡贴片伸到了格子下沿")
+    ends = {a.crop((x, 0, x + 1, 16)).tobytes() for a in alpha for x in (0, 15)}
+    if len(ends) > 1:
+        out.append("过渡贴片左右两端的深度不一致，横向接不上")
+    return out
+
+
 def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] | None = None,
                palette_path: Path = PALETTE, pending: dict[str, dict] | None = None) -> AssetReport:
     manifest = {} if manifest is None else manifest
@@ -255,7 +273,7 @@ def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] |
     if prefix in WORLD_PREFIXES:
         if entry is None:
             rep.problems.append(f"文件名 {base} 不是 world-data 中的 id")
-        if (prefix == "creature" or suf in MACRO_SUFFIXES or (prefix == "tile" and base not in entries)) and spec is None:
+        if (prefix == "creature" or suf in MACRO_SUFFIXES or suf in OVERLAY_SIZES or (prefix == "tile" and base not in entries)) and spec is None:
             rep.problems.append(f"{asset_id} 没有登记在 art/manifest.json")
     elif prefix in ART_PREFIXES:
         if spec is None:
@@ -306,7 +324,9 @@ def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] |
                  and i not in INTENTIONAL_EMPTY.get(asset_id, set())]
         if empty:
             rep.problems.append(f"第 {empty} 帧（从 0 数）是空白")
-        if prefix == "tile" and tuple(spec["frame"]) == (TILE_PX, TILE_PX):
+        if suf == "@blend":
+            rep.problems += _blend_seams(frames)
+        elif prefix == "tile" and suf not in OVERLAY_SIZES and tuple(spec["frame"]) == (TILE_PX, TILE_PX):
             rep.problems += _tile_seams(frames, asset_id.endswith(WALL_SUFFIX))
         if suf in MACRO_SUFFIXES:
             rep.problems += _macro_seams(asset_id, frames, MACRO_SUFFIXES[suf], path.parent)

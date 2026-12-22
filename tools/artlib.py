@@ -17,6 +17,8 @@ ART_PREFIXES = {"char", "bg", "fx", "ui"}
 WALL_SUFFIX = "@wall"
 ## 地脉等大图案（v1.2）：@macro2 = 2×2 格（32×32），@macro3 = 3×3 格（48×48），每张若干个静态变体横排
 MACRO_SUFFIXES = {"@macro2": 2, "@macro3": 3}
+## 叠加贴片（v1.3）：@blend = 本方块伸入相邻岩层的过渡（64×32，4×2，从上沿进入）；@corner = 内角（64×16，左上、右上、右下、左下）
+OVERLAY_SIZES = {"@blend": (64, 32), "@corner": (64, 16)}
 ## 各类别可用的扩展色组（核心色永远可用）。creature 只开放 palette.json 里 creature 组列出的既有凡俗地形色（v1.2）
 PREFIX_GROUP = {"tile": "terrain", "char": "character", "bg": "backdrop", "creature": "creature"}
 ## 游戏自有数据表（draft-data/）：物品与生灵的 id 在这里，不在设定仓库
@@ -46,8 +48,8 @@ def palette_rgb(path: Path = PALETTE) -> dict[tuple[int, int, int], str]:
 
 
 def suffix_of(asset_id: str) -> str:
-    """方块素材的后缀（@wall、@macro2、@macro3），没有返回空串。"""
-    for suf in (WALL_SUFFIX, *MACRO_SUFFIXES):
+    """方块素材的后缀（@wall、@macro2、@macro3、@blend、@corner），没有返回空串。"""
+    for suf in (WALL_SUFFIX, *MACRO_SUFFIXES, *OVERLAY_SIZES):
         if asset_id.endswith(suf):
             return suf
     return ""

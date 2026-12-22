@@ -137,7 +137,12 @@ func _release(v: Vector2i) -> void:
 	_pool.append(view)
 
 
-## 一格变了：它自己和四个邻格的图集格子都可能要换（邻格可能在别的 chunk 里）。
+## 一格变化影响到的格子：自己与周围八格（掩码看四邻，过渡贴片与内角还看斜角，见 TileBlend）
+const AROUND: Array[Vector2i] = [Vector2i.ZERO, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT,
+	Vector2i(-1, -1), Vector2i(1, -1), Vector2i(1, 1), Vector2i(-1, 1)]
+
+
+## 一格变了：它自己和周围八格的图集格子、叠加贴片都可能要换（邻格可能在别的 chunk 里）。
 ## 附近有能铺大图案的方块时，大图案块可能整块变成普通内部块（或反之），重画 MACRO_REACH 以内的格子。
 func _on_cell_changed(x: int, y: int) -> void:
 	if _near_macro_tile(x, y):
@@ -146,7 +151,7 @@ func _on_cell_changed(x: int, y: int) -> void:
 			for dx in range(-r, r + 1):
 				_refresh_cell(x + dx, y + dy)
 		return
-	for d: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+	for d in AROUND:
 		_refresh_cell(x + d.x, y + d.y)
 
 
@@ -164,27 +169,25 @@ func _near_macro_tile(x: int, y: int) -> bool:
 	return false
 
 
-## 一个 chunk 刚加载：相邻 chunk 朝向它的那一排格子此前把它当作“相连”画的，要按真实内容重画。
+## 一个 chunk 刚加载：相邻 chunk（含斜邻，过渡贴片与内角看斜角）朝向它的那一排格子此前把它当作“相连”画的，要按真实内容重画。
 func _on_chunk_loaded(coord: Vector2i) -> void:
 	# 只处理有视图的相邻 chunk，没有就什么都不用做（大多数加载都是这样）
 	if _art == null or _art.macro_src.is_empty():
-		_refresh_band(coord, 1, false)
+		_refresh_band(coord, 1)
 		return
 	# 大图案跨 chunk：块可能跨进对角的 chunk（3×3 块的外圈落在斜邻 chunk 里），所以八个相邻 chunk 里
 	# 离新 chunk 不超过 MACRO_REACH + 1 格的格子都要重画（审查 0035 F1：原来只重画上下左右四边）
-	_refresh_band(coord, TileArt.MACRO_REACH + 1, true)
+	_refresh_band(coord, TileArt.MACRO_REACH + 1)
 
 
-## 重画新加载的 chunk 周围 depth 格宽的一圈（diagonal 为 true 时含四角），只处理有视图的相邻 chunk。
-func _refresh_band(coord: Vector2i, depth: int, diagonal: bool) -> void:
+## 重画新加载的 chunk 周围 depth 格宽的一圈（含四角），只处理有视图的相邻 chunk。
+func _refresh_band(coord: Vector2i, depth: int) -> void:
 	var n := WorldShape.CHUNK_SIZE
 	var x0 := coord.x * n
 	var y0 := coord.y * n
 	for dy in [-1, 0, 1]:
 		for dx in [-1, 0, 1]:
 			if dx == 0 and dy == 0:
-				continue
-			if not diagonal and dx != 0 and dy != 0:
 				continue
 			if not _by_logical.has(Vector2i(grid.shape.wrap_chunk_x(coord.x + dx), coord.y + dy)):
 				continue
