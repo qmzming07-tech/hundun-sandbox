@@ -23,11 +23,9 @@ const STONE_ID := "item.lingshi.low"
 const PLAYER_HIT_SHAKE := 0.3
 const PLAYER_KNOCKBACK := Vector2(14.0, -10.0)
 const PLAYER_HURT_FLASH := 0.25
-## 突破到新的小境界时的演出：震屏、顿帧、镜头拉远、屏幕中央大字（阶段 3 试玩反馈：要比全力一击更有分量）
+## 突破到新的小境界时的演出：震屏、顿帧、屏幕中央大字（阶段 3 试玩反馈：要比全力一击更有分量）
 const BREAKTHROUGH_SHAKE := 0.8
 const BREAKTHROUGH_HITSTOP := 0.18
-const BREAKTHROUGH_ZOOM := 0.6
-const BREAKTHROUGH_ZOOM_HOLD := 0.9
 const BREAKTHROUGH_BANNER := 4.0   # 三行上限要来得及读完
 ## 重要提示（突破、第一次同阶受伤）至少保留多久不被别的提示盖掉（秒）
 const IMPORTANT_MESSAGE_HOLD := 3.0
@@ -81,6 +79,8 @@ var art := ArtManifest.load_default()
 var _renderer: ChunkRenderer
 var _tile_art: TileArt
 var _fx: FxLayer
+## 修行与突破的粒子（纳灵、炼化、凝聚、修炼、突破）
+var _cult_fx: CultivationFxDriver
 var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
@@ -245,6 +245,13 @@ func _ready() -> void:
 	_fx.art = art
 	_fx.registry = registry
 	add_child(_fx)
+	var cult_fx := CultivationFx.new()
+	cult_fx.art = art
+	add_child(cult_fx)
+	_cult_fx = CultivationFxDriver.new(cult_fx, _player_view, _fx)
+	_cult_fx.actor = player
+	_cult_fx.dimmed = [_backdrop, _renderer]
+	cult_fx.released.connect(_on_breakthrough_released)
 	power = PowerController.new(scheduler, player_rank, feel)
 	power.cultivation = cultivation
 	power.drops = session.drops
@@ -450,12 +457,14 @@ func _bind_grid() -> void:
 	_creature_view.field = creatures
 	_creature_view.shape = grid.shape
 	_player_view.shape = grid.shape
+	_cult_fx.grid = grid
 	_set_backdrop_levels()
 	# 换世界或换角色成功后丢掉一切建造交互状态：旧世界的拖动、移动选区、待确认计划都不能写进新世界（审查 0018 F5）
 	_build.rebind(character_id)
 
 
 func _after_teleport() -> void:
+	_cult_fx.reset()
 	_prev_pos = body.position
 	_curr_pos = body.position
 	_cam_last = body.center().x
@@ -734,7 +743,7 @@ func _process(delta: float) -> void:
 	_player_view.on_floor = body.on_floor
 	_player_view.velocity = body.velocity
 	_player_view.holding = power.lift.holding()
-	_player_view.activity = activity
+	_player_view.activity = _cult_fx.shown_activity(activity)
 	_player_view.boosting = -1 if not body.flying else (1 if player.flight_mode == FlightRule.Mode.BOOST else 0)
 	_update_body_fx(delta)
 	_hurt_flash = maxf(0.0, _hurt_flash - delta)
@@ -1337,14 +1346,16 @@ func _rank_text() -> String:
 func _on_broke_through(change: Dictionary) -> void:
 	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), int(change["new_sub_rank"])])
 	_say("突破：%s！转化率 %d%%" % [_rank_text(), floori(cultivation.conversion_bp / 100.0)], IMPORTANT_MESSAGE_HOLD)
+	if _cult_hud != null:
+		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER, _growth_text(change), _cult_fx.fx.release_time())
+	_cult_fx.breakthrough(int(change["new_sub_rank"]))
+
+
+## 突破演出先收、再停，爆发的一刻才震屏、顿帧（大字也在这时现身）。
+## 镜头不拉远：作者认可的样张就是原镜头，拉远会把气浪缩小、像素也不再是整数倍。
+func _on_breakthrough_released(_tier: int) -> void:
 	feel.shake(BREAKTHROUGH_SHAKE)
 	feel.hitstop(BREAKTHROUGH_HITSTOP)
-	feel.punch_zoom(BREAKTHROUGH_ZOOM, BREAKTHROUGH_ZOOM_HOLD)
-	if _cult_hud != null:
-		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER, _growth_text(change))
-	if _fx != null:
-		var c := body.center() * TileSetFactory.TILE_PX
-		_fx.shockwave(c, true)
 
 
 ## 突破横幅第二行：三项上限“旧值 → 新值”。
@@ -1575,11 +1586,7 @@ func _draw_gather_marks() -> void:
 
 
 func _draw_cursor() -> void:
-	_draw_motes()
 	_draw_gather_marks()
-	if activity != "":
-		if not _player_view.has_art():
-			_draw_activity_aura()
 	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
 	# 全力档：预览化尘范围。合法取 ui.range_preview 0–1 帧，超距取 2–3 帧；只贴在范围边缘的格子上。
 	if power != null and power.tier.is_area() and not power.lift.holding():
@@ -1617,15 +1624,10 @@ func _draw_cursor() -> void:
 
 
 ## 第三批 D 组：凝聚（持续段循环、完成段在 condensed 事件后播、中途松手换失败散开）、
-## 纳灵光点（从附近已加载的灵石脉飘向胸口）、高速付不起降回常速时的断流。只读模拟状态。
-const MOTE_ID := "fx.absorb_mote"
-const MOTE_EVERY := 0.18
-const MOTE_RADIUS := 7
+## 高速付不起降回常速时的断流；其余修行粒子见 CultivationFxDriver。只读模拟状态。
 var _condense_done := false
 var _prev_activity := ""
 var _was_boost_denied := false
-var _mote_left := 0.0
-var _motes: Array = []   # [起点像素, 已飞时间, 总时间]
 
 
 func _update_body_fx(delta: float) -> void:
@@ -1640,58 +1642,7 @@ func _update_body_fx(delta: float) -> void:
 	if player.boost_denied and not _was_boost_denied and body.flying:
 		_player_view.attach_fx("fx.boost_fail", false)
 	_was_boost_denied = player.boost_denied
-	# 纳灵光点：按真实灵石脉位置生成，飞向胸口（只取已加载 chunk 的格，不触发生成）
-	var chest := _player_view.frame_point("absorb", Vector2(29, 26)) if _player_view.has_art() else body.center() * TileSetFactory.TILE_PX
-	if a == "absorb" and art != null and art.has(MOTE_ID):
-		_mote_left -= delta
-		if _mote_left <= 0.0:
-			_mote_left = MOTE_EVERY
-			var c := Vector2i(body.center().floor())
-			var cell := c + Vector2i(randi_range(-MOTE_RADIUS, MOTE_RADIUS), randi_range(-MOTE_RADIUS, MOTE_RADIUS))
-			var cx := floori(float(grid.shape.wrap_x(cell.x)) / WorldShape.CHUNK_SIZE)
-			var cy := floori(float(cell.y) / WorldShape.CHUNK_SIZE)
-			if grid.shape.in_bounds_y(cell.y) and grid.is_loaded(cx, cy) and registry.id_of(grid.get_fg(cell.x, cell.y)).begins_with("tile.lingshi_vein"):
-				var from := (Vector2(cell) + Vector2(0.5, 0.5)) * TileSetFactory.TILE_PX
-				from.x = chest.x + grid.shape.delta_x(chest.x / TileSetFactory.TILE_PX, from.x / TileSetFactory.TILE_PX) * TileSetFactory.TILE_PX
-				_motes.append([from, 0.0, 0.6 + randf() * 0.4])
-	var keep: Array = []
-	for m: Array in _motes:
-		m[1] += delta
-		if m[1] < m[2]:
-			keep.append(m)
-	_motes = keep
-	if not _motes.is_empty() or a == "absorb":
-		_cursor.queue_redraw()
-	_mote_chest = chest
-
-
-var _mote_chest := Vector2.ZERO
-
-
-func _draw_motes() -> void:
-	if _motes.is_empty() or art == null or not art.has(MOTE_ID):
-		return
-	var tex := art.texture(MOTE_ID)
-	var n := art.frame_count(MOTE_ID)
-	for m: Array in _motes:
-		var k: float = m[1] / m[2]
-		var p: Vector2 = (m[0] as Vector2).lerp(_mote_chest, k * k)
-		var src := art.frame_rect(MOTE_ID, int((m[1] + float(m[2])) * art.fps(MOTE_ID)) % n)
-		_cursor.draw_texture_rect_region(tex, Rect2((p - src.size * 0.5).round(), src.size), src)
-
-
-## 纳灵、炼化、修炼时主角周围的灵光（灰盒：没有正式动作素材时才画）。
-## 纳灵与炼化：光点由外向内汇聚；修炼：光点贴着身体缓缓旋转。
-func _draw_activity_aura() -> void:
-	var c := _player_view.position + body.size * TileSetFactory.TILE_PX * 0.5
-	var t := Time.get_ticks_msec() / 1000.0
-	var glow := Color("#8ce0c8")
-	for i in 10:
-		var ph := fposmod(t * 0.7 + i / 10.0, 1.0)
-		var a := TAU * i / 10.0 + t * 0.6
-		var r := 18.0 + 40.0 * (1.0 - ph) if activity != "convert" else 22.0 + 3.0 * sin(t * 3.0 + i)
-		var alpha := ph if activity != "convert" else 0.6
-		_cursor.draw_circle(c + Vector2.from_angle(a) * r, 1.5 if activity != "refine" else 2.0, Color(glow, alpha))
+	_cult_fx.update(delta, feel.frozen())
 
 
 ## ui.range_preview 的帧：合法 0–1、超距 2–3，两帧一组按 4 FPS 交替，组与组之间不连播。
