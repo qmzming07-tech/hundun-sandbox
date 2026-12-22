@@ -1,0 +1,44 @@
+{
+  "packet": "0048",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "PR #56 @ ce1af1f。建议修复 F1–F3 后复审。9000/9900 按整数基点逐点结算，突破即停，未见读档或持续按键重复回满。中期厚生/薄身加束带分别为 320/233，脱下截到 300/213，再穿不回血。v8 的 8000 基点、480 灵机读为 210，缺 conversion_bp 拒绝，输入档未改。F4 仅限构造坏档。以下复现使用 Godot 4.8、60 Hz。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/main.gd",
+      "line": 1129,
+      "issue": "正常操作可跨品级沿用进度。后期满 1800，按住 Z 凝下品 119 帧，连按 N 切到上品，再过 2 帧就得到上品一枚，剩 200。扣费正确，但绕过了 8 秒用时，中品的 4 秒也能绕过。V 同样会在最后一刻改扣另一品级的石头。原因是切换只替换物品，计时器没有绑定物品 id。",
+      "suggestion": "开始时锁定本次物品，或品级变化时取消并重新计时。覆盖按住 V/Z 切品、背包满及新目标费用不足，核对时间、扣费和物品数量。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/entity/actor.gd",
+      "line": 165,
+      "issue": "正常炼化会被自身恢复静默取消。后期 355/1800 持有上品，按 V 起初能接住 1440；约半秒后灵机超过 360，refine_step 再检查余量时取消，持续按住也不再开始，石头仍在。恰好 360 时第一帧就失败。中期 600 上限、260 灵机炼中品同理。开始提示在恢复前检查，因而没有失败提示。直接测 refine_step 的用例漏掉了这一顺序。",
+      "suggestion": "开始时为整块所得预留空间，炼化期间自行恢复只填未预留部分，取消时释放预留。经 Actor 覆盖恰好够、略富余、差一点及中断，核对只扣一块且足额到账。"
+    },
+    {
+      "id": "F3",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/entity/actor.gd",
+      "line": 99,
+      "issue": "正常按键切飞行能边赶路边回灵机。后期从空中向右飞，4 秒连续飞行从 x=40 到 158.2，灵机保持 100；每 24 帧中关飞 6 帧再开，全程未落地，到 x=153.56、仅下降 4.375 格，灵机升至 110。关飞后仍保留水平惯性，但 not body.flying 立即放行恢复。另一个入口是悬停按 Shift+C，仍为 BOOST，主动纳灵绕开 can_recover，4 秒从 100 升到 208（已扣高速费）。",
+      "suggestion": "区分普通跳落和关飞后的滑行，保留正常跳落及静止悬停恢复。主动纳灵也应检查高速状态。加入 WorldSession 切飞、持续巡航、普通跳落、悬停与 Shift+C 对照测试。"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "core/cultivation/cultivation.gd",
+      "line": 860,
+      "issue": "仅人为构造或数据损坏。把 v8 或 v9 的 conversion_bp 改成 9999，CharacterSave.apply 均返回成功并截成 9900，可直接进入后期。v8 甚至能接受旧版上限 9000 以上的基点。正常旧档不会写出这些值。",
+      "suggestion": "严格版本按源版本拒绝越界基点，保留合法旧档灵机超新上限时的截取与提示。补测拒绝后原档和运行中角色均不变。"
+    }
+  ]
+}
