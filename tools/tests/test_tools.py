@@ -62,6 +62,17 @@ class CheckDraftDataTest(TmpDir):
         self.assertIn("sub_rank", errs)
         self.assertIn("item.nope", errs)
 
+    def test_world_container_size_checked(self):
+        # 岩匣 2×1（2026-12-20）：世界容器也按 places.size 占地，同样要两个 1–8 的整数
+        root = self._copy_project()
+        p = root / "draft-data" / "items.json"
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        chest = next(e for e in doc["entries"] if e["id"] == "item.rock_chest")
+        self.assertEqual(chest["places"]["size"], [2, 1])
+        chest["places"]["size"] = [0, 1]
+        p.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        self.assertIn("places.size", "\n".join(check_draft_data.check(root)))
+
     def test_detects_bad_recipes_and_place_tiles(self):
         root = self._copy_project()
         p = root / "draft-data" / "recipes.json"

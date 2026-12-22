@@ -45,10 +45,12 @@ func _draw() -> void:
 		_draw_sources()
 	if containers != null:
 		for e in containers.entries():
+			# 占地按登记（岩匣 2×1；2×1 之前放下的旧岩匣 1×1）
 			var p := _px(e.cell)
-			draw_rect(Rect2(p + Vector2(1, 5), Vector2(14, 11)), STONE)
-			draw_rect(Rect2(p + Vector2(0, 3), Vector2(16, 4)), STONE_DARK)
-			draw_rect(Rect2(p + Vector2(1, 3), Vector2(14, 13)), OUTLINE, false, 1.0)
+			var w := float(e.size.x) * TILE
+			draw_rect(Rect2(p + Vector2(1, 5), Vector2(w - 2, 11)), STONE)
+			draw_rect(Rect2(p + Vector2(0, 3), Vector2(w, 4)), STONE_DARK)
+			draw_rect(Rect2(p + Vector2(1, 3), Vector2(w - 2, 13)), OUTLINE, false, 1.0)
 	if facilities == null:
 		return
 	var flicker := 0.9 + 0.1 * sin(Time.get_ticks_msec() / 180.0)

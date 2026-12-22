@@ -18,3 +18,4 @@
 更早的版本（角色档 v1–v4、世界档 v1–v2）由 `test_save_migrator.gd`、`test_item_saves.gd` 等用手写文档覆盖。
 
 - world_v8.json：沿用 v7 的产地和普通掉落，另用 leave_stones 写入 c_fixture 的 death.v1 下品灵石 3 枚。
+- world_v9.json：2026-12-22 用 v9 代码读入 v8 样本，再放一个跨接缝的 2×1 岩匣（255, 40，4 砂岩）后写出；原岩匣（20, 52）迁移为一格。
