@@ -277,7 +277,7 @@
 |---|---|---|
 | `creation-page.jpg`、`creation-vs-ingame.jpg` | `docs/playtest/2026-12-22/` | 现在的创建页；新旧主角对比 |
 | `role0.png`、`role1.png` | `assets/ui/creation/` | 旧立绘，只取月白的服饰辨识点 |
-| `char.player.*.png`（18 张） | `assets/game/` | 红绫定稿动作，月白以它为底 |
+| `char.player.*.png`（17 张，不含待定稿的跑步） | `assets/game/` | 红绫定稿动作，月白以它为底 |
 | `player-manifest.json` | 摘自 `art/manifest.json` | 18 个动作的帧数、锚点、掌心等登记 |
 | `ui.realm_ring.png`、`ui.bar_frame.png` | `assets/game/` | 字体样张里的境界环与状态条 |
 | `core.gpl`、`character.gpl` | `art/palettes/` | 可用颜色 |
