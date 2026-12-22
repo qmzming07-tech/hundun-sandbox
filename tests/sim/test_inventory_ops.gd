@@ -76,3 +76,20 @@ func test_world_container_reach_and_take_all() -> void:
 	s.containers.create(far, "item.rock_chest")
 	assert_true(InventoryOps.resolve(s, a, InventoryOps.world_ref(far)) == null, "太远不能存取")
 	assert_eq(InventoryOps.move(s, a, "carry", 0, InventoryOps.world_ref(far), -1), InventoryOps.ERR_TOO_FAR)
+
+
+## 审查 0039 F2：距离按占地内最近的一格量，左右两侧一样远。宽度取自物品表，岩匣改 2×1（PR #43）后自动覆盖双格。
+func test_chest_reach_uses_nearest_cell_from_both_sides() -> void:
+	var w := s.catalog.world_footprint("item.rock_chest").x
+	var y := GROUND - 1
+	a.body.position = Vector2(100.5, y + 0.5) - a.body.size * 0.5
+	for near: int in [105, 95]:
+		# 离玩家最近的一格恰好 5 格远；另一侧再远一格就够不着
+		var anchor := near if near > 100 else near - (w - 1)
+		var e := s.containers.create(Vector2i(anchor, y), "item.rock_chest")
+		var ref := InventoryOps.world_ref(e.cell)
+		assert_true(InventoryOps.resolve(s, a, ref) != null, "最近格在 5 格内：%d" % near)
+		var step := 1.0 if near < 100 else -1.0
+		a.body.position.x += step
+		assert_true(InventoryOps.resolve(s, a, ref) == null, "再远一格够不着：%d" % near)
+		a.body.position.x -= step

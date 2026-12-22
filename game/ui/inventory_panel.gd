@@ -10,7 +10,7 @@ extends CanvasLayer
 ## Esc 逐层返回：固定的详情 → 岩匣 → 整个界面。
 
 signal closed
-## 背包上的“制作”按钮：开关左下的制作面板
+## 背包上的“制作”按钮：关背包、打开左下的制作面板（背包开着时世界暂停，制作不推进）
 signal craft_toggled
 
 const SCALE := 2.0

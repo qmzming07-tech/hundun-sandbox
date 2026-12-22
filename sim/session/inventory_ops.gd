@@ -7,7 +7,8 @@ extends RefCounted
 ##
 ## 容器引用（界面用字符串）：
 ## - "carry"：随身包；"bag"：储物位里装备着的储物袋的内容；"equip:<种类>"：装备位（apparel / artifact / storage）；
-## - "world:<x>,<y>"：该格的世界容器（岩匣），修士身体中心离它不超过 CONTAINER_REACH 格才能存取。
+## - "world:<x>,<y>"：该格的世界容器（岩匣），修士身体中心离它占地内最近的一格不超过
+##   CONTAINER_REACH 格才能存取。
 
 ## 存取世界容器的距离（格）。提案值，试玩再调
 const CONTAINER_REACH := 5.0
@@ -52,12 +53,24 @@ static func resolve(session: WorldSession, a: Actor, ref: String, why: Array = [
 		if e == null:
 			why.append(ERR_NO_CONTAINER)
 			return null
-		if not session.in_reach(a, cell, CONTAINER_REACH):
+		if not _in_reach(session, a, e):
 			why.append(ERR_TOO_FAR)
 			return null
 		return e.container
 	why.append(ERR_NO_CONTAINER)
 	return null
+
+
+## 按占地内最近的一格量距离（审查 0039 F2）：多格容器从哪一侧靠近都一样远。
+## 占地取自物品表，再逐格核对确实属于它（改为多格之前放下的旧岩匣只占一格）。
+static func _in_reach(session: WorldSession, a: Actor, e: WorldContainers.Entry) -> bool:
+	var sz := session.catalog.world_footprint(e.kind)
+	for dy in sz.y:
+		for dx in sz.x:
+			var c := e.cell + Vector2i(dx, dy)
+			if session.containers.at(c) == e and session.in_reach(a, c, CONTAINER_REACH):
+				return true
+	return false
 
 
 static func _roots(a: Actor, extra: Array) -> Array:

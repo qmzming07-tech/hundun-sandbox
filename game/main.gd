@@ -276,11 +276,16 @@ func _ready() -> void:
 	_inv_panel.art = art
 	add_child(_inv_panel)
 	_inv_panel.setup(session, player, data)
-	_inv_panel.craft_toggled.connect(func() -> void: _craft_panel.toggle())
-	# 不管怎么关（按键、Esc、点叉）：制作面板一起收起，并等鼠标松开再接收挖掘与放置
-	_inv_panel.closed.connect(func() -> void:
-		_craft_panel.visible = false
-		_clear_strokes())
+	# 背包开着时世界暂停（作者定），制作要世界时间才推进（审查 0039 F1）：两个面板互斥。
+	# 点背包上的“制作”= 关背包、开制作面板，世界恢复；再开背包或岩匣时收起制作面板，作业保留、只是暂停。
+	_inv_panel.craft_toggled.connect(func() -> void:
+		_inv_panel.toggle()
+		_craft_panel.toggle())
+	_inv_panel.visibility_changed.connect(func() -> void:
+		if _inv_panel.visible:
+			_craft_panel.visible = false)
+	# 不管怎么关（按键、Esc、点叉）：等鼠标松开再接收挖掘与放置
+	_inv_panel.closed.connect(_clear_strokes)
 	_craft_panel.craft_requested.connect(_on_craft_requested)
 	_craft_panel.fetch_requested.connect(_on_fetch_requested)
 	_craft_panel.cancel_requested.connect(func() -> void:
@@ -810,11 +815,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("debug_materials"):
 		_debug_materials()
 	elif event.is_action_pressed("craft_panel") or event.is_action_pressed("toggle_pack"):
-		# 第三批 F 组：B / I 开关背包（紧凑版 V2 原型），左下的制作面板随背包一起开关
+		# 第三批 F 组：B / I 开关背包（紧凑版 V2 原型）；制作面板从背包上的“制作”按钮打开
 		if _inv_panel.has_art():
 			_inv_panel.toggle()
 		else:
 			_craft_panel.toggle()
+	elif event.is_action_pressed("ui_cancel") and _craft_panel.visible:
+		_craft_panel.visible = false
 	elif event.is_action_pressed("build_mode"):
 		_build.owner_id = character_id
 		_build.toggle()
@@ -1604,7 +1611,7 @@ func _build_input(event: InputEvent) -> bool:
 
 const PLACE_FAIL_TEXT := {
 	"not_placeable": "%s不能作为方块放置",
-	"no_item": "随身包里没有%s（B 打开制作）",
+	"no_item": "随身包里没有%s（B 打开背包，点“制作”）",
 	"out_of_world": "超出世界上下边界，放不了%s",
 	"occupied": "那里已有方块，放不了%s",
 	"body": "会压到人，放不了%s",
@@ -1676,7 +1683,12 @@ func _on_fetch_requested(recipe_id: String) -> void:
 func _on_craft_finished(_a: Actor, recipe_id: String, reason: String) -> void:
 	var r := session.recipes.get_recipe(recipe_id)
 	if reason == CraftRule.OK:
-		_say("制成%s ×%d" % [data.text(r.output_item), r.output_count])
+		var tail := ""
+		if _craft_panel.repeating():
+			var again := session.start_craft(player, recipe_id)
+			if again != CraftRule.OK:
+				tail = "（连续制作停下：%s）" % str(CRAFT_FAIL_TEXT.get(again, again))
+		_say("制成%s ×%d%s" % [data.text(r.output_item), r.output_count, tail])
 	else:
 		_say("%s没有做成：%s（材料未扣）" % [data.text(r.name_key), str(CRAFT_FAIL_TEXT.get(reason, reason))])
 	_craft_panel.refresh()

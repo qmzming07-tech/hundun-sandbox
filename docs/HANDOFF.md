@@ -44,10 +44,11 @@
 
 - 叠加链，按顺序合并：#27 管线与素材（审查包 0030）→ #28 视口 960×540（免审）→ #30 A/E/G（0031）→ #31 B/D（0032）→ #33 C/F（0033）→ #36 H/I/J（0035）。链开出时 PR #26 还没合进 main，合并前先与 main 同步。
 - 正式背包取代文字版（2026-12-22 作者定）：接在 #36 之后，审查包 0039。B / I 同开正式背包，右键 / O 同开正式岩匣；文字版 `JourneyPanel.pack / chest`、`Cultivation.slot_action`、`WorldSession.transfer_chest` 已删除，库存操作只剩 `InventoryOps` 一条路。顺带修复：正式背包穿脱护具原先不更新护体、体魄上限，也不能服用丹药。**未做**：文字版的 Ctrl 加减缩放没有移植，正式背包的 75% / 125% 缩放（T26）要连同岩匣、装备面板的排布一起做。
+- 审查 0039 修复（PR #42）：背包与制作面板互斥，点“制作”即关背包、世界恢复，另加“连续制作”；岩匣距离按占地最近格量。答复 `docs/audit/0039-response.md`，复审包 0041。
 - #35 岩匣 2×1（0034）从 main 开出，可单独合并；它与美术链都合入后，把 `tile.rock_chest` 开合两帧接到 `FacilityView`。
 - 接入报告与 112 项逐项状态：`docs/art/batch-03-import.md`；实机截图 `docs/art/batch-03/ingame/`。
 - K/L 组四只生灵与 C1 数据表移交 Codex（工作区 `prompts/codex-art03-KL.md`、总表 `prompts/codex-todo-all.md`）。
-- 审查编号：Claude 连续号段已用到 0039；Codex 用 9xxx（9001 已用）。
+- 审查编号：Claude 连续号段已用到 0041（0040 为 PR #43）；Codex 用 9xxx（9001 已用）。
 
 ## 下一步（按规格书调整后的计划，每步一个 PR，合并由作者操作）
 

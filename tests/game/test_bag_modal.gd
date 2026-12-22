@@ -84,15 +84,61 @@ func test_i_and_b_open_the_same_bag() -> void:
 	_cleanup()
 
 
-func test_closing_by_button_folds_craft_panel_and_waits_for_mouse_release() -> void:
+func test_closing_by_button_waits_for_mouse_release() -> void:
 	main._inv_panel.toggle()
-	main._craft_panel.visible = true
 	main._wait_release = false
 	main._inv_panel._click_button("equip_close")
 	assert_false(main.bag_open())
-	assert_false(main._craft_panel.visible, "点叉关闭时制作面板一起收起")
 	assert_true(main._wait_release, "点叉的那次按住不会变成挖掘")
 	_cleanup()
+
+
+## 审查 0039 F1：从背包点“制作”到产出，全程不用反复开关背包；背包开着时世界（连同制作）仍然暂停。
+func test_craft_from_bag_runs_to_finish_and_repeats() -> void:
+	var inv: Inventory = main.cultivation.inventory
+	var r: RecipeBook.Recipe = main.session.recipes.get_recipe("recipe.r01")
+	inv.reset()
+	for id in r.input_order:
+		inv.add(id, int(r.inputs[id]) * 3)
+	main._unhandled_input(_key("craft_panel"))
+	main._inv_panel._click_button("craft")
+	assert_false(main.bag_open(), "点制作即关背包")
+	assert_true(main._craft_panel.visible)
+	assert_false(main._modal_open(), "制作面板不暂停世界")
+	var b: Button = main._craft_panel._rows["recipe.r01"]["craft"]
+	b.pressed.emit()
+	main._physics_process(0.05)
+	var done: float = main.player.craft.elapsed
+	assert_true(done > 0.0)
+	# 中途开背包：暂停但不丢作业，两个面板不同时出现
+	main._unhandled_input(_key("toggle_pack"))
+	assert_false(main._craft_panel.visible)
+	main._physics_process(0.05)
+	assert_eq(main.player.craft.elapsed, done, "背包开着不推进")
+	main._inv_panel._click_button("craft")
+	_run_craft(r.seconds)
+	assert_eq(inv.count(r.output_item), r.output_count, "做完一件")
+	assert_eq(main.player.craft, null, "没勾连续制作就停下")
+	# 连续制作：点一次做到材料用完
+	main._craft_panel._repeat.button_pressed = true
+	b.pressed.emit()
+	_run_craft(r.seconds)
+	assert_true(main.player.craft != null, "自动接着做")
+	_run_craft(r.seconds)
+	assert_eq(inv.count(r.output_item), r.output_count * 3)
+	assert_eq(main.player.craft, null, "材料用完停下")
+	main._unhandled_input(_key("ui_cancel"))
+	assert_false(main._craft_panel.visible, "Esc 收起制作面板")
+	_cleanup()
+
+
+## 推进到刚好做完当前这一件。
+func _run_craft(seconds: float) -> void:
+	var job: CraftJob = main.player.craft
+	for i in ceili(seconds / 0.05) + 2:
+		if main.player.craft != job:
+			return
+		main._physics_process(0.05)
 
 
 func test_open_chest_key_without_target_only_hints() -> void:

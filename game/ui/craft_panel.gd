@@ -1,6 +1,7 @@
 class_name CraftPanel
 extends CanvasLayer
-## 制作面板（B2 原型，屏幕左下，B 键开关）：列出全部配方、材料与当前能否制作，点击开始制作，可取消、可一键从袋中取料。
+## 制作面板（B2 原型，屏幕左下，从背包的“制作”按钮打开，Esc 收起；开着时世界照常运行，与背包不同时出现）：列出全部配方、材料与当前能否制作，点击开始制作，可取消、可一键从袋中取料。
+## 勾选“连续制作”后，做完一件接着做同一配方，直到材料用完、包满、取消或取消勾选（收起面板不影响）。
 ##
 ## 规格书第 2 章：背包“左下快速制作”；制作 → 用途“普通配方自动可查”；失败按原因分开显示。
 ## 输入归属：面板开着时仍可移动、跳跃，所以按钮只接受鼠标，不取键盘焦点（FOCUS_NONE）；
@@ -32,6 +33,7 @@ var _list: VBoxContainer
 var _status: Label
 var _progress: ProgressBar
 var _cancel: Button
+var _repeat: CheckBox
 var _rows: Dictionary = {}   # recipe_id -> {"craft": Button, "fetch": Button}
 var _refresh_left := 0.0
 
@@ -49,7 +51,7 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	_root.add_child(v)
 	var title := Label.new()
-	title.text = "制作（B 开关 · 点击配方开始 · 材料只查随身包）"
+	title.text = "制作（Esc 收起 · 点击配方开始 · 材料只查随身包）"
 	title.add_theme_color_override("font_color", TEXT)
 	v.add_child(title)
 	_list = VBoxContainer.new()
@@ -60,6 +62,11 @@ func _ready() -> void:
 	_status.add_theme_color_override("font_color", TEXT)
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(_status)
+	_repeat = CheckBox.new()
+	_repeat.focus_mode = Control.FOCUS_NONE
+	_repeat.text = "连续制作"
+	_repeat.tooltip_text = "做完一件接着做同一配方，直到材料用完"
+	h.add_child(_repeat)
 	_cancel = Button.new()
 	_cancel.focus_mode = Control.FOCUS_NONE
 	_cancel.text = "取消制作"
@@ -97,6 +104,10 @@ func setup(p_session: WorldSession, p_actor: Actor, p_data: WorldData) -> void:
 		_list.add_child(row)
 		_rows[rid] = {"craft": b, "fetch": f}
 	refresh()
+
+
+func repeating() -> bool:
+	return _repeat != null and _repeat.button_pressed
 
 
 func toggle() -> void:
