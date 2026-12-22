@@ -114,12 +114,20 @@ static func valid_count(v: Variant) -> bool:
 	return is_finite(f) and f == floorf(f) and f >= 1.0 and f <= float(MAX_COUNT)
 
 
-## 记进待领取（n 不合法时忽略）。物品必须存在。
-func stash(id: String, n: int) -> void:
-	if n < 1 or not catalog.has(id):
-		return
-	InventoryTx.note_pending_change(self)
-	pending[id] = mini(MAX_COUNT, int(pending.get(id, 0)) + n)
+## 待领取里 id 还能再记多少个（单种上限 MAX_COUNT；物品不存在时为 0）。
+func stash_room(id: String) -> int:
+	return MAX_COUNT - int(pending.get(id, 0)) if catalog.has(id) else 0
+
+
+## 记进待领取，返回记不下的个数（到上限或物品不存在；调用方必须处理，不能悄悄截断，审查 0046 F4）。
+func stash(id: String, n: int) -> int:
+	if n < 1:
+		return 0
+	var put := mini(n, stash_room(id))
+	if put > 0:
+		InventoryTx.note_pending_change(self)
+		pending[id] = int(pending.get(id, 0)) + put
+	return n - put
 
 
 ## 把待领取尽量收进随身包，返回这次收回的 id -> 数量（收回的从待领取里减掉，不会重复领取）。

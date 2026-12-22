@@ -129,3 +129,27 @@ func test_f3_mundane_player_counts_crawlers() -> void:
 	var crawler := field.spawn_at("creature.sand_crawler", player.feet())
 	assert_true(field._threatens(crawler, rank), "凡俗主角会被砂甲虫伤到，照常计入名额")
 	assert_false(field._threatens(crawler, RankValue.new(1, 1)))
+
+
+## 审查 9005 F1：灵化兽按脚底中心（列 + 0.5）判断安全带。出生点在半格、跨世界接缝时两侧都不能落进带内，
+## 恰好在带边的一列也要挡住。
+func test_9005_vein_cave_respects_half_cell_safe_edge() -> void:
+	var vein := SimFixture.registry().index_of("tile.lingshi_vein.low")
+	field.vein_tiles = {vein: true}
+	for x in grid.shape.width_cells:
+		grid.set_cell(x, GROUND, Cell.pack(vein, 0))
+	var d := field.def_of("creature.spirit_beast")
+	var w := float(grid.shape.width_cells)
+	for spawn: float in [250.5, 250.0, 40.5, w - 40.5]:
+		field.spawn_x = spawn
+		for side: float in [-1.0, 1.0]:
+			# 主角站在带边外侧，生成点有一部分会落到带边附近
+			player.position.x = grid.shape.wrap_xf(spawn + side * (field._safe_radius + 54.0))
+			var seen := 0
+			for i in 400:
+				field._spawn_vein_cave(d, player)
+				for c in field.creatures:
+					seen += 1
+					assert_false(field._safe(c.body.center().x), "出生点 %s：%s 落在安全带内" % [spawn, c.body.center().x])
+				field.clear()
+			assert_true(seen > 0, "带外照常生成")

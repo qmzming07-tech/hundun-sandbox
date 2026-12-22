@@ -19,6 +19,10 @@ enum BreakOutcome {
 	INVALID,     ## 位格值不合法
 }
 
+## open_cell_near 找不到空格时的返回值（不是合法格，WorldDrops.add 会拒收）
+const NO_CELL := Vector2i(0, -1)
+const OPEN_CELL_RADIUS := 64
+
 var shape: WorldShape
 var generator: ChunkGenerator
 var registry: TileRegistry
@@ -120,6 +124,36 @@ func is_solid(x: int, y: int) -> bool:
 	if y >= shape.height_cells:
 		return true
 	return registry.is_solid(Cell.fg(get_cell(x, y)))
+
+
+## 离 cell 最近的空格（不是实心；向外找时只看已加载的 chunk），给掉落找能走到或挖到的落点：身体中心可能在世界上下边界外，
+## 直接夹到边界会埋进底部打不动的封岩（审查 0046 F3）。cell 自己是空格时就是它；
+## OPEN_CELL_RADIUS 格内都没有时返回 NO_CELL。x 可能超出 [0, 宽)，用时照常按环绕规整。
+func open_cell_near(cell: Vector2i) -> Vector2i:
+	var c := Vector2i(cell.x, clampi(cell.y, 0, shape.height_cells - 1))
+	if not is_solid(c.x, c.y):
+		return c
+	for r in range(1, OPEN_CELL_RADIUS + 1):
+		var best := NO_CELL
+		var best_d := INF
+		for dy in range(-r, r + 1):
+			# 只看这一圈：上下两行整行，中间各行只看两端
+			for dx in range(-r, r + 1, 1 if absi(dy) == r else 2 * r):
+				var p := c + Vector2i(dx, dy)
+				var d := Vector2(dx, dy).length_squared()
+				if d < best_d and _open(p):
+					best = p
+					best_d = d
+		if best != NO_CELL:
+			return best
+	return NO_CELL
+
+
+func _open(p: Vector2i) -> bool:
+	if not shape.in_bounds_y(p.y):
+		return false
+	var ch := shape.chunk_of(p.x, p.y)
+	return is_loaded(ch.x, ch.y) and not is_solid(p.x, p.y)
 
 
 ## 写格。y 越界返回 false。
