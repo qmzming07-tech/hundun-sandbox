@@ -1,0 +1,93 @@
+# 题字笔画：每段是折线，两个字符一个点（24 进制 x、y）。竖长笔 3 像素，其余 2 像素，刀口由 tools/build_fonts.py 切
+混 1133 0739 4d1k 71j1j87871 75j5 7b7kbi 7dbd ebehfjijkh kced
+沌 1133 0739 4d1k 65k3 c0cigkjjkh 686cjcj7
+七 09k6 707h9jjjkg
+天 22i2 09k9 a2a99d6g0k b9dfgijk
+创 6007 60c6 38a8ac8d 383h5jajbf e3ef k0kkhk
+建 015107 07575c3h0k 0d3h8jjj 82i2i888 65k5 e0eh 8bjb 7eke
+角 6007 52g2c6 46i6ikgk 464f3h0k 49i9 4did b6bk
+色 6007 52f2b7 37j7jd3d a7ad 373h5jjjkg
+突 91b3 04k4k7 0407 7649 e6i9 0ckc a9ad7h1k adfhjk g9ia
+破 0181 410b 37777g3g373i b5k5j8 b5bf9j f0fa bajagd9k bbdgik
+蜕 05656b0b05 303i 0j7g 6g7j b0d3 i0g3 a5k5kbaba5 dbdgbj9k hbhjkjkh
+凡 41f1fgiijkkh 414d2i0k 88bb
+中 15j5je1e15 a0ak
+期 303e 808e 04b4 3787 3a8a 0ebe 2g0k 7g9j e1k1kkhk e1efdhck e6k6 ebkb
+凝 0113 3d0k 50558695 9353 574a 5898 777f4k 4c9c 7eaj c1k1g6 d4f6 b8k8ja g8gk gdjd cdbj9k cfeijk
+至 12j2 8219h8 e5jb abab a9ak 4ege 0kkk
+形 01b1 09b9 313f2h0k 818k k1d6 k7dc kddk
+貌 8113 14475b5h3k1k 8318 460c 491h e0c3 b3j3jbbbb3 b7j7 dbdfbh8k hbhijkkh
+赋 01717d 010d 434d2h0k 5f8j b3e3 99k9 acai dadi ddfd 9jgh g0gdhiikkh i0k2
+无 21i1 08k8 919c7g4j0k c8cigkjjkg
+名 7008 52h2f58a0e 3478 7bjbjk7k7b
+散 3037 8087 03b3 07b7 2a9a9k7k 2a2k 2d9d 2g9g e0b8 d5k5 j5ifbk c8ddfhjk
+修 5009 343k 737h d0a6 c3j3g77b c5g8kb gacd jdcg kgfjck
+荒 02k2 6064 e0e4 a5a7 07k7 474bhb 4e4h1k aeaj gegjkjkg
+星 40g0g84840 44g4 5a2e 4ckc 4gig 0kkk babk
+选 1133 08484g1j 4g7kkk 9174 82j2 d0d8 68k8 b8bc7g g8gfkfkc
+择 404k1k 0474 0d7a 91i1i4a9 a3j9 9ckc 8gkg ebek
+世 06k6 404jkj a0adgd g0gd
+界 30h0h83830 34h4 a0a8 a80f a8kf 7d7h3k dddk
+确 0181 410a 39898i3i39 c094 c2h2e6 a6j6jkhk a6ag8k abjb agjg e6ek
+认 1133 07474h7e e0e87k e8kk
+启 a0c2 34i4i939 343e0k 6dhdhj6j6d
+程 8013 0595 424k 460d 478b b1j1j7b7b1 abkb fbfk bgjg 9kkk
+行 7015 760c 494k 92j2 88k8 g8gjdj
+囊 a0a8 11j1 53f3f65653 08k8 080a k8ka 4a8a caga 2did 7b7f dbdf 0fkf 9f1k 7h7kbi cfkk
+装 1123 505a 0855 93k3 e0e8 a8j8 0bkb 9b1h 6f6k9i ideg bbkk
+备 7017 52g21c 53jc 4cgcgk4k4c 4ggg acak
+岩 a0a6 2226i6 i2i6 09k9 891g 6dhdhk6k6d
+匣 11k1 111jkj 55g5gd5d55 59g9 a5ai
+制 2016 24b4 09c9 606k 2d2i 2dbdbh f3ff j0jkgk
+作 6008 363k b076 94k4 d4dk d9k9 dfkf
+造 1133 08484g1j 4g7kkk a076 83j3 d0d7 68k8 9bibig9g9b
+采 h021 3376 a3a6 h3e6 09k9 a7ak 991h b9kh
+集 5006 343b b0c3 33i3 37h7 3bjb b3bb 0eke abak 9f2k bfjk
+地 0686 404f 0h9d 98j5jdhd a3aikikf f0ff
+图 10j0jk1k10 9248 74e45d 75gd 9ecf 7hbi
+炼 1519 8558 404a0k 4a7h a3k3 e0b8 b8j8 g5gjdj bc9h jckg
+闭 1032 040k 60k0kkhk 47h7 c4cg9g b85e
+关 4063 g0d3 24i4 0aka a4aa aa1k aakk
+重 g031 04k4 a1ak 37h7he3e37 3aha 2hih 0kkk
+伤 6008 363k a076 94k4 99j9jkgk d5df7k
+生 5019 35j5 2cic 0kkk a0ak
+归 131c 606e2k a2j2ji aaja aiji
+息 a082 42g2gc4c42 45g5 48g8 2f0j 6e6jfjfg adcf hekh
+台 a038 38g7 e4j9 4chchk4k4c
+真 a0a5 12j2 55g5gf 555f 58g8 5bgb 0fkf 7g2k dgik
+人 a0a81k a8kk
+初 4052 04840d 494k 8a6b 4a8e a3j3jkgk e3ed9k
+后 i031 313c0k 37k7 7bhbhk7k7b
+灵 31h1h8 45h5 28h8 3b1f hbfe aaae1k aekk
+机 0595 404k 460d 478b b2bf8k b2h2hjkjkg
+体 6008 363k 85k5 e0ek e57e e5ke bfhf
+护 404k1k 0474 0d8a d0f2 a4j4jbab a4ae8k
+转 0383 500a 0a8a 565k 0g9e b3j3 a8k8 f0cdid ideh cgfk
+化 6009 363k j4ab b0bjkjkf
+率 90b2 13j3 9476c6 d69a 7ada 2547 1b49 i5f7 ibf9 0fkf adak
+上 a0ak a8i8 0kkk
+限 101k 107047 47797d4d b1i1i9b9 b5i5 b1bkfh e9kk kbge
+寻 41h1h8 44h4 38h8 0ckc f9fkbk 5e8h
+得 7015 760c 494k a0i0i7a7a0 a3i3 9aka 8eke hahkek bgdi
+一 0aka
+点 a0a7 a3i3 47g7ge4e47 3h1k 7h8k chdk hhkk
+0 3373959h7j3j1h1533
+1 16535j 1j9j
+2 15337395981h1j9j
+3 15337395997b4b 7b9d9g7j3j1h
+4 730f0faf 737j
+5 93131a7a9c9h7j3j1h
+6 7343161h3j7j9h9d7b1b
+7 1393955j
+8 33739599 997b3b1915 1533 3b1d1h3j7j9h9d7b
+9 9b3b19153373959g7j3j
++ 1b9b 575f
+- 1b9b
+→ 0cgc c7gcch
+· 3b3c
+. 3i3j
+/ 930k
+: 3839 3h3i
+× 179f 971f
+% 1343461613 931j 6g9g9j6j6g
+魄 4043 14747j1j14 1b7b e0c3 a3k3kbaba3 a7k7 f3fb dbdf9k gbgjkjkh jeghkf

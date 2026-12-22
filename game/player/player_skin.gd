@@ -2,28 +2,24 @@ class_name PlayerSkin
 extends RefCounted
 ## 主角外观 → 贴图。衣装决定用哪套动作图；发、肤、衣的颜色按动作图旁边的分层图（<id>@parts.png）换。
 ##
-## 颜色是默认，或这套衣装还没有分层图时，直接用原图。换色按原像素的明暗缩放代表色，保留画好的明暗关系；
-## 同一外观的贴图只算一次。以后有手调色阶（art/player_ramps.json）时改 _shade 即可。
+## 颜色是默认，或这套衣装还没有分层图时，直接用原图。换色是查表：原像素在基准色里是第几档，就换成所选色阶的同一档。
+## 同一外观的贴图只算一次。
 
 const OUTFIT_PREFIX := {"hongling": "char.player.", "yuebai": "char.player_yuebai."}
 const PARTS := "@parts"
 const ANIMS: Array[String] = ["idle", "walk", "run", "turn", "jump", "fall", "land", "fly", "fly_fast", "cast", "lift",
 	"absorb", "condense", "meditate_in", "meditate", "guard", "hurt", "hurt_heavy"]
 
-## 各颜色 id 的代表色，创角页色块也用它
-const TONES := {
-	"hair": {"ink": "242333", "dark_blue": "293956", "frost_white": "d2d4df", "auburn": "803e37",
-		"chestnut": "744e42", "bamboo": "306061", "violet": "5f466e", "dusk_gold": "b28254"},
-	"skin": {"warm_jade": "ffba81", "almond": "f8cfad", "peach": "f5b6a1", "honey": "e59e6b",
-		"wheat": "c38256", "terracotta": "ad6552", "tea": "885142", "umber": "663f39"},
-	"cloth": {"moon_white": "ffe4bd", "frost_blue": "badbfd", "celadon": "86ccb5", "turquoise": "4b93a0",
-		"bamboo": "788c57", "amber": "e4a759", "cinnabar": "cb6155", "lotus": "a78ac1"},
-}
+## 手调色阶（art/player_ramps.json，发布到 assets/game/）
+const RAMPS_PATH := "res://assets/game/player_ramps.json"
+## 创角页色块取每组色阶的这一档
+const SWATCH_STEP := 2
 ## 每套衣装画好时的颜色：选它就是原图
 const BASE_CLOTH := {"hongling": "moon_white", "yuebai": "frost_blue"}
-## 分层图颜色 → 部位；代表色对应的原像素亮度（比它亮的往白里提，比它暗的压暗）
+## 分层图颜色 → 部位
 const PART_KEY := {0xff0000ff: "hair", 0x00ff00ff: "skin", 0x0000ffff: "cloth"}
-const REFERENCE := {"hair": 0.243, "skin": 0.70, "cloth": 0.79}
+
+static var _table := {}
 
 var art: ArtManifest
 var look: Dictionary = Look.DEFAULT.duplicate()
@@ -70,14 +66,37 @@ func texture(id: String) -> Texture2D:
 	return _cache[id]
 
 
-## 需要换的部位 → 代表色。默认色与不认识的 id 不换。
+## 某个颜色选项的色阶，由暗到亮；不认识的 id 返回空。
+static func ramp(part: String, id: String) -> Array:
+	return (_ramps()["ramps"][part] as Dictionary).get(id, [])
+
+
+## 创角页色块的颜色。
+static func swatch(part: String, id: String) -> Color:
+	return Color(ramp(part, id)[SWATCH_STEP])
+
+
+static func _ramps() -> Dictionary:
+	if _table.is_empty():
+		_table = JSON.parse_string(FileAccess.get_file_as_string(RAMPS_PATH))
+	return _table
+
+
+## 需要换的部位 → {原色 RGBA32: 新色}。默认色与不认识的 id 不换。
 func _swaps() -> Dictionary:
 	var out := {}
 	var outfit: String = look["outfit"] if OUTFIT_PREFIX.has(look["outfit"]) else "hongling"
 	var base := {"hair": "ink", "skin": "warm_jade", "cloth": BASE_CLOTH[outfit]}
 	for k: String in base:
-		if look[k] != base[k] and (TONES[k] as Dictionary).has(look[k]):
-			out[k] = Color(TONES[k][look[k]])
+		var to := ramp(k, look[k])
+		if look[k] == base[k] or to.is_empty():
+			continue
+		var steps: Array = _ramps()["base"][k][outfit] if k == "cloth" else _ramps()["base"][k]
+		var map := {}
+		for i in steps.size():
+			for c: String in steps[i]:
+				map[Color(c).to_rgba32()] = Color(to[i])
+		out[k] = map
 	return out
 
 
@@ -88,27 +107,15 @@ static func _recolor(source: Texture2D, parts: Texture2D, swap: Dictionary) -> T
 	mask.convert(Image.FORMAT_RGBA8)
 	var px := img.get_data()
 	var mk := mask.get_data()
-	var seen := {}
 	for i in range(0, px.size(), 4):
 		if mk[i + 3] == 0:
 			continue
 		var part: String = PART_KEY.get(mk[i] << 24 | mk[i + 1] << 16 | mk[i + 2] << 8 | 0xff, "")
 		if not swap.has(part):
 			continue
-		var key := [part, px[i], px[i + 1], px[i + 2]]
-		if not seen.has(key):
-			seen[key] = _shade(part, Color8(px[i], px[i + 1], px[i + 2]), swap[part])
-		var c: Color = seen[key]
-		px[i] = c.r8
-		px[i + 1] = c.g8
-		px[i + 2] = c.b8
+		var c: Variant = swap[part].get(px[i] << 24 | px[i + 1] << 16 | px[i + 2] << 8 | 0xff)
+		if c != null:
+			px[i] = c.r8
+			px[i + 1] = c.g8
+			px[i + 2] = c.b8
 	return ImageTexture.create_from_image(Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, px))
-
-
-static func _shade(part: String, from: Color, tone: Color) -> Color:
-	var level := from.get_luminance() / float(REFERENCE[part])
-	if level >= 1.0:
-		return tone.lerp(Color.WHITE, clampf((level - 1.0) * 1.6, 0.0, 0.45))
-	# 暗部略偏冷，和画好的阴影一致
-	var k := lerpf(1.0, level, 0.6 if part == "skin" else 0.85)      # 脸小，明暗压平些，深肤色才看得清
-	return Color(tone.r * k * lerpf(0.92, 1.0, k), tone.g * k * lerpf(0.95, 1.0, k), tone.b * k)
