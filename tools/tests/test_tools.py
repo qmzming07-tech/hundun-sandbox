@@ -451,9 +451,12 @@ class ImportArtBatchTest(TmpDir):
         self.assertNotIn("fx.new", assets)
 
     def test_real_batch03_round_trips(self):
-        batch = ROOT / "docs/art/batch-03/manifest.json"
+        # 后来重画的素材以新的交付清单为准（按先后顺序覆盖），其余仍须与第三批一致
+        specs: dict = {}
+        for batch in ["docs/art/batch-03/manifest.json", "docs/art/run-v2/manifest.json"]:
+            specs.update(json.loads((ROOT / batch).read_text(encoding="utf-8")))
         assets = load_art_manifest()
-        for aid, spec in json.loads(batch.read_text(encoding="utf-8")).items():
+        for aid, spec in specs.items():
             self.assertEqual(assets[aid], import_art_batch.entry_of(spec), aid)
 
 
