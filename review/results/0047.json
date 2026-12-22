@@ -1,0 +1,62 @@
+{
+  "packet": "0047",
+  "reviewer": "Codex",
+  "verdict": "approve",
+  "summary": "建议合并 #51（60ff16b，基于 main c27c738）。未发现正常游玩或正常存档可触发的阻塞或重大问题。696 项与绕星通过。0046 的等待队列已删除，正式存读档、出手结算与重伤入口受保护。v9 实测空堆及正常合堆重读后分别拾回 2 和 4 枚。无落点且包和待领取都满时，保留矿块、击杀仅提示消散余量可接受。0016 收紧合理，同步事务内跨角色放置也会改变同一个世界，测试核对了拒绝、不扣物和事务结束后重试。以下均需特制回调、测试替身或特设存档，建议跟进，均非本次合并前必修。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "core/item/inventory_tx.gd",
+      "line": 105,
+      "issue": "人为传入空 Callable 时 fn.call() 报错，未执行 _active.erase，busy() 此后保持 true。另测有效的 -> String 回调先加物品再数组越界，busy 会释放，但默认空串被当成成功，部分写入保留。现有调用点没有传入无效回调。",
+      "suggestion": "登记前检查有效性和参数，显式确认成功后才提交，补异常返回、无效回调与后续操作测试。"
+    },
+    {
+      "id": "F2",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "game/power/power_controller.gd",
+      "line": 185,
+      "issue": "手工从库存事务回调调用 fire_full，底层返回 0 且灵机不变，但冷却从 0 到 0.65，种子从 1 到 2，出手次数加一。继续调用 toggle_lift 后回滚，托举仍持有地形，原格从 2 变为空气。",
+      "suggestion": "在控制器出手、蓄力、托举和更新入口修改状态前检查 busy，验证回滚前后地形、冷却及计数。"
+    },
+    {
+      "id": "F3",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/power/dissolve_queue.gd",
+      "line": 148,
+      "issue": "人工在事务回调中调用 advance(20)，队列时钟从 0 到 20，215 格未来任务被提前移入就绪队列。回滚后不推进模拟时间直接 process_due 即化掉 216 格。测试用 flush 也在检查前搬动任务。",
+      "suggestion": "在推进时钟、搬动任务之前拦截，补事务结束后只处理真实到期格子的测试。"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/session/world_session.gd",
+      "line": 195,
+      "issue": "主场景的换世界入口会拒绝，但直接从事务回调调用 WorldSession.new_world(678,40)，回滚后网格仍已更换。install_grid、respawn、start_craft 和 cancel_craft 也没有自行检查。没有发现正式事务回调走这些路径。",
+      "suggestion": "给可直接调用的模拟层入口补守卫或明确仅限内部调用，避免调用方只完成部分切换。"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/world/world_drops.gd",
+      "line": 85,
+      "issue": "特设 v9 档在种子 20261217 的 (23,895) 封岩内预存同类堆。越底击杀选中空格 (23,892)，随后按半径 3 并回旧堆。重读后 4 枚仍在封岩内，半径 1.75 无法拾取。未发现当前正常流程自行生成该预埋堆。",
+      "suggestion": "合并前排除实心格内旧堆，或将其移到已验证的空格。补预埋旧堆的 v9 往返测试。"
+    },
+    {
+      "id": "F6",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/power/dissolve_queue.gd",
+      "line": 390,
+      "issue": "人为同时填满背包和单种待领取，并使用测试已有的 RefusingDrops。全力化尘只检查 world_drops 是否为空，绑定后拒收时原矿仍被破坏、扣 3 灵机并消散 1 枚。未绑定时正确保留。正式 WorldDrops 对合法单件和有效格可正常接收。",
+      "suggestion": "若要支持可拒收的落地实现，破坏前先保证可交付或失败时恢复原块与消耗。补 pending 已满与 refused 的组合。"
+    }
+  ]
+}
