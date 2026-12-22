@@ -1,0 +1,108 @@
+{
+	"behavior": {
+		"counters": {
+			"dissolve.mundane": 4
+		},
+		"milestones": [],
+		"play_seconds": 0.0,
+		"recent": [
+			{
+				"k": "dissolve.mundane",
+				"t": 0.0
+			}
+		],
+		"since": "new",
+		"version": 1
+	},
+	"blueprints": [
+		{
+			"cells": [
+				[
+					0,
+					0,
+					"tile.ruin_brick"
+				],
+				[
+					2,
+					0,
+					"tile.weathered_sand"
+				],
+				[
+					0,
+					1,
+					"tile.ruin_brick"
+				]
+			],
+			"h": 2,
+			"name": "门洞",
+			"w": 3
+		}
+	],
+	"cultivation": {
+		"body_slow_left": 0.0,
+		"conversion_bp": 8200,
+		"gather_quota": 0.25,
+		"guard": 80.0,
+		"guard_slow_left": 0.0,
+		"lingji": 37.5,
+		"origin_v1": [
+			"plain",
+			"unknown"
+		],
+		"realm": "realm.tuifan",
+		"rebuild_left": -1.0,
+		"refine_stones": false,
+		"vitality": 100.0
+	},
+	"difficulty": "default",
+	"id": "c_fixture",
+	"inventory": {
+		"carry": {
+			"slots": 40,
+			"stacks": [
+				{
+					"count": 12,
+					"id": "item.weathered_sand",
+					"slot": 0
+				},
+				{
+					"count": 5,
+					"id": "item.rock_brick",
+					"slot": 1
+				},
+				{
+					"count": 3,
+					"id": "item.lingshi.low",
+					"slot": 2
+				}
+			]
+		},
+		"equip": {
+			"apparel": {
+				"slots": 4,
+				"stacks": []
+			},
+			"artifact": {
+				"slots": 3,
+				"stacks": []
+			},
+			"storage": {
+				"slots": 1,
+				"stacks": []
+			}
+		},
+		"layout": "inventory.player",
+		"pending": {},
+		"version": 1
+	},
+	"kind": "character",
+	"look": {
+		"cloth": "lotus",
+		"hair": "frost_white",
+		"outfit": "yuebai",
+		"skin": "honey"
+	},
+	"name": "样本散修",
+	"start_rewards_granted": true,
+	"version": 10
+}

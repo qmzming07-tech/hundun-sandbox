@@ -25,6 +25,9 @@ const ABILITY_TEXT := {"converge": "化尘 · 收敛", "full_power": "化尘 · 
 const RING_CENTER := Vector2(714, 44)
 const BAR_X := 802.0
 const BAR_W := 139.0
+## 状态条随境界变长（ADR 0022）：第一个小境界 BAR_W_MIN，stages 最后一条 BAR_W；突破时用 BAR_GROW_S 秒伸到新长度
+const BAR_W_MIN := 88.0
+const BAR_GROW_S := 0.8
 const BAR_Y := [24.0, 44.0, 64.0]
 const MINIMAP_RECT := Rect2(800, 83, 141, 84)
 ## 小地图：每个逻辑像素代表几格；每帧只采样几行（分摊开销，整张约 0.6 秒刷新一遍，不造成掉帧）
@@ -32,11 +35,12 @@ const MINIMAP_CELLS_PER_PX := 2
 const MINIMAP_ROWS_PER_FRAME := 2
 ## 刚损失的长度（ui.bar_lost）多快追上当前值（每秒占满条的比例）
 const LOST_DECAY := 0.6
-## 调色板：骨白 / 灰褐 / 焦炭 / 夜空蓝
+## 调色板：骨白 / 灰褐 / 焦炭
 const TEXT := Color("#e8ddcc")
 const TEXT_DIM := Color("#a8978a")
+const GOLD := Color("#ffe6a0")
+const CAP_TEXT := "外物已极 · 需一点真"
 const SHADOW := Color("#1f1a18")
-const SKY := Color("#24303f")
 
 var art: ArtManifest
 
@@ -52,6 +56,8 @@ var capacity := 1.0
 var conversion := 0.0
 var rank_text := ""
 var conversion_text := ""
+## 转化率已到本阶段上限（Cultivation.at_cap）：在转化率下常驻标出
+var at_cap := false
 var realm_glyph := "蜕"
 ## PowerTier.Tier
 var tier := 0
@@ -60,13 +66,18 @@ var full_ready := true
 ## "absorb" / "refine" / "convert" / "condense" / ""
 var activity := ""
 var stones := 0
+## 当前选中的灵石品级（“下”“中”“上”），标在炼化、凝聚两格上
+var stone_grade := ""
+## 境界成长 0–1（Cultivation.growth_ratio），决定三条状态条的长度
+var growth := 0.0
 var quota := 0.0
 var quota_max := 0.0
 var carry: ItemContainer
 var item_name := func(id: String) -> String: return id
 ## 小地图：世界网格与主角所在格
 var grid: WorldGrid
-var registry: TileRegistry
+## 与大地图共用的取色（MapColors）
+var colors: MapColors
 var player_cell := Vector2i.ZERO
 ## 背包打开时隐藏快捷栏下的预设名称与额度（F 组说明：避免与背包标题重叠）
 var panel_open := false
@@ -74,12 +85,12 @@ var panel_open := false
 var _canvas: Control
 var _lost := [0.0, 0.0, 0.0]   # 三条“刚损失”的比例（≥ 当前值）
 var _last := [-1.0, -1.0, -1.0]
+var _bar_w := -1.0
 var _minimap: ImageTexture
 var _minimap_img: Image
 var _minimap_row := 0
 var _minimap_origin := Vector2i.ZERO
 var _minimap_bytes := PackedByteArray()
-var _tile_colors: Dictionary = {}
 var _font: Font
 
 
@@ -104,7 +115,20 @@ func to_screen(p: Vector2) -> Vector2:
 	return Vector2(x, p.y * SCALE).round()
 
 
+func bar_target() -> float:
+	return roundf(lerpf(BAR_W_MIN, BAR_W, clampf(growth, 0.0, 1.0)))
+
+
+func bar_width() -> float:
+	return roundf(_bar_w if _bar_w >= 0.0 else bar_target())
+
+
 func refresh(delta: float) -> void:
+	# 第一次显示直接到位；之后变长要看得见，变短（读另一个角色）立即到位
+	if _bar_w < 0.0 or _bar_w > bar_target():
+		_bar_w = bar_target()
+	else:
+		_bar_w = minf(bar_target(), _bar_w + (BAR_W - BAR_W_MIN) / BAR_GROW_S * delta)
 	var ratios := [_ratio(guard, max_guard), _ratio(vitality, max_vitality), _ratio(lingji, capacity)]
 	for i in 3:
 		# 损失段：值下降时停在旧值，再按 LOST_DECAY 追上；值回升时直接跟上
@@ -193,6 +217,8 @@ func _draw_hotbar() -> void:
 			if k >= 0:
 				UiDraw.blit(_canvas, ab_tex, art.frame_rect("ui.ability", k), at + Vector2.ONE * 2.0 * SCALE, SCALE, dim)
 			_text(at + Vector2(3, 13), str(s["key"]), 12, TEXT_DIM)
+			if str(s["ability"]) in ["refine", "condense"]:
+				_text(at + Vector2(SLOT_PX * SCALE - 44, SLOT_PX * SCALE - 4), stone_grade, 13, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
 		elif carry != null and int(s["carry"]) < carry.size():
 			var stack := carry.at(int(s["carry"]))
 			if stack != null:
@@ -235,6 +261,8 @@ func _draw_ring() -> void:
 	_text(c + Vector2(-60, 15), realm_glyph, 40, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120)
 	var label := "%s · %s" % [rank_text, conversion_text]
 	_text(to_screen(Vector2(RING_CENTER.x - 60, 94)), label, 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
+	if at_cap:
+		_text(to_screen(Vector2(RING_CENTER.x - 60, 105)), CAP_TEXT, 16, GOLD, HORIZONTAL_ALIGNMENT_CENTER, 120 * SCALE)
 
 
 const BAR_LABEL := ["护体", "体魄", "灵机"]
@@ -242,12 +270,12 @@ const BAR_LABEL := ["护体", "体魄", "灵机"]
 
 func _draw_bar(i: int) -> void:
 	var y: float = BAR_Y[i]
-	var frame_rect := Rect2(to_screen(Vector2(BAR_X, y - 5)), Vector2(BAR_W, 10) * SCALE)
+	var frame_rect := Rect2(to_screen(Vector2(BAR_X, y - 5)), Vector2(bar_width(), 10) * SCALE)
 	# 图标与名称在条左侧
 	UiDraw.blit(_canvas, art.texture("ui.bar_icon"), art.frame_rect("ui.bar_icon", i), to_screen(Vector2(BAR_X - 50, y - 5)), SCALE)
 	_text(to_screen(Vector2(BAR_X - 36, y + 6)), BAR_LABEL[i], 18, TEXT)
 	# 透明槽：外框内缩左右 4、上下 3
-	var slot := Rect2(frame_rect.position + Vector2(4, 3) * SCALE, Vector2(BAR_W - 8, 4) * SCALE)
+	var slot := Rect2(frame_rect.position + Vector2(4, 3) * SCALE, Vector2(bar_width() - 8, 4) * SCALE)
 	var ratios := [_ratio(guard, max_guard), _ratio(vitality, max_vitality), _ratio(lingji, capacity)]
 	var r: float = ratios[i]
 	var w := roundf(slot.size.x * r / SCALE) * SCALE
@@ -285,12 +313,13 @@ func _draw_minimap() -> void:
 	UiDraw.nine(_canvas, art.texture("ui.minimap_frame"), art.frame_rect("ui.minimap_frame", 0),
 		art.slice_ltrb("ui.minimap_frame"), r, SCALE)
 	_text(Vector2(r.position.x + 6, r.end.y + 26), "荒星", 18, TEXT)
+	_text(Vector2(r.position.x, r.end.y + 26), "M 大地图", 15, TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6)
 
 
 ## 小地图只读已加载的 chunk，不触发生成；未加载处画成底色。前景按方块主色，只有背景墙的格子压暗。
 ## 每帧采样 MINIMAP_ROWS_PER_FRAME 行写进字节缓冲，扫完一遍再整体上传贴图并以主角当时位置开始下一遍。
 func _step_minimap() -> void:
-	if grid == null or registry == null:
+	if grid == null or colors == null:
 		return
 	var w := int(MINIMAP_RECT.size.x) - 8
 	var h := int(MINIMAP_RECT.size.y) - 8
@@ -323,48 +352,14 @@ func _step_minimap() -> void:
 func _cell_color(x: int, y: int) -> Color:
 	var shape := grid.shape
 	if not shape.in_bounds_y(y):
-		return SKY if y < 0 else SHADOW
+		return MapColors.SKY if y < 0 else SHADOW
 	var wx := shape.wrap_x(x)
 	var cx := floori(float(wx) / WorldShape.CHUNK_SIZE)
 	var cy := floori(float(y) / WorldShape.CHUNK_SIZE)
 	var ch := grid.get_chunk(cx, cy)
 	if ch == null:
-		return SKY.darkened(0.3)
-	var v: int = ch.cells[shape.local_index(wx, y)]
-	var fg := Cell.fg(v)
-	if fg != 0:
-		return tile_color(fg)
-	var wall := Cell.wall(v)
-	if wall != 0:
-		return tile_color(wall).darkened(0.55)
-	return SKY
-
-
-## 方块的小地图颜色：图集第 15 格（内部块）的平均色；缺图时用灰褐。
-func tile_color(tile: int) -> Color:
-	if _tile_colors.has(tile):
-		return _tile_colors[tile]
-	var col := TEXT_DIM
-	var id := registry.id_of(tile)
-	if art != null and art.has(id):
-		var img := art.texture(id).get_image()
-		if img.is_compressed():
-			img.decompress()
-		var sx := 3 * 16 if img.get_width() >= 64 else 0
-		var sy := 3 * 16 if img.get_height() >= 64 else 0
-		var acc := Vector3.ZERO
-		var n := 0
-		for yy in 16:
-			for xx in 16:
-				var c := img.get_pixel(mini(sx + xx, img.get_width() - 1), mini(sy + yy, img.get_height() - 1))
-				if c.a > 0.5:
-					acc += Vector3(c.r, c.g, c.b)
-					n += 1
-		if n > 0:
-			acc /= n
-			col = Color(acc.x, acc.y, acc.z)
-	_tile_colors[tile] = col
-	return col
+		return MapColors.UNKNOWN
+	return colors.cell_color(ch.cells[shape.local_index(wx, y)])
 
 
 func _text(pos: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:

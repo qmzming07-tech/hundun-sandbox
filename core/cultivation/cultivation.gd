@@ -3,8 +3,12 @@ extends RefCounted
 ## 蜕凡的修行状态与灵机经济：灵机池、纳灵、有限炼化、以灵机推进转化率、体魄。纯规则，不碰场景树。
 ##
 ## 规则（草案，见 docs/rules-draft/cultivation.md，黄金用例 tests/core/golden/cultivation.json）：
-## - 灵机池容量随转化率线性增长（参数 capacity）。灵机不能超过容量，也不能为负。
-## - 纳灵：每秒 base_per_s，附近每格灵石脉再加 per_vein_per_s（最多计 max_veins 格）。荒星灵机匮乏，纳灵极慢。
+## - 三项上限按小境界一档一档跳变（参数 stages，ADR 0022）：灵机上限在段内缓涨，体魄、护体上限在段内不变。
+##   灵机不能超过容量，也不能为负。叠加次序：境界值 × 天赋倍率（厚生 / 薄身，只管体魄，取整）+ 装备加成。
+## - 突破（修炼时跨过小境界门槛）：三项上限跳变，同时三条全部回满，护体重构与受伤降速清除，修炼停在门槛上。
+## - 自行恢复（recover）：从空到满 idle_full_s 秒，与境界无关；主动纳灵 absorb_full_s 秒，附近灵石脉越多越快。
+##   何时能自行恢复由 Actor 判断（空中移动时不恢复，不靠飞行刷修为）。
+## - 飞行抵扣（ambient_rate）：每秒 base_per_s，附近每格灵石脉再加 per_vein_per_s，只抵飞行消耗、不入账。
 ## - 有限炼化：一块灵石耗时 refine.seconds，得到 refine_yield × refine.efficiency 灵机，且不超过物品的 refine_cap
 ##   （任何加成后都不得超过，B1）。所得先补自身，再补允许接收的容器（lingji_sinks）；接不住整块所得就不开始，
 ##   不会炼掉灵石却只收进一部分。允许跨小阶炼化，禁止向上跨大阶（物品大位格高于自身时不能炼化）。
@@ -12,8 +16,8 @@ extends RefCounted
 ##   随身包放不下就不开始。凝聚花费 >= 炼回上限（数据检查保证），反复凝聚再炼化不会无中生有（T08）。
 ## - 飞行（B1）：飞行消耗按 FlightRule 结算，记在 flight_spent_total；参数在 flight 块。
 ## - 瞬时额度（B1）：采集立刻处理的格数（BurstQuota，参数在 gather_quota 块），随角色档保存。
-## - 转化：以每秒 convert.lingji_per_s 的速度把灵机投入转化率；每 1% 的价钱随转化率线性上涨（cost_per_percent）。
-##   转化率到 stage_cap 为止（阶段 3 为 90%，此后到 99% 与一点真在阶段 4 开放）。
+## - 转化：以每秒 convert_per_s 的速度把灵机投入转化率；每 1% 的价钱在段内线性上涨（cost_per_percent，都在 stages 里）。
+##   转化率到 stage_cap（99%）为止：外物积累的极限，之后要一点真（D1）。
 ## - 转化率内部是整数基点（conversion_bp，10000 = 100%，规格书 K3）：灵机只按整基点买入，
 ##   境界门槛按基点比较，显示一律截断（format_bp），98.99% 不会显示或判定成 99%。
 ## - 小境界由 realms.json 中各 sub_rank 的 progress_min 决定；rank 是共享的 RankValue，变化会直接反映到所有判定。
@@ -21,10 +25,14 @@ extends RefCounted
 ## 参数来自 draft-data/cultivation.json，代码里不写数值。
 
 signal sub_rank_changed(old_sub_rank: int, new_sub_rank: int)
+## 修炼中突破小境界（读档、调试直接设定转化率不发）。change = {"old_sub_rank", "new_sub_rank",
+## "before", "after"}，before / after 是突破前后的三项上限 {"guard", "vitality", "lingji"}（含天赋与装备）。
+signal broke_through(change: Dictionary)
 
 ## 2：转化率改为整数基点（A2，规格书 K3）
 ## 3：炼化上限 refine_cap 与“接不住不开始”、凝聚、飞行收支、瞬时额度（B1）
-const RULE_VERSION := 3
+## 4：三项上限按小境界跳变、突破回满、灵机自行恢复、90%→99%（ADR 0022）
+const RULE_VERSION := 4
 ## 转化率的整数精度：10000 基点 = 100%
 const BP_SCALE := 10000
 
@@ -43,18 +51,90 @@ func _equipped(inv: Inventory, key: String) -> bool:
 	return inv.equip.has(kind) and (inv.equip[kind] as ItemContainer).count(item) > 0
 
 
-func _guard_params(inv: Inventory) -> Dictionary:
-	var p: Dictionary = params.get("guard", {}).duplicate()
-	if _equipped(inv, "robe"):
+# ---- 突破成长（stages） ----
+
+## 某境界某小境界的成长条目；没有时返回空字典。
+func stage(realm_id: String, sub_rank: int) -> Dictionary:
+	for s: Dictionary in params.get("stages", []):
+		if str(s.get("realm", "")) == realm_id and int(s.get("sub_rank", 0)) == sub_rank:
+			return s
+	return {}
+
+
+## 转化率基点 bp 所在的成长条目（门槛按整数基点比较，8999 仍是初期）。
+func stage_at(bp: int) -> Dictionary:
+	return stage(str(realm.get("id", "")), sub_rank_for_bp(bp))
+
+
+## bp 在它那一段里走了多少（0–1）：段的起点是本小境界门槛，终点是下一小境界门槛（最后一段到 100%）。
+## bp 可带小数（取一个基点的中点价钱时用），属于哪一段只看整数部分。
+func _stage_ratio(bp: float) -> float:
+	var sub := sub_rank_for_bp(floori(bp + 1e-6))
+	var from := 0
+	var to := BP_SCALE
+	for s: Dictionary in realm.get("sub_ranks", []):
+		if not s.has("progress_min"):
+			continue
+		var at := bp_of_threshold(float(s["progress_min"]))
+		if int(s["sub_rank"]) == sub:
+			from = at
+		elif int(s["sub_rank"]) > sub:
+			to = mini(to, at)
+	return clampf((bp - from) / maxf(1.0, to - from), 0.0, 1.0)
+
+
+## 段内取值：curve = [起点值, 终点值]。
+func _stage_value(key: String, bp: float) -> float:
+	var curve: Array = stage_at(floori(bp + 1e-6)).get(key, [])
+	return lerpf(float(curve[0]), float(curve[1]), _stage_ratio(bp)) if curve.size() == 2 else 0.0
+
+
+## 护体 / 体魄的参数：上限取该条目，恢复速度与受损降幅随上限同比放大（以第一条为基准），所以各境界回满用时相同。
+func _layer_params(key: String, max_key: String, st: Dictionary) -> Dictionary:
+	var p: Dictionary = params.get(key, {}).duplicate()
+	var top := float(st.get(max_key, 0.0))
+	var first: Dictionary = params.get("stages", [{}])[0]
+	var k := top / maxf(1.0, float(first.get(max_key, top)))
+	p["max"] = top
+	p["regen_per_s"] = float(p.get("regen_per_s", 0.0)) * k
+	p["hurt_drop"] = float(p.get("hurt_drop", 0.0)) * k
+	return p
+
+
+func _guard_params(robe: bool, st: Dictionary) -> Dictionary:
+	var p := _layer_params("guard", "guard_max", st)
+	if robe:
 		p.max += float(params.loadout.guard_bonus)
 	return p
 
 
+func _body_params(ids: Array, belt: bool, st: Dictionary) -> Dictionary:
+	var p := _layer_params("vitality", "vitality_max", st)
+	if params.has("origin"):
+		p["max"] = roundf(float(p["max"]) * OriginPlan.factor(ids, params.origin.rates, ["strong", "frail"]))
+	if belt:
+		p.max += float(params.loadout.body_bonus)
+	return p
+
+
+## 按当前境界、天赋、装备重算护体与体魄上限（穿脱护具、境界变化后调用）；当前值超出时收到上限。
 func sync_gear() -> void:
-	vitals.guard_params = _guard_params(inventory)
-	vitals.body_params = _body_params(origin, inventory)
+	var st := stage_at(conversion_bp)
+	vitals.guard_params = _guard_params(_equipped(inventory, "robe"), st)
+	vitals.body_params = _body_params(origin, _equipped(inventory, "belt"), st)
 	guard = minf(guard, max_guard())
 	vitality = minf(vitality, max_vitality())
+
+
+## 当前境界在 stages 里的次序（第一条 0，最后一条 1），界面用它决定状态条多长。
+func growth_ratio() -> float:
+	var all: Array = params.get("stages", [])
+	return float(all.find(stage_at(conversion_bp))) / maxf(1.0, all.size() - 1)
+
+
+## 三项上限的当前值（含天赋与装备）。
+func maxes() -> Dictionary:
+	return {"guard": max_guard(), "vitality": max_vitality(), "lingji": capacity()}
 
 
 func scan_scale() -> float:
@@ -85,22 +165,13 @@ func take_pill(src: ItemContainer, i: int) -> String:
 var origin: Array = ["plain", "unknown"]
 
 
-func _body_params(ids: Array, inv: Inventory = null) -> Dictionary:
-	var p: Dictionary = params.get("vitality", {}).duplicate()
-	if params.has("origin"):
-		p["max"] = roundf(float(p["max"]) * OriginPlan.factor(ids, params.origin.rates, ["strong", "frail"]))
-	if _equipped(inv, "belt"):
-		p.max += float(params.loadout.body_bonus)
-	return p
-
-
 func start_as(ids: Array) -> String:
 	var err := OriginPlan.check(ids, params.origin)
 	if err != "":
 		return err
 	reset()
 	origin = ids.duplicate()
-	vitals.body_params = _body_params(ids)
+	sync_gear()
 	vitals.reset()
 	return ""
 
@@ -136,14 +207,19 @@ var inventory: Inventory
 var refine_left := -1.0
 ## 当前这枚灵石还要凝聚多少秒；< 0 表示没有在凝聚（不存档：完成时才扣灵机，中断不扣）
 var condense_left := -1.0
+## 正在炼化的物品条目与正在凝聚的物品 id：计时只对这一种有效，换了品级就从头计时（审查 0048 F1）
+var _refining: Dictionary = {}
+var _condensing := ""
 ## 瞬时额度（采集立刻处理的格数，随角色档保存）
 var quota := BurstQuota.new()
 ## 允许接收灵机的容器（先补自身，再按顺序补这些）。首版为空，储能法器以后登记进来
 var lingji_sinks: Array[LingjiSink] = []
-## 修炼的进度时间：每秒累积 lingji_per_s，够买下一个基点才扣灵机（不存档，停下即清零）
+## 修炼的进度时间：每秒累积 convert_per_s，够买下一个基点才扣灵机（不存档，停下即清零）
 var _convert_credit := 0.0
 ## 累计统计（界面与测试用）
 var absorbed_total := 0.0
+## 自行恢复的累计（不含主动纳灵）
+var recovered_total := 0.0
 var refined_total := 0.0
 var invested_total := 0.0
 var spent_total := 0.0
@@ -167,7 +243,6 @@ static func from_data(data: WorldData, params_id: String = "cultivation.tuifan",
 	c.params = data.entry(params_id)
 	c.realm = data.entry(str(c.params.get("realm", "")))
 	c.rank = p_rank if p_rank != null else RankValue.new()
-	c.vitals = Vitals.from_params(c.params.get("guard", {}), c.params.get("vitality", {}))
 	c.quota = BurstQuota.from_params(c.params.get("gather_quota", {}))
 	c.inventory = Inventory.from_data(data)
 	c.reset()
@@ -183,24 +258,26 @@ func problems() -> PackedStringArray:
 		out.append("修行参数指向的境界不存在")
 	if inventory != null:
 		out.append_array(inventory.problems())
-	for k: String in ["start_conversion", "stage_cap", "capacity", "absorb", "refine", "convert", "guard", "vitality", "knockout",
+	for k: String in ["start_conversion", "stage_cap", "stages", "recover", "absorb", "refine", "guard", "vitality", "knockout",
 			"flight", "gather_quota"]:
 		if not params.has(k):
 			out.append("修行参数缺少 %s" % k)
+	for s: Dictionary in realm.get("sub_ranks", []):
+		if stage(str(realm.get("id", "")), int(s.get("sub_rank", 0))).is_empty():
+			out.append("修行参数 stages 缺少小境界 %d" % int(s.get("sub_rank", 0)))
 	return out
 
 
 ## 回到开局状态（新角色）。
 func reset() -> void:
 	refine_stones = false
-	vitals.guard_params = _guard_params(null)
 	origin = ["plain", "unknown"]
-	vitals.body_params = _body_params(origin)
 	load_epoch += 1
 	conversion_bp = start_bp()
-	vitals.reset()
 	if inventory != null:
 		inventory.reset()
+	sync_gear()
+	vitals.reset()
 	refine_left = -1.0
 	condense_left = -1.0
 	_convert_credit = 0.0
@@ -253,23 +330,12 @@ func bp_price(bp: int) -> float:
 
 # ---- 参数 ----
 
-## 分段线性取值：curve = {"at": [x0, x1, ...], "value": [y0, y1, ...]}，两端外取端点值。
-static func curve_value(curve: Dictionary, x: float) -> float:
-	var xs: Array = curve.get("at", [])
-	var ys: Array = curve.get("value", [])
-	if xs.is_empty() or xs.size() != ys.size():
-		return 0.0
-	if x <= float(xs[0]):
-		return float(ys[0])
-	for i in range(1, xs.size()):
-		if x <= float(xs[i]):
-			var t := (x - float(xs[i - 1])) / maxf(1e-9, float(xs[i]) - float(xs[i - 1]))
-			return lerpf(float(ys[i - 1]), float(ys[i]), t)
-	return float(ys[-1])
-
-
 func capacity() -> float:
-	return curve_value(params.get("capacity", {}), conversion)
+	return capacity_at(conversion_bp)
+
+
+func capacity_at(bp: int) -> float:
+	return _stage_value("capacity", bp)
 
 
 func max_vitality() -> float:
@@ -281,7 +347,7 @@ func max_guard() -> float:
 
 
 func stage_cap() -> float:
-	return float(params.get("stage_cap", 0.9))
+	return float(params.get("stage_cap", 0.99))
 
 
 func at_cap() -> bool:
@@ -295,7 +361,7 @@ func can_convert() -> bool:
 
 ## 转化率在 c 时，再提升 1 个百分点要多少灵机。
 func cost_per_percent(c: float) -> float:
-	return curve_value(params.get("convert", {}).get("cost_per_percent", {}), c)
+	return _stage_value("cost_per_percent", c * BP_SCALE)
 
 
 ## 从转化率 a 推进到 b 需要的灵机总量（对每百分点价钱积分）。
@@ -310,12 +376,27 @@ func lingji_between(a: float, b: float) -> float:
 	return total
 
 
-## 纳灵速度：基准浓度（base_per_s × 星球的 base_scale，见 draft-data/aura.json）+ 局部来源（每格灵石脉 per_vein_per_s，
-## 最多计 max_veins 格）。主动纳灵与飞行中的被动纳灵用同一个速度。
-func absorb_rate(veins: int, base_scale: float = 1.0) -> float:
+func _vein_count(veins: int) -> int:
+	return clampi(veins, 0, int(params.get("absorb", {}).get("max_veins", 0)))
+
+
+## 当地浓度下抵扣飞行消耗的速度：基准（base_per_s × 星球的 base_scale，见 draft-data/aura.json）+ 每格灵石脉
+## per_vein_per_s（最多计 max_veins 格）。只给 FlightRule 用，不入账，也不随境界变化。
+func ambient_rate(veins: int, base_scale: float = 1.0) -> float:
 	var a: Dictionary = params.get("absorb", {})
-	var n := clampi(veins, 0, int(a.get("max_veins", 0)))
-	return float(a.get("base_per_s", 0.0)) * maxf(0.0, base_scale) + float(a.get("per_vein_per_s", 0.0)) * n
+	return float(a.get("base_per_s", 0.0)) * maxf(0.0, base_scale) + float(a.get("per_vein_per_s", 0.0)) * _vein_count(veins)
+
+
+## 自行恢复速度：从空到满 recover.idle_full_s 秒（最低浓度下），随上限一起涨。cap < 0 时用当前上限。
+func idle_rate(base_scale: float = 1.0, cap: float = -1.0) -> float:
+	return (capacity() if cap < 0.0 else cap) / maxf(0.001, float(params.recover.idle_full_s)) * maxf(0.0, base_scale)
+
+
+## 主动纳灵速度（已含自行恢复，不再另加）：从空到满 recover.absorb_full_s 秒，附近灵石脉计满 max_veins 格时再加 vein_bonus 倍。
+func absorb_rate(veins: int, base_scale: float = 1.0, cap: float = -1.0) -> float:
+	var near := float(_vein_count(veins)) / maxf(1.0, float(params.absorb.max_veins))
+	return (capacity() if cap < 0.0 else cap) / maxf(0.001, float(params.recover.absorb_full_s)) \
+		* (maxf(0.0, base_scale) + float(params.recover.vein_bonus) * near)
 
 
 func absorb_radius() -> int:
@@ -369,6 +450,22 @@ func flight_params(accelerating: bool = false) -> Dictionary:
 	if accelerating and _equipped(inventory, "boots"):
 		f.boost_cost_per_s = float(f.boost_cost_per_s) * float(params.loadout.accel_cost_scale)
 	return f
+
+
+## 可炼化也可凝聚的灵石，按位格从低到高（界面切换品级用）。
+static func stone_grades(items: Array) -> PackedStringArray:
+	var found: Array[Dictionary] = []
+	for it: Dictionary in items:
+		if str(it.get("category", "")) == "lingshi" and it.has("condense") and it.has("refine_yield"):
+			found.append(it)
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ra := item_rank(a)
+		var rb := item_rank(b)
+		return ra.sub_rank < rb.sub_rank if ra.rank == rb.rank else ra.rank < rb.rank)
+	var out: PackedStringArray = []
+	for it in found:
+		out.append(str(it["id"]))
+	return out
 
 
 func refine_seconds() -> float:
@@ -492,6 +589,26 @@ func absorb(dt: float, veins: int, base_scale: float = 1.0) -> float:
 	return g
 
 
+## 自行恢复 dt 秒，返回实际恢复的灵机。能不能恢复由 Actor.can_recover 判断。
+## 炼化期间只填没有预留的部分，不挤掉这块灵石所得的位置（审查 0048 F2）。
+func recover(dt: float, base_scale: float = 1.0) -> float:
+	var free := maxf(0.0, capacity() - refine_reserve() - lingji)
+	var g := gain(minf(idle_rate(base_scale) * maxf(0.0, dt), free))
+	recovered_total += g
+	return g
+
+
+## 正在炼化的这块灵石要在自身灵机里预留多少：整块所得减去容器接得住的部分。没有在炼化时为 0，
+## 所以完成、取消、重伤、读档都自动释放。
+func refine_reserve() -> float:
+	if refine_left < 0.0:
+		return 0.0
+	var r := refine_gain(_refining)
+	for s in lingji_sinks:
+		r -= maxf(0.0, s.room())
+	return maxf(0.0, r)
+
+
 ## 这块物品现在为什么不能炼化："" 表示可以；"no_item" 没有、"rank" 大位格高于自身、"lingji_full" 接不住整块所得。
 func refine_block_reason(item: Dictionary) -> String:
 	if item_count(str(item.get("id", ""))) <= 0:
@@ -505,6 +622,7 @@ func refine_block_reason(item: Dictionary) -> String:
 
 
 ## 炼化 dt 秒（按住炼化键时每帧调用）。没有灵石、位格不够、灵机接不住整块所得时不开始（B1：不再炼掉整块只收一部分）。
+## 中途换成另一种物品时，原来的进度作废，从头计时。
 ## 返回本次完成的一块所得灵机（没有完成时为 0）。灵机不在库存事务里，有事务在进行时原地等待（审查 0041 F1）。
 func refine_step(dt: float, item: Dictionary) -> float:
 	if InventoryTx.busy():
@@ -513,8 +631,9 @@ func refine_step(dt: float, item: Dictionary) -> float:
 	if refine_block_reason(item) != "":
 		refine_left = -1.0
 		return 0.0
-	if refine_left < 0.0:
+	if refine_left < 0.0 or str(_refining.get("id", "")) != id:
 		refine_left = refine_seconds()
+		_refining = item
 	refine_left -= dt
 	if refine_left > 0.0:
 		return 0.0
@@ -540,7 +659,7 @@ func condense_block_reason(item: Dictionary) -> String:
 	return ""
 
 
-## 凝聚 dt 秒（按住凝聚键时每帧调用）。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
+## 凝聚 dt 秒（按住凝聚键时每帧调用）。中途换成另一种时从头计时。完成时一次提交：扣灵机、入包；做不了时不开始，中途停下不扣。
 ## 返回本步凝出的枚数（0 或 1）。有事务在进行时原地等待，同 refine_step。
 func condense_step(dt: float, item: Dictionary) -> int:
 	if InventoryTx.busy():
@@ -548,15 +667,17 @@ func condense_step(dt: float, item: Dictionary) -> int:
 	if condense_block_reason(item) != "":
 		condense_left = -1.0
 		return 0
-	if condense_left < 0.0:
+	var id := str(item.get("id", ""))
+	if condense_left < 0.0 or _condensing != id:
 		condense_left = condense_seconds(item)
+		_condensing = id
 	condense_left -= dt
 	if condense_left > 0.0:
 		return 0
 	condense_left = -1.0
 	var cost := condense_cost(item)
 	# 上面已确认付得起、放得下：先入包再扣费，入包失败就不扣
-	if add_item(str(item.get("id", "")), 1) > 0:
+	if add_item(id, 1) > 0:
 		return 0
 	pay(cost)
 	condensed_spent_total += cost
@@ -573,14 +694,15 @@ func cancel_refine() -> void:
 
 
 ## 把灵机投入转化率 dt 秒（按住修炼键时每帧调用）。返回本步买下的基点数。
-## 每秒积累 lingji_per_s 的进度时间，够买下一个基点且灵机足够时才扣灵机、加一基点（整基点，无残差）。
+## 每秒积累 convert_per_s 的进度时间，够买下一个基点且灵机足够时才扣灵机、加一基点（整基点，无残差）。
+## 每买一个基点都核对门槛：跨过小境界就在门槛上突破并停下，不会带着旧上限继续买（ADR 0022）。
 func convert_step(dt: float) -> int:
 	if at_cap():
 		_convert_credit = 0.0
 		return 0
 	var price := bp_price(conversion_bp)
 	var rate := OriginPlan.factor(origin, params.origin.rates, ["clear", "late"]) if params.has("origin") else 1.0
-	_convert_credit += rate * float(params.get("convert", {}).get("lingji_per_s", 0.0)) * maxf(0.0, dt)
+	_convert_credit += rate * float(stage_at(conversion_bp).get("convert_per_s", 0.0)) * maxf(0.0, dt)
 	var bought := 0
 	while conversion_bp < stage_cap_bp() and price > 0.0 and _convert_credit + 1e-9 >= price and lingji + 1e-6 >= price:
 		_convert_credit -= price
@@ -588,22 +710,38 @@ func convert_step(dt: float) -> int:
 		invested_total += price
 		conversion_bp += 1
 		bought += 1
+		if rank != null and sub_rank_for_bp(conversion_bp) != rank.sub_rank:
+			_break_through()
+			return bought
 		price = bp_price(conversion_bp)
 	# 灵机不够时不囤积进度时间，免得之后一帧连买很多
 	if lingji + 1e-6 < price or at_cap():
 		_convert_credit = 0.0
 	else:
 		_convert_credit = minf(_convert_credit, price)
-	if bought > 0:
-		_update_rank()
 	return bought
+
+
+## 突破：境界与三项上限跳变，三条全部回满（作者 2026-12-22 定），护体重构与受伤降速清除。
+func _break_through() -> void:
+	# 突破前的上限按上一个基点取：conversion_bp 已经在门槛上，灵机上限会算成新一段的
+	var before := {"guard": max_guard(), "vitality": max_vitality(), "lingji": capacity_at(conversion_bp - 1)}
+	var old := rank.sub_rank
+	_convert_credit = 0.0
+	_update_rank()
+	lingji = capacity()
+	vitals.reset()
+	broke_through.emit({"old_sub_rank": old, "new_sub_rank": rank.sub_rank, "before": before, "after": maxes()})
 
 
 func cancel_convert() -> void:
 	_convert_credit = 0.0
 
 
-func _update_rank() -> void:
+## 按转化率更新小境界与护体、体魄上限。sync_layers = false：上限已由调用方写好（读档时储物还没换成新的）。
+func _update_rank(sync_layers: bool = true) -> void:
+	if sync_layers:
+		sync_gear()
 	if rank == null:
 		return
 	var new_sub := sub_rank_for_bp(conversion_bp)
@@ -705,6 +843,8 @@ func to_dict() -> Dictionary:
 ## 读档或重置（换了一个角色状态）的次数。化尘队列登记作业时记下它，退还瞬时额度前核对：
 ## 旧角色的作业不能把额度退给新读入的角色（审查 0014 F3）。不存档。
 var load_epoch := 0
+## 上次读档时超出灵机上限、被收掉的灵机（旧档的上限曲线不同，ADR 0022）。只供界面提示，不存档。
+var load_clipped := 0.0
 
 
 ## 当前版本存档里 cultivation 必须有的字段（审查 0011 F2）。旧版本各自必须有哪些见
@@ -737,11 +877,7 @@ func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = 
 	for k: String in ["lingji", "vitality", "guard"]:
 		if d.has(k) and not (typeof(d[k]) in [TYPE_INT, TYPE_FLOAT]):
 			return "修行状态 %s 不是数" % k
-	var l := float(d.get("lingji", 0.0))
-	var v := float(d.get("vitality", max_vitality()))
-	var g := float(d.get("guard", max_guard()))
-	if not (is_finite(l) and is_finite(v) and is_finite(g)):
-		return "修行状态不是有限数"
+	var bp := clampi(int(bp_raw), start_bp(), stage_cap_bp())
 	var ids: Variant = d.get("origin_v1", ["plain", "unknown"])
 	if not ids is Array:
 		return "出身应为字符串数组"
@@ -755,7 +891,14 @@ func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = 
 	if typeof(d.get("refine_stones", false)) != TYPE_BOOL:
 		return "采集预设格式错误"
 	var gear := incoming if incoming != null else inventory
-	var nv := Vitals.from_params(_guard_params(gear), _body_params(ids, gear))
+	# 三项上限按档里的境界、天赋与装备算，缺护体或体魄时按这份上限补满
+	var st := stage_at(bp)
+	var nv := Vitals.from_params(_guard_params(_equipped(gear, "robe"), st), _body_params(ids, _equipped(gear, "belt"), st))
+	var l := float(d.get("lingji", 0.0))
+	var v := float(d.get("vitality", nv.max_vitality()))
+	var g := float(d.get("guard", nv.max_guard()))
+	if not (is_finite(l) and is_finite(v) and is_finite(g)):
+		return "修行状态不是有限数"
 	nv.vitality = clampf(v, 1.0, nv.max_vitality())
 	nv.guard = clampf(g, 0.0, nv.max_guard())
 	# 受伤计时随档恢复，读档不能跳过降速或重构（审查 0008 F3）
@@ -777,8 +920,9 @@ func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = 
 	vitals.body_params = nv.body_params
 	vitals.guard_params = nv.guard_params
 	refine_stones = d.get("refine_stones", false)
-	conversion_bp = clampi(int(bp_raw), start_bp(), stage_cap_bp())
+	conversion_bp = bp
 	lingji = clampf(l, 0.0, capacity())
+	load_clipped = maxf(0.0, l - capacity())
 	vitals.guard = nv.guard
 	vitals.vitality = nv.vitality
 	vitals.guard_since_hurt = nv.guard_since_hurt
@@ -789,14 +933,16 @@ func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = 
 	refine_left = -1.0
 	condense_left = -1.0
 	_convert_credit = 0.0
-	_update_rank()
+	_update_rank(false)
 	return ""
 
 
 ## 黄金用例入口：{"op": ..., ...}
 ##   capacity / cost_per_percent / sub_rank：{"conversion": c}
 ##   lingji_between：{"from": a, "to": b}
-##   absorb_rate：{"veins": n, "base_scale": s（可省，默认 1）}
+##   ambient_rate（飞行抵扣）：{"veins": n, "base_scale": s（可省，默认 1）}
+##   idle_rate / absorb_rate：{"conversion": c, "veins": n, "base_scale": s}，按该转化率的上限算
+##   maxes：{"realm", "sub_rank", "origin": [...], "robe": bool, "belt": bool}（后三项可省）→ 三项上限，灵机为 [段首, 段尾]
 ##   refine_gain：{"refine_yield": y}
 ##   bp_from_fraction：{"conversion": c} → 基点（截断）
 ##   sub_rank_bp：{"bp": n}
@@ -804,15 +950,26 @@ func apply_dict(d: Variant, required: Array[String] = [], incoming: Inventory = 
 func resolve_dict(input: Dictionary) -> Dictionary:
 	match str(input.get("op", "")):
 		"capacity":
-			return {"value": snappedf(curve_value(params["capacity"], float(input["conversion"])), 0.01)}
+			return {"value": snappedf(capacity_at(bp_from_fraction(float(input["conversion"]))), 0.01)}
 		"cost_per_percent":
 			return {"value": snappedf(cost_per_percent(float(input["conversion"])), 0.01)}
 		"sub_rank":
 			return {"value": sub_rank_for(float(input["conversion"]))}
 		"lingji_between":
 			return {"value": snappedf(lingji_between(float(input["from"]), float(input["to"])), 1.0)}
+		"ambient_rate":
+			return {"value": snappedf(ambient_rate(int(input["veins"]), float(input.get("base_scale", 1.0))), 0.001)}
+		"idle_rate":
+			return {"value": snappedf(idle_rate(float(input.get("base_scale", 1.0)), capacity_at(bp_from_fraction(float(input["conversion"])))), 0.001)}
 		"absorb_rate":
-			return {"value": snappedf(absorb_rate(int(input["veins"]), float(input.get("base_scale", 1.0))), 0.001)}
+			return {"value": snappedf(absorb_rate(int(input["veins"]), float(input.get("base_scale", 1.0)),
+				capacity_at(bp_from_fraction(float(input["conversion"])))), 0.001)}
+		"maxes":
+			var st := stage(str(input["realm"]), int(input["sub_rank"]))
+			if st.is_empty():
+				return {"error": "no_stage"}
+			return {"lingji": st["capacity"], "guard": _guard_params(bool(input.get("robe", false)), st)["max"],
+				"vitality": _body_params(input.get("origin", ["plain", "unknown"]), bool(input.get("belt", false)), st)["max"]}
 		"refine_gain":
 			var it := {"refine_yield": input["refine_yield"]}
 			if input.has("refine_cap"):

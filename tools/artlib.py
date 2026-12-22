@@ -19,6 +19,9 @@ WALL_SUFFIX = "@wall"
 MACRO_SUFFIXES = {"@macro2": 2, "@macro3": 3}
 ## 叠加贴片（v1.3）：@blend = 本方块伸入相邻岩层的过渡（64×32，4×2，从上沿进入）；@corner = 内角（64×16，左上、右上、右下、左下）
 OVERLAY_SIZES = {"@blend": (64, 32), "@corner": (64, 16)}
+## 换色分层图（v1.4）：char.<角色>.<动作>@parts，与动作图同尺寸、同不透明区域，只用下面五种纯色标出部位；版式沿用动作图，不单独登记
+PARTS_SUFFIX = "@parts"
+PART_COLORS = {(255, 0, 0): "发", (0, 255, 0): "肤", (0, 0, 255): "衣", (255, 255, 0): "饰", (0, 0, 0): "固定"}
 ## 各类别可用的扩展色组（核心色永远可用）。creature 只开放 palette.json 里 creature 组列出的既有凡俗地形色（v1.2）
 PREFIX_GROUP = {"tile": "terrain", "char": "character", "bg": "backdrop", "creature": "creature"}
 ## 游戏自有数据表（draft-data/）：物品与生灵的 id 在这里，不在设定仓库

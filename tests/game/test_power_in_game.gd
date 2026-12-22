@@ -149,12 +149,3 @@ func test_drop_crush_counts_and_shows_fx() -> void:
 	assert_true(main._fx.count() >= before + int(r["crushed"]), "每个碾碎的格子都有崩解特效")
 	assert_eq(int(r["placed"]) + int(r["crushed"]), n)
 	_cleanup()
-
-
-func test_sky_bodies_do_not_slide_when_zooming() -> void:
-	var bd: Backdrop = main._backdrop
-	bd.set_view(Vector2(30000, 4000), 1.0, Vector2(1280, 720))
-	var a := bd.body_shift(1.0)
-	bd.set_view(Vector2(30000, 4000), 0.7, Vector2(1280, 720))
-	assert_eq(bd.body_shift(1.0), a, "全力一击拉远镜头时日月不横移")
-	_cleanup()

@@ -39,6 +39,8 @@ const WARN := Color("#d9a441")
 
 ## 由 main 设置
 var art: ArtManifest
+## 主角外观（与 PlayerView 共用一份），立像用
+var skin: PlayerSkin
 var session: WorldSession
 var actor: Actor
 var data: WorldData
@@ -439,12 +441,13 @@ func _draw_equip() -> void:
 	_close_button("equip_close")
 	_text(S(Vector2(EQUIP_LEFT_X, EQUIP_TOP - 6)), "衣装", 16, TEXT_DIM)
 	_text(S(Vector2(EQUIP_RIGHT_X, EQUIP_TOP - 6)), "法器", 16, TEXT_DIM)
-	# 立像框原寸 64×80，里面画红绫待机第一帧
+	# 立像框原寸 64×80，里面画主角当前外观的待机第一帧
 	UiDraw.blit(_root, art.texture("ui.portrait_frame"), art.frame_rect("ui.portrait_frame", 0), S(PORTRAIT_TL), SCALE)
-	if art.has("char.player.idle"):
-		var src := art.frame_rect("char.player.idle", 0)
-		UiDraw.blit(_root, art.texture("char.player.idle"), src, S(PORTRAIT_TL + Vector2(4, 10)), SCALE)
-	_text(S(PORTRAIT_TL + Vector2(0, 74)), "红绫", 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 64 * SCALE)
+	var idle := (skin.prefix() if skin != null else "char.player.") + "idle"
+	if art.has(idle):
+		var src := art.frame_rect(idle, 0)
+		UiDraw.blit(_root, skin.texture(idle) if skin != null else art.texture(idle), src, S(PORTRAIT_TL + Vector2(4, 10)), SCALE)
+	_text(S(PORTRAIT_TL + Vector2(0, 74)), Look.outfit_name(skin.look["outfit"]) if skin != null else "红绫", 18, TEXT, HORIZONTAL_ALIGNMENT_CENTER, 64 * SCALE)
 	_text(S(PORTRAIT_TL + Vector2(-8, 98)), rank_text, 16, TEXT_DIM, HORIZONTAL_ALIGNMENT_CENTER, 80 * SCALE)
 	var worn := 0
 	var total := 0

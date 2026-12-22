@@ -179,6 +179,44 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def stage_errors(eid: str, e: dict) -> list[str]:
+    """突破成长（ADR 0022）：境界条目不重复，三项上限逐条变大、段内不回落，每次进入新条目灵机上限跳变；
+    没到 stage_cap 的条目要有价钱与投入速度；自行恢复比主动纳灵慢。"""
+    errors: list[str] = []
+    seen: set = set()
+    prev = None
+    stages = e.get("stages", [])
+    if not stages:
+        errors.append(f"{eid}：缺少 stages")
+    for s in stages:
+        name = f"{eid}：stages {s.get('realm')}/{s.get('sub_rank')}"
+        key = (s.get("realm"), s.get("sub_rank"))
+        if key in seen:
+            errors.append(f"{name} 重复")
+        seen.add(key)
+        cap = s.get("capacity")
+        if not (isinstance(cap, list) and len(cap) == 2 and all(_num(v) and v > 0 for v in cap) and cap[0] <= cap[1]):
+            errors.append(f"{name} 的 capacity 必须是 [段首, 段尾] 两个正数且不回落")
+            continue
+        if not all(_num(s.get(k)) and s[k] > 0 for k in ("vitality_max", "guard_max")):
+            errors.append(f"{name} 的 vitality_max、guard_max 必须是正数")
+            continue
+        if prev and not (cap[0] > prev["capacity"][1] and s["vitality_max"] > prev["vitality_max"] and s["guard_max"] > prev["guard_max"]):
+            errors.append(f"{name} 三项上限都必须高于上一条（突破要跳变增长）")
+        prev = s
+        if "cost_per_percent" in s or "convert_per_s" in s:
+            c = s.get("cost_per_percent")
+            if not (isinstance(c, list) and len(c) == 2 and all(_num(v) and v > 0 for v in c)) or not (_num(s.get("convert_per_s")) and s["convert_per_s"] > 0):
+                errors.append(f"{name} 的 cost_per_percent 与 convert_per_s 要么都写成正数，要么都不写")
+    r = e.get("recover", {})
+    idle, absorb = r.get("idle_full_s"), r.get("absorb_full_s")
+    if not (_num(idle) and _num(absorb) and 0 < absorb < idle):
+        errors.append(f"{eid}：recover 需要 0 < absorb_full_s < idle_full_s（主动纳灵要更快）")
+    if not (_num(r.get("vein_bonus")) and r["vein_bonus"] >= 0):
+        errors.append(f"{eid}：recover.vein_bonus 必须是非负数")
+    return errors
+
+
 def check_b1(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]:
     """B1 飞行与采集：凝聚花费不低于炼回上限、采集预设合法、灵气浓度不低于最低浓度、常速在最低浓度下净零。"""
     errors: list[str] = []
@@ -225,6 +263,7 @@ def check_b1(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list[str]
             for k in ("cruise_speed", "boost_speed", "accel", "boost_accel_mult", "cruise_cost_per_s", "boost_cost_per_s"):
                 if not _num(f.get(k)) or f[k] < 0:
                     errors.append(f"{eid}：flight.{k} 必须是非负数")
+            errors.extend(stage_errors(eid, e))
             q = e.get("gather_quota", {})
             for k in ("max", "regen_per_s", "sustain_per_s"):
                 if not _num(q.get(k)) or q[k] <= 0:

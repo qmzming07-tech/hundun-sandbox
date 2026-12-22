@@ -151,6 +151,14 @@ func seal_band(x: int) -> Vector2i:
 	return Vector2i(_seal_top[wx], _seal_bottom[wx])
 
 
+func column_strata(x: int) -> PackedInt32Array:
+	var wx := shape.wrap_x(x)
+	var s := _surface[wx]
+	return PackedInt32Array([s, _t_sand, s + _sand[wx], _t_shale, s + _shale[wx], _t_basalt,
+		_seal_top[wx], _t_seal, _seal_bottom[wx], _t_basalt,
+		shape.height_cells - int(PARAMS["bedrock_rows"]), _t_seal])
+
+
 func fill_rows(chunk: Chunk, row_start: int, row_end: int) -> void:
 	var x0 := chunk.coord.x * WorldShape.CHUNK_SIZE
 	var y0 := chunk.coord.y * WorldShape.CHUNK_SIZE

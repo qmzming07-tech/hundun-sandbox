@@ -2,7 +2,7 @@ class_name CreationPage
 extends Control
 ## 创角 V1 页面（美术：Codex，docs/art/creation-v1/）。设计尺寸 1536×864，等比适配。
 ## 只管草稿与表现；点数、互斥与一次性奖励仍由 OriginPlan 校验、Cultivation.start_as 发放。
-## 形貌（衣装/发色/肤色/衣色）目前只在本页预览，B3 首版角色档不保存外观。
+## 形貌（衣装/发色/肤色/衣色）由 look() 给出，存进角色档（ADR 0023），只影响画面。
 signal back_requested
 signal next_requested
 
@@ -15,16 +15,11 @@ const BAD := Color("#ffa899")
 const PANEL_TOP := Color("#172a37d3")
 const PANEL_BOTTOM := Color("#101d2cdb")
 const EXCLUSIVE := {"swift": "slow", "slow": "swift", "strong": "frail", "frail": "strong"}
-const ROBES := ["红绫", "月白"]
-## 表现层色板，与 V1 样张一致。0 发色 1 肤色 2 衣色。
-const TONES := [
-	["发色", ["墨黑", "乌青", "霜白", "赤褐", "栗棕", "竹青", "黛紫", "暮金"],
-		["242333", "293956", "d2d4df", "803e37", "744e42", "306061", "5f466e", "b28254"]],
-	["肤色", ["暖玉", "杏仁", "桃白", "蜜糖", "棕麦", "赤陶", "茶褐", "深褐"],
-		["ffba81", "f8cfad", "f5b6a1", "e59e6b", "c38256", "ad6552", "885142", "663f39"]],
-	["衣色", ["月白", "霜蓝", "青瓷", "松石", "竹青", "琥珀", "朱砂", "藕紫"],
-		["ffe4bd", "badbfd", "86ccb5", "4b93a0", "788c57", "e4a759", "cb6155", "a78ac1"]],
-]
+## 三组颜色：[标题, Look 的键, 选项]。色块颜色取 PlayerSkin 的代表色，与穿上后一致
+const TONES := [["发色", "hair", Look.HAIRS], ["肤色", "skin", Look.SKINS], ["衣色", "cloth", Look.CLOTHS]]
+## 人物按 56×56 的整 8 倍画，脚底锚点 (28, 56) 对准石台
+const ACTOR_SCALE := 8
+const ACTOR_FOOT := Vector2(768, 554)
 ## 样张里的 13×13 点阵图标（a 亮金 b 暗金）。
 const ICONS := {
 	"person": [".....aaa.....", "....abbba....", "....abbba....", ".....aba.....", "..aaa...aaa..", ".abbaa.abbaa.", "aabbbbabbbbaa", "..abbbbbba...", "..abbbabba...", "..abbaabba...", ".abbbaabbba..", "aaaaa..aaaaaa"],
@@ -46,8 +41,10 @@ var name_edit := LineEdit.new()
 var next_button: Button
 var _stage := Control.new()
 var _actor := Control.new()
-var _sprite := ImageTexture.new()
-var _robe_images: Array[Image] = []
+var _art := ArtManifest.load_default()
+var _skin := PlayerSkin.new(_art)
+var _cloth_picked := false      # 玩家自己选过衣色后，换衣装不再改它
+var _tone_hint: Label
 var _buttons := {}
 var _tone_buttons: Array = [[], [], []]
 var _tone_names: Array[Label] = []
@@ -72,8 +69,6 @@ func setup(origin_rules: Dictionary) -> void:
 	add_child(_stage)
 	_stage.size = DESIGN
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for i in ROBES.size():
-		_robe_images.append(load(DIR + "role%d.png" % i).get_image())
 	var bg := TextureRect.new()
 	bg.texture = backdrop()
 	bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -114,6 +109,7 @@ func reset() -> void:
 	traits.clear()
 	robe = 0
 	tones = [0, 0, 0]
+	_cloth_picked = false
 	name_edit.text = ""
 	_hover = ""
 	_update()
@@ -125,6 +121,29 @@ func plan() -> Array:
 		if id in traits:
 			ids.append(id)
 	return ids
+
+
+## 要存进角色档的外观（只有 id）。
+func look() -> Dictionary:
+	return {"outfit": Look.OUTFITS[robe][0], "hair": Look.HAIRS[tones[0]][0], "skin": Look.SKINS[tones[1]][0],
+		"cloth": Look.CLOTHS[tones[2]][0]}
+
+
+## 换衣装；没有亲自选过衣色时，衣色跟着这套衣装原本的颜色走。
+func choose_robe(index: int) -> void:
+	robe = index
+	if not _cloth_picked:
+		for n in Look.CLOTHS.size():
+			if Look.CLOTHS[n][0] == PlayerSkin.BASE_CLOTH[Look.OUTFITS[robe][0]]:
+				tones[2] = n
+	_update()
+
+
+func choose_tone(group: int, index: int) -> void:
+	tones[group] = index
+	if group == 2:
+		_cloth_picked = true
+	_update()
 
 
 func error() -> String:
@@ -170,7 +189,7 @@ func _update() -> void:
 	for j in 3:
 		for n in (_tone_buttons[j] as Array).size():
 			(_tone_buttons[j][n] as Button).set_pressed_no_signal(n == tones[j])
-		_tone_names[j].text = TONES[j][1][tones[j]]
+		_tone_names[j].text = TONES[j][2][tones[j]][1]
 	var l := left()
 	_points.text = str(l)
 	_points.add_theme_color_override("font_color", BAD if l < 0 else SEA)
@@ -184,7 +203,8 @@ func _update() -> void:
 		_explain.text = _hover if _hover != "" else describe(OriginPlan.PAST[past])
 	_explain.add_theme_color_override("font_color", BAD if err != "" else Color("#c1d4d6"))
 	_who.text = role_name()
-	_recolor()
+	_skin.set_look(look())
+	_tone_hint.visible = not PlayerSkin.can_recolor(look()["outfit"])
 
 
 ## 说明文字里的数值取自 origin.rates，改数据后自动跟随。
@@ -205,35 +225,6 @@ func describe(id: String) -> String:
 		"walker": return "启程时随身带一盏引灵灯。"
 		"sword": return "预留飞剑预设，剑器需另备（能力待开放）。"
 	return ""
-
-
-# ---------- 人物换色（与样张 creation.js 同一分类规则，仅预览） ----------
-
-func _recolor() -> void:
-	var img: Image = _robe_images[robe].duplicate()
-	var keep := [0, 0, robe]
-	for y in img.get_height():
-		for x in img.get_width():
-			var c := img.get_pixel(x, y)
-			if c.a8 == 0:
-				continue
-			var r := c.r8
-			var g := c.g8
-			var b := c.b8
-			var l := maxi(r, maxi(g, b))
-			var kind := -1
-			if y < 20 and x > 28 and r > b + 45 and g > 90:
-				kind = 1
-			elif y < 22 and b >= r and b < 112 and not (x > 30 and y > 9 and y < 18):
-				kind = 0
-			elif y >= 16 and l > 100 and ((robe == 0 and g > r * 0.66) or (robe == 1 and b >= r)):
-				kind = 2
-			if kind < 0 or tones[kind] == keep[kind]:
-				continue
-			var t := Color(TONES[kind][2][tones[kind]])
-			var a := maxf(0.0, (l - 13) / 85.0) if kind == 0 else l / 245.0
-			img.set_pixel(x, y, Color(minf(1.0, a * t.r), minf(1.0, a * t.g), minf(1.0, a * t.b), c.a))
-	_sprite.set_image(img)
 
 
 # ---------- 构件 ----------
@@ -379,7 +370,8 @@ func _build_look() -> void:
 	shuffle.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	shuffle.add_theme_color_override("font_color", Color("#b4d8d1"))
 	shuffle.pressed.connect(func() -> void:
-		robe = randi() % ROBES.size()
+		robe = randi() % Look.OUTFITS.size()
+		_cloth_picked = true
 		tones = [randi() % 8, randi() % 8, randi() % 8]
 		_update())
 	_sub(p, "姓名", 88)
@@ -401,12 +393,16 @@ func _build_look() -> void:
 		name_edit.text = SURNAMES[randi() % SURNAMES.length()] + GIVEN[randi() % GIVEN.size()]
 		_update())
 	_sub(p, "衣装", 178)
-	for i in ROBES.size():
+	for i in Look.OUTFITS.size():
 		var b := _button(p, "", Rect2(28 + i * 190, 208, 180, 74), 20)
-		var tag := _label(b, ROBES[i], Vector2(84, 22), 20, TEXT)
+		var tag := _label(b, Look.OUTFITS[i][1], Vector2(84, 22), 20, TEXT)
 		tag.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 		var icon := TextureRect.new()
-		icon.texture = load(DIR + "role%d.png" % i)
+		var head := AtlasTexture.new()      # 待机首帧的头肩，整 2 倍
+		var idle := PlayerSkin.prefix_of(Look.OUTFITS[i][0]) + "idle"
+		head.atlas = _art.texture(idle)
+		head.region = Rect2(12, 5, 33, 33)
+		icon.texture = head
 		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon.stretch_mode = TextureRect.STRETCH_SCALE
 		icon.position = Vector2(8, 4)
@@ -414,9 +410,7 @@ func _build_look() -> void:
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(icon)
 		b.pressed.connect(func() -> void:
-			robe = i
-			tones[2] = i
-			_update())
+			choose_robe(i))
 		_robe_buttons.append(b)
 	for j in 3:
 		var y := 296.0 + j * 84
@@ -432,8 +426,8 @@ func _build_look() -> void:
 			b.focus_mode = Control.FOCUS_NONE
 			b.position = Vector2(28 + n * 46.3, y + 32)
 			b.size = Vector2(36, 33)
-			b.tooltip_text = TONES[j][1][n]
-			var tone := Color(TONES[j][2][n])
+			b.tooltip_text = TONES[j][2][n][1]
+			var tone := Color(PlayerSkin.TONES[TONES[j][1]][TONES[j][2][n][0]])
 			b.add_theme_stylebox_override("normal", _style(tone, Color("#162330"), 3))
 			b.add_theme_stylebox_override("hover", _style(tone.lightened(0.15), Color("#ffdb9d"), 2))
 			b.add_theme_stylebox_override("pressed", _style(tone, Color("#ffe4aa"), 3))
@@ -443,10 +437,10 @@ func _build_look() -> void:
 					var c := b.size / 2
 					b.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6, 0), c + Vector2(0, 6), c + Vector2(-6, 0)]), Color("#fff4cf")))
 			b.pressed.connect(func() -> void:
-				tones[j] = n
-				_update())
+				choose_tone(j, n))
 			p.add_child(b)
 			_tone_buttons[j].append(b)
+	_tone_hint = _label(p, "换色图绘制中，选择会先存下", Vector2(104, 467), 14, Color("#adbdc3"))
 
 
 func _option_button(p: Control, id: String, rect: Rect2, group: String, index: int) -> void:
@@ -579,7 +573,10 @@ func _draw_actor() -> void:
 	_ellipse(Vector2(x, 556), Vector2(99, 12), Color("#141522a6"), true)
 	_ellipse(Vector2(x, 554), Vector2(108 + pulse * 26, 12), Color("#e4d898aa"), false)
 	_ellipse(Vector2(x, 554), Vector2(122 + pulse * 26, 16), Color("#ffe2a684"), false)
-	_actor.draw_texture_rect(_sprite, Rect2(572, 169 + roundf(sin(tm * 1.7) * 4), 392, 392), false)
+	var idle := _skin.prefix() + "idle"
+	var frame := int(tm * _art.fps(idle)) % _art.frame_count(idle)
+	var box := Vector2(_art.frame_size(idle)) * ACTOR_SCALE
+	_actor.draw_texture_rect_region(_skin.texture(idle), Rect2(ACTOR_FOOT - Vector2(box.x / 2, box.y), box), _art.frame_rect(idle, frame))
 
 
 func _ellipse(center: Vector2, radius: Vector2, color: Color, filled: bool) -> void:

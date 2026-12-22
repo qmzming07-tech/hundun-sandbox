@@ -44,6 +44,24 @@ func test_confirmation_keeps_draft_and_grants_once() -> void:
 	_cleanup()
 
 
+func test_chosen_look_enters_game_and_survives_reload() -> void:
+	main._show_start_screen()
+	var screen: StartScreen = main._start_screen
+	screen._creation.choose_robe(1)
+	screen._creation.choose_tone(0, 2)
+	var look := screen.look()
+	screen.chosen.emit("", "月下人", "", 123)
+	assert_eq(main._start_screen, null)
+	assert_eq(main.character_look, look)
+	assert_eq(main._player_view._prefix(), "char.player_yuebai.")
+	assert_true(main._inv_panel.skin == main._player_view.skin, "背包立像与主角同一份外观")
+	main._wear(Look.DEFAULT)
+	assert_true(main._load_game())
+	assert_eq(main.character_look, look, "读档换回存下的外观")
+	assert_eq(main._player_view.skin.look, look)
+	_cleanup()
+
+
 func test_t11_cross_world_and_same_name_actor() -> void:
 	var cid: String = main.character_id
 	var wid: String = main.world_id

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bxa32t64mq2qw"
-path="res://.godot/imported/role0.png-bc2022aca912995ab1cdaabd6f85f8fd.ctex"
+uid="uid://cc635jpo6a2se"
+path="res://.godot/imported/char.player_yuebai.jump@parts.png-46dcd2ec97b417900a224b31ab325f47.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/creation/role0.png"
-dest_files=["res://.godot/imported/role0.png-bc2022aca912995ab1cdaabd6f85f8fd.ctex"]
+source_file="res://assets/game/char.player_yuebai.jump@parts.png"
+dest_files=["res://.godot/imported/char.player_yuebai.jump@parts.png-46dcd2ec97b417900a224b31ab325f47.ctex"]
 
 [params]
 

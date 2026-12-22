@@ -8,16 +8,21 @@
       "canon": "game_only",
       "realm": "realm.tuifan",
       "start_conversion": 0.5,
-      "stage_cap": 0.9,
-      "capacity": {"at": [0.5, 0.9], "value": [120, 600]},
+      "stage_cap": 0.99,
+      "stages": [
+        {"realm": "realm.tuifan", "sub_rank": 1, "capacity": [120, 240], "vitality_max": 100, "guard_max": 80, "cost_per_percent": [30, 90], "convert_per_s": 8},
+        {"realm": "realm.tuifan", "sub_rank": 2, "capacity": [600, 900], "vitality_max": 250, "guard_max": 200, "cost_per_percent": [1000, 1667], "convert_per_s": 30},
+        {"realm": "realm.tuifan", "sub_rank": 3, "capacity": [1800, 1800], "vitality_max": 600, "guard_max": 500},
+        {"realm": "realm.ningzhen", "sub_rank": 1, "capacity": [30000, 30000], "vitality_max": 10000, "guard_max": 8000}
+      ],
+      "recover": {"idle_full_s": 180, "absorb_full_s": 60, "vein_bonus": 1.0},
       "start_lingji": 40,
       "absorb": {"base_per_s": 0.5, "per_vein_per_s": 0.06, "radius": 8, "max_veins": 40},
       "refine": {"efficiency": 0.5, "seconds": 1.2},
       "flight": {"cruise_speed": 30, "boost_speed": 100, "accel": 220, "boost_accel_mult": 3, "cruise_cost_per_s": 0.5, "boost_cost_per_s": 3},
       "gather_quota": {"max": 24, "regen_per_s": 4, "sustain_per_s": 8},
-      "convert": {"lingji_per_s": 8, "cost_per_percent": {"at": [0.5, 0.9], "value": [30, 90]}},
-      "guard": {"max": 80, "regen_per_s": 6, "hurt_drop": 3, "hurt_delay": 2, "rebuild_s": 5, "rebuild_ratio": 0.3},
-      "vitality": {"max": 100, "regen_per_s": 4, "hurt_drop": 3.5, "regen_delay": 4},
+      "guard": {"regen_per_s": 6, "hurt_drop": 3, "hurt_delay": 2, "rebuild_s": 5, "rebuild_ratio": 0.3},
+      "vitality": {"regen_per_s": 4, "hurt_drop": 3.5, "regen_delay": 4},
       "knockout": {"lingji_keep": 0.5},
       "loadout": {
         "robe": "item.xingyun_robe", "guard_bonus": 16,
@@ -37,7 +42,7 @@
         "rates": {"clear": 1.15, "late": 0.9, "strong": 1.2, "frail": 0.85, "swift": 1.25, "slow": 0.8, "sense": 3},
         "bridge": "tile.ruin_brick", "lamp": "item.spirit_lamp"
       },
-      "note": "全部为暂定参数。转化率 50%→90% 共需约 2400 灵机；荒星纳灵极慢（原作：灵机匮乏），主要靠炼化灵石。stage_cap 为阶段 3 上限，90% 以后（至 99% 与一点真）在阶段 4 开放。guard（护体）与 vitality（体魄）按规格书 v0.9 第 2 章试用值：护体 2 秒、重构 5 秒回 30%、体魄 4 秒独立计时；恢复速度与受损后降幅为 Claude 提案，试玩再调。flight（B1，规格书第 2 章）：常速每秒耗 cruise_cost_per_s；飞行时被动纳灵只抵飞行消耗、不入账，最低浓度（aura.base_scale = 1）下被动纳灵正好等于常速消耗，所以常速净零；高速另耗 boost_cost_per_s，付不起这一步就降回常速；施法另扣。gather_quota（瞬时额度）：采集可立刻处理 max 格，按世界时间每秒回 regen_per_s，用尽后按每秒 sustain_per_s 格持续处理；随角色档保存，开关面板、读档都不刷新。B1 数值为 Claude 试算。"
+      "note": "全部为暂定参数。stages（突破成长，ADR 0022，作者 2026-12-22 定）：每个小境界一行，灵机上限在段内从 capacity[0] 线性涨到 capacity[1]，体魄、护体上限为定值，进入下一行即跳变；凝真一行是作者定的下限，跃迁流程在 D1。cost_per_percent 为段内每 1% 的灵机价钱（起点→终点），convert_per_s 为修炼每秒投入。50%→90% 约 2400 灵机，90%→99% 约 12000（作者 2026-12-22 同意）。stage_cap 99%：外物积累止于此，之后要一点真（D1）。recover：灵机自行恢复，从空到满 idle_full_s 秒；主动纳灵 absorb_full_s 秒，附近灵石脉计满 max_veins 格时再加 vein_bonus 倍。absorb.base_per_s / per_vein_per_s 从此只作飞行时抵扣消耗的当地浓度。guard（护体）与 vitality（体魄）按规格书 v0.9 第 2 章试用值：护体 2 秒、重构 5 秒回 30%、体魄 4 秒独立计时；恢复速度与受损后降幅按初期上限写，更高境界随上限同比放大（Claude 提案，试玩再调）。flight（B1，规格书第 2 章）：常速每秒耗 cruise_cost_per_s；飞行时被动纳灵只抵飞行消耗、不入账，最低浓度（aura.base_scale = 1）下被动纳灵正好等于常速消耗，所以常速净零；高速另耗 boost_cost_per_s，付不起这一步就降回常速；施法另扣。gather_quota（瞬时额度）：采集可立刻处理 max 格，按世界时间每秒回 regen_per_s，用尽后按每秒 sustain_per_s 格持续处理；随角色档保存，开关面板、读档都不刷新。B1 数值为 Claude 试算。"
     }
   ]
 }

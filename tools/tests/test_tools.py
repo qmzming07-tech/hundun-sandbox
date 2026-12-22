@@ -17,6 +17,7 @@ import check_assets  # noqa: E402
 import check_draft_data  # noqa: E402
 import check_layers  # noqa: E402
 import check_review_result  # noqa: E402
+import font_charset  # noqa: E402
 import import_art_batch  # noqa: E402
 import make_review_packet  # noqa: E402
 from artlib import hex_to_rgb, load_art_manifest, load_palette, parent_id, pending_ids, world_entries  # noqa: E402
@@ -34,6 +35,22 @@ class TmpDir(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
         return p
+
+
+class FontCharsetTest(unittest.TestCase):
+    def test_only_displayed_strings_count(self):
+        src = 'var a := "灵#机"  # 注释"不算"\npush_error("日志")\nx("""多\n行""", \'引\\\'号\')\n'
+        self.assertEqual(font_charset.han_of(font_charset.gd_strings(src)), set("灵机多行引号"))
+        self.assertEqual(font_charset.json_strings({"note": "说明", "options": {"a": ["澄明", 3]}}), ["澄明"])
+
+    def test_merge_appends_without_reordering(self):
+        self.assertEqual(font_charset.merged("丙甲", list("甲乙丙乙丁")), "丙甲乙丁")
+
+    def test_committed_lists_have_no_duplicates(self):
+        for p in font_charset.FONTS.glob("charset-*.txt"):
+            chars = font_charset.read_list(p)
+            self.assertTrue(chars)
+            self.assertEqual(len(chars), len(set(chars)), p.name)
 
 
 class CheckDraftDataTest(TmpDir):
@@ -427,6 +444,49 @@ class ArtV12Test(TmpDir):
         self.assertTrue(any("空白" in x for x in self.problems(p, m)))
 
 
+class PlayerPartsTest(TmpDir):
+    """换色分层图与月白衣装。"""
+
+    def _write(self, name: str, size, color) -> Path:
+        p = self.tmp / name
+        Image.new("RGBA", size, color).save(p)
+        return p
+
+    def test_parts_must_match_art(self):
+        self._write("char.a.idle.png", (4, 4), (12, 12, 24, 255))
+        good = self._write("char.a.idle@parts.png", (4, 4), (0, 0, 0, 255))
+        self.assertEqual(check_assets.check_file(good, {}, {}).problems, [])
+        for size, color in (((4, 5), (0, 0, 0, 255)), ((4, 4), (0, 0, 0, 0)), ((4, 4), (1, 0, 0, 255))):
+            self._write("char.a.idle@parts.png", size, color)
+            self.assertTrue(check_assets.check_file(good, {}, {}).problems)
+
+    def test_parts_need_art(self):
+        lone = self._write("char.b.idle@parts.png", (4, 4), (0, 0, 0, 255))
+        self.assertTrue(check_assets.check_file(lone, {}, {}).problems)
+
+    def test_yuebai_keeps_face_and_feet(self):
+        """月白每一帧的脸与红绫逐像素相同；站立与跑步的脚底行也相同，跑动才不打滑。"""
+        from tools import gen_player_yuebai as gen
+        for name in gen.ROBE:
+            old = Image.open(gen.SOURCE / f"char.player.{name}.png").convert("RGBA")
+            new = Image.open(gen.SOURCE / f"char.player_yuebai.{name}.png").convert("RGBA")
+            self.assertEqual(old.size, new.size)
+            for i in range(old.width // gen.SIZE):
+                box = (i * gen.SIZE, 0, (i + 1) * gen.SIZE, gen.SIZE)
+                a, b = old.crop(box), new.crop(box)
+                for p in gen.Base(a).face:
+                    self.assertEqual(a.getpixel(p), b.getpixel(p), f"{name} 第 {i} 帧的脸")
+                if name in ("idle", "walk", "run", "turn", "cast", "lift", "guard", "hurt"):
+                    row = (0, 53, gen.SIZE, gen.SIZE)
+                    self.assertEqual(a.crop(row).tobytes(), b.crop(row).tobytes(), f"{name} 第 {i} 帧的脚")
+
+    def test_yuebai_files_match_generator(self):
+        from tools import gen_player_yuebai as gen
+        for image, suffix in zip(gen.build("idle"), ("", "@parts")):
+            saved = Image.open(gen.SOURCE / f"char.player_yuebai.idle{suffix}.png")
+            self.assertEqual(saved.tobytes(), image.tobytes())
+
+
 class ImportArtBatchTest(TmpDir):
     def run_import(self, batch: dict, existing: dict) -> tuple[int, dict]:
         man = self.tmp / "manifest.json"
@@ -451,9 +511,12 @@ class ImportArtBatchTest(TmpDir):
         self.assertNotIn("fx.new", assets)
 
     def test_real_batch03_round_trips(self):
-        batch = ROOT / "docs/art/batch-03/manifest.json"
+        # 后来重画的素材以新的交付清单为准（按先后顺序覆盖），其余仍须与第三批一致
+        specs: dict = {}
+        for batch in ["docs/art/batch-03/manifest.json", "docs/art/run-v2/manifest.json"]:
+            specs.update(json.loads((ROOT / batch).read_text(encoding="utf-8")))
         assets = load_art_manifest()
-        for aid, spec in json.loads(batch.read_text(encoding="utf-8")).items():
+        for aid, spec in specs.items():
             self.assertEqual(assets[aid], import_art_batch.entry_of(spec), aid)
 
 

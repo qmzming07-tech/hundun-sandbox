@@ -28,9 +28,11 @@ const BREAKTHROUGH_SHAKE := 0.8
 const BREAKTHROUGH_HITSTOP := 0.18
 const BREAKTHROUGH_ZOOM := 0.6
 const BREAKTHROUGH_ZOOM_HOLD := 0.9
-const BREAKTHROUGH_BANNER := 3.0
+const BREAKTHROUGH_BANNER := 4.0   # 三行上限要来得及读完
 ## 重要提示（突破、第一次同阶受伤）至少保留多久不被别的提示盖掉（秒）
 const IMPORTANT_MESSAGE_HOLD := 3.0
+## 一条提示显示多久（秒）
+const NOTICE_SECONDS := 4.0
 ## 调试键 F6 一次给多少灵机、多少块灵石
 const DEBUG_LINGJI := 200.0
 const DEBUG_STONES := 5
@@ -62,6 +64,8 @@ var slot := SaveSlot.new()
 var store: SaveStore
 var character_id := ""
 var character_name := CharacterSave.DEFAULT_NAME
+## 当前角色的外观 id（ADR 0023），随角色档保存，只影响画面
+var character_look: Dictionary = Look.DEFAULT.duplicate()
 var world_id := ""
 var world_name := WorldSave.DEFAULT_NAME
 var _start_screen: StartScreen
@@ -80,7 +84,11 @@ var _fx: FxLayer
 var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
+## 灵石品级（按位格从低到高），炼化与凝聚共用当前选中的一级（N 键切换）
+var _stone_ids: PackedStringArray = []
+var _stone_id := STONE_ID
 var _status_hud: StatusHud
+var _notice_hud: NoticeHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
 var _facility_view: FacilityView
@@ -109,11 +117,19 @@ var _place_fail := ""
 var _place_fail_at := -10.0
 var _craft_panel: CraftPanel
 var _inv_panel: InventoryPanel
+var _map_panel: WorldMapPanel
+## 大地图打开时临时收起的界面层，关闭后恢复
+var _hidden_by_map: Array[CanvasLayer] = []
 var _build: BuildMode
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
+## 主提示与剩余秒数；_message_important 为重要提示（金字）
 var _message := ""
 var _message_time := 0.0
+var _message_important := false
+## 次提示：重要提示保留期间来的普通提示显示在它下面一行
+var _minor_message := ""
+var _minor_time := 0.0
 var _last_frame_usec := 0
 var _hover_cell := Vector2i.ZERO
 var _cli := {}
@@ -123,7 +139,7 @@ var _work_usec := 0
 ## 方块序号 -> 化尘时收取的物品 id；能算作灵石脉的方块序号
 var _hurt_flash := 0.0
 var _last_guard_msg_ms := -10000
-## 重要提示还要保留多久（秒）；期间普通提示只打印、不覆盖
+## 重要提示还要保留多久（秒）；期间普通提示改走次提示，不覆盖
 var _message_lock := 0.0
 ## 自动停下的修行（转化率到上限、灵石炼完）：按键松开前不再重新开始，也不再提示
 ## 本次运行是否已经提示过“同阶相争会受伤”
@@ -165,13 +181,14 @@ func _ready() -> void:
 		_fatal("修行参数有误：\n" + "\n".join(cult.problems()))
 		return
 	player = Actor.new("actor.local", rank, cult)
-	player.refine_item = data.entry(STONE_ID)
-	player.condense_item = data.entry(STONE_ID)
+	_stone_ids = cultivation.stone_grades(data.table("items"))
+	_select_stone(STONE_ID)
 	if _cli.has("conversion"):
 		cultivation.set_conversion(float(_cli["conversion"]))
+		cultivation.vitals.reset()
 	if _cli.has("lingji"):
 		cultivation.lingji = clampf(float(_cli["lingji"]), 0.0, cultivation.capacity())
-	cultivation.sub_rank_changed.connect(_on_sub_rank_changed)
+	cultivation.broke_through.connect(_on_broke_through)
 	registry = TileRegistry.from_world_data(data)
 	if not registry.errors.is_empty():
 		_fatal("方块表有误：\n" + "\n".join(registry.errors))
@@ -259,6 +276,8 @@ func _ready() -> void:
 	_cult_hud.visible = not _cli.has("hide_hud")
 	_status_hud = StatusHud.new()
 	_status_hud.art = art
+	var map_colors := MapColors.new(art, registry)
+	_status_hud.colors = map_colors
 	add_child(_status_hud)
 	_status_hud.visible = not _cli.has("hide_hud") and _status_hud.has_art()
 	_cult_hud.compact = _status_hud.has_art()
@@ -266,6 +285,9 @@ func _ready() -> void:
 	if _status_hud.has_art():
 		_hud.visible = false
 	_power_hud.compact = _status_hud.has_art()
+	_notice_hud = NoticeHud.new()
+	add_child(_notice_hud)
+	_notice_hud.visible = not _cli.has("hide_hud")
 	_build = BuildMode.new()
 	add_child(_build)
 	_build.setup(session, player, data, _place_choices, TileSetFactory.TILE_PX)
@@ -275,6 +297,8 @@ func _ready() -> void:
 	_craft_panel.setup(session, player, data)
 	_inv_panel = InventoryPanel.new()
 	_inv_panel.art = art
+	_inv_panel.skin = _player_view.skin
+	_wear(character_look)
 	add_child(_inv_panel)
 	_inv_panel.setup(session, player, data)
 	# 背包开着时世界暂停（作者定），制作要世界时间才推进（审查 0039 F1）：两个面板互斥。
@@ -292,6 +316,12 @@ func _ready() -> void:
 	_craft_panel.cancel_requested.connect(func() -> void:
 		if session.cancel_craft(player):
 			_say("已取消制作，材料未扣"))
+
+	_map_panel = WorldMapPanel.new()
+	_map_panel.art = art
+	_map_panel.colors = map_colors
+	add_child(_map_panel)
+	_map_panel.closed.connect(_on_map_closed)
 
 	if store == null:
 		store = SaveStore.new()
@@ -340,6 +370,8 @@ func _parse_cli() -> void:
 		elif a.begins_with("--capture="):
 			# 连续帧：--capture=目录,起始帧,间隔帧,张数（动态验收用，存完退出）
 			_cli["capture"] = a.trim_prefix("--capture=").split(",")
+		elif a.begins_with("--outfit="):   # 调试：换衣装看效果（hongling / yuebai），不存档
+			_cli["outfit"] = a.trim_prefix("--outfit=")
 		elif a == "--no-creatures":
 			_cli["no_creatures"] = true
 
@@ -457,7 +489,7 @@ func _save_game() -> bool:
 		return false
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
-			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints), "name": character_name}},
+			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints, character_look), "name": character_name}},
 		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones, session.facilities, session.sources), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
@@ -514,6 +546,7 @@ func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
 	player.stop_activity()
 	character_id = cid
 	character_name = cr.name
+	_wear(cr.look)
 	world_id = wid
 	world_name = r.name
 	session.install_grid(r.grid, r.containers, r.drops, r.zones, r.facilities, r.sources)
@@ -529,9 +562,23 @@ func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
 	else:
 		session.put_at_spawn(player)
 	_after_teleport()
+	var notes: PackedStringArray = r.warnings.duplicate()
+	if probe_cult.load_clipped >= 1.0:
+		notes.append("灵机上限已按新的境界成长调整，超出的 %d 点灵机未保留" % floori(probe_cult.load_clipped))
 	_say("已进入：%s · %s（种子 %d）%s" % [character_name, world_name, grid.world_seed,
-		"" if r.warnings.is_empty() else "\n" + "\n".join(r.warnings)])
+		"" if notes.is_empty() else "\n" + "\n".join(notes)])
 	return true
+
+
+## 换上角色的外观。--outfit= 只改画面上的衣装，不进存档。
+func _wear(look: Dictionary) -> void:
+	character_look = look.duplicate()
+	var shown := character_look.duplicate()
+	if _cli.has("outfit"):
+		shown["outfit"] = _cli["outfit"]
+		shown["cloth"] = PlayerSkin.BASE_CLOTH.get(shown["outfit"], shown["cloth"])
+	_player_view.skin.set_look(shown)
+	_player_view.skin.warm()
 
 
 func _show_start_screen() -> void:
@@ -556,7 +603,7 @@ func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int)
 		var book := BlueprintBook.new()
 		OriginPlan.grant(fresh, book)
 		cid = SaveStore.new_id("c")
-		draft = CharacterSave.serialize(cid, new_name, fresh, BehaviorLog.new(), CharacterSave.DEFAULT_DIFFICULTY, 0.0, book)
+		draft = CharacterSave.serialize(cid, new_name, fresh, BehaviorLog.new(), CharacterSave.DEFAULT_DIFFICULTY, 0.0, book, _start_screen.look())
 	if wid == "":
 		if not _load_character_only(cid, draft):
 			_start_screen.fail("角色存档无效，未写入")
@@ -591,20 +638,43 @@ func _load_character_only(cid: String, draft: Variant = null) -> bool:
 	player.blueprints.items = probe_bp.items
 	character_id = cid
 	character_name = cr.name
+	_wear(cr.look)
 	return true
 
 
 # ---- 每帧 ----
 
-## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣与 B3 的重生、采集面板用同一条判定）：
+## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣、大地图与 B3 的重生、采集面板用同一条判定）：
 ## 不推进模拟（敌人、世界时间、采集额度、制作），也不把输入透传给世界。
 func _modal_open() -> bool:
-	return _start_screen != null or _journey != null or bag_open()
+	return _start_screen != null or _journey != null or bag_open() or map_open()
 
 
 ## 第三批 F 组的正式背包 / 岩匣界面是否开着。
 func bag_open() -> bool:
 	return _inv_panel != null and _inv_panel.visible
+
+
+## 大地图（M）是否开着。
+func map_open() -> bool:
+	return _map_panel != null and _map_panel.visible
+
+
+## 打开大地图：世界暂停，其余界面先收起，免得透过半透明底板叠在一起。
+func _open_map() -> void:
+	for l: CanvasLayer in [_status_hud, _power_hud, _cult_hud, _craft_panel, _hud]:
+		if l.visible:
+			_hidden_by_map.append(l)
+			l.visible = false
+	_map_panel.open(grid, body.center())
+
+
+func _on_map_closed() -> void:
+	for l in _hidden_by_map:
+		l.visible = true
+	_hidden_by_map.clear()
+	# 地图上按着的鼠标松开之前，不接收挖掘与放置
+	_clear_strokes()
 
 
 func _physics_process(dt: float) -> void:
@@ -639,6 +709,13 @@ func _process(delta: float) -> void:
 		return
 	if bag_open():
 		_process_bag_open(delta)
+		return
+	if map_open():
+		_run_demo()
+		# 提示先收起、不计时，关地图后接着显示（同背包）
+		_notice_hud.visible = false
+		_map_panel.refresh()
+		_debug_shots()
 		return
 	var now := Time.get_ticks_usec()
 	var t0 := now
@@ -707,19 +784,22 @@ func _process(delta: float) -> void:
 		if autopilot.active:
 			autopilot.record_frame(frame_ms, _work_usec / 1000.0, _renderer.visible_unpainted(), st.pending)
 	_work_usec = 0
-	_message_time -= delta
-	_message_lock = maxf(0.0, _message_lock - delta)
+	_step_notices(delta)
 	_hud.refresh(delta, _hud_lines(st))
-	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
-		_save_screenshot(str(_cli["screenshot"]))
-	if _cli.has("capture"):
-		_capture_frame()
+	_debug_shots()
 
 
 ## 背包开着：世界暂停，只刷新状态区（数值不再变化）、调试演示与截图。
 func _process_bag_open(delta: float) -> void:
 	_run_demo()
 	_refresh_status_hud(delta)
+	# 背包盖住画面中下部：提示先收起、不计时，关背包后接着显示
+	_notice_hud.visible = false
+	_debug_shots()
+
+
+## 调试用：到了指定帧就截图。
+func _debug_shots() -> void:
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
 	if _cli.has("capture"):
@@ -760,6 +840,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("ui_cancel"):
 			_inv_panel.back()
 		return
+	# 大地图开着：M / Esc 关闭，+ / - 缩放；鼠标由地图自己处理，其余输入不透传
+	if map_open():
+		if event.is_action_pressed("world_map") or event.is_action_pressed("ui_cancel"):
+			_map_panel.close()
+		elif event.is_action_pressed("zoom_in"):
+			_map_panel.step_zoom(1)
+		elif event.is_action_pressed("zoom_out"):
+			_map_panel.step_zoom(-1)
+		return
 	if _journey != null and not _journey.retrying_save and session.fallen == null and event.is_action_pressed("ui_cancel"):
 		_close_journey()
 		return
@@ -771,6 +860,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _save_game():
 			_clear_strokes()
 			_show_start_screen()
+		return
+	if event.is_action_pressed("world_map"):
+		_open_map()
 		return
 	if event.is_action_pressed("open_gather") and not _build.active():
 		_open_gather()
@@ -853,6 +945,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_place_index = (_place_index + 1) % _place_choices.size()
 		var item := _place_choices[_place_index]
 		_say("放置：%s（随身 %d）" % [data.text(item), cultivation.item_count(item)])
+	elif event.is_action_pressed("stone_grade"):
+		_select_stone(_stone_ids[(_stone_ids.find(_stone_id) + 1) % _stone_ids.size()])
+		_say("炼化与凝聚：%s（随身 %d，炼化得 %d，凝聚要 %d）" % [data.text(_stone_id), cultivation.item_count(_stone_id),
+			roundi(cultivation.refine_gain(player.refine_item)), roundi(cultivation.condense_cost(player.condense_item))])
 	elif event.is_action_pressed("zoom_in"):
 		_cli.erase("zoom")
 		_zoom_index = mini(_zoom_index + 1, ZOOM_LEVELS.size() - 1)
@@ -900,6 +996,7 @@ func _body_rect() -> Rect2:
 ## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
 ## --demo=build：建造模式矩形预览（材料不够时整批标红）与一块保护区。
 ## --demo=facility：主角右侧放下引灵灯、归息台、岩匣，看设施画法。
+## --demo=map / map_far / map_near：第 20 帧打开大地图，默认档 / 整颗星 / 最大档。
 ## --demo=craft：打开制作面板、放入原料并开始做一件，看面板布局。
 ## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
@@ -936,6 +1033,12 @@ func _run_demo() -> void:
 					if why != "":
 						_say("demo 放置 %s 失败：%s" % [item, why])
 					x += 3
+		"map", "map_far", "map_near":
+			# 大地图：默认档 / 缩到整颗星 / 放到最大（截图用）
+			if f == 20:
+				_open_map()
+				for i in 8 if str(_cli["demo"]) != "map" else 0:
+					_map_panel.step_zoom(-1 if str(_cli["demo"]) == "map_far" else 1)
 		"craft":
 			# B2：打开制作面板并放入原料，看面板布局（截图用）
 			if f == 2:
@@ -1065,17 +1168,19 @@ func _update_cultivation(delta: float) -> void:
 		match str(e["code"]):
 			"need_still":
 				_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
+			"absorb_boosting":
+				_say("高速飞行时不能纳灵，先松开 Shift")
 			"no_item":
-				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(STONE_ID))
+				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(_stone_id))
 			"lingji_full":
-				_say("灵机已满，炼化不进去了")
+				_say(_no_room_text())
 			"at_cap":
-				_say("转化率已到本阶段上限 %d%%（往后到九成九与一点真在阶段 4 开放）" % roundi(cultivation.stage_cap() * 100.0))
+				_say("外物积累已至极限（%s），灵机再多也推不动了，需寻得一点真" % Cultivation.format_bp(cultivation.stage_cap_bp()), IMPORTANT_MESSAGE_HOLD)
 			"no_lingji":
 				_say("没有灵机可以投入转化")
 			"refined":
 				_player_view.attach_fx("fx.refine")
-				_say("炼化一块%s，得灵机 %d" % [data.text(STONE_ID), roundi(float(e["amount"]))])
+				_say("炼化一块%s，得灵机 %d" % [data.text(_stone_id), roundi(float(e["amount"]))])
 			"rank":
 				_say("这块灵石的位格高于你，炼化不了")
 			"condensed":
@@ -1083,11 +1188,11 @@ func _update_cultivation(delta: float) -> void:
 				_player_view.release_fx("fx.condense")
 				_say("凝聚一枚%s，花灵机 %d（按住 Z）" % [data.text(str(e["item"])), roundi(cultivation.condense_cost(player.condense_item))])
 			"condense_no_lingji":
-				_say("灵机不够凝聚%s（要 %d）" % [data.text(STONE_ID), roundi(cultivation.condense_cost(player.condense_item))])
+				_say("灵机不够凝聚%s（要 %d）" % [data.text(_stone_id), roundi(cultivation.condense_cost(player.condense_item))])
 			"condense_bag_full":
 				_say("随身包满了，凝聚的灵石放不下")
 			"condense_rank", "not_condensable":
-				_say("现在的位格凝聚不了%s" % data.text(STONE_ID))
+				_say("现在的位格凝聚不了%s" % data.text(_stone_id))
 
 
 ## 光标处的采集预览，每 0.15 秒或光标换格时刷新一次。
@@ -1101,6 +1206,24 @@ func _update_gather_preview(delta: float) -> void:
 	var p := power.preview(_hover_cell) if show else {}
 	_power_hud.preview_text = power.preview_text_of(p)
 	_preview_routes = p.get("cells_routes", [])
+
+
+func _select_stone(id: String) -> void:
+	_stone_id = id
+	player.refine_item = data.entry(id)
+	player.condense_item = data.entry(id)
+	# 换品级会从头凝聚，凝聚特效也重放
+	if _prev_activity == "condense":
+		_player_view.drop_fx("fx.condense")
+		_prev_activity = ""
+
+
+## 接不住整块灵石时说清楚原因：这一品级本来就超过现在的灵机上限，还是只是余量不够。
+func _no_room_text() -> String:
+	var gain := roundi(cultivation.refine_gain(player.refine_item))
+	if gain > cultivation.capacity() + 1e-6:
+		return "%s一块有灵机 %d，超过现在的灵机上限，还炼化不了（N 键换品级）" % [data.text(_stone_id), gain]
+	return "灵机余量接不住整块%s（要空出 %d），先用掉一些再炼化" % [data.text(_stone_id), gain]
 
 
 func _action_of(a: String) -> String:
@@ -1119,7 +1242,8 @@ func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.guard_rebuilding = cultivation.vitals.rebuilding()
 	_cult_hud.vitality = cultivation.vitality
 	_cult_hud.max_vitality = cultivation.max_vitality()
-	_cult_hud.stones = cultivation.item_count(STONE_ID)
+	_cult_hud.stones = cultivation.item_count(_stone_id)
+	_cult_hud.stone_name = data.text(_stone_id)
 	_cult_hud.activity = activity
 	_cult_hud.refine_progress = 0.0 if cultivation.refine_left < 0.0 else 1.0 - cultivation.refine_left / maxf(0.001, cultivation.refine_seconds())
 	_cult_hud.refresh(delta)
@@ -1183,17 +1307,19 @@ func _refresh_status_hud(delta: float) -> void:
 	h.capacity = cultivation.capacity()
 	h.conversion = cultivation.conversion
 	h.rank_text = _rank_text()
+	h.at_cap = cultivation.at_cap()
 	h.conversion_text = Cultivation.format_bp(cultivation.conversion_bp)
 	h.tier = power.tier.tier
 	h.holding = power.lift.holding()
 	h.full_ready = power.cooldown_left <= 0.0
 	h.activity = activity
-	h.stones = cultivation.item_count(STONE_ID)
+	h.stones = cultivation.item_count(_stone_id)
+	h.stone_grade = data.text(_stone_id).left(1)
+	h.growth = cultivation.growth_ratio()
 	h.quota = cultivation.quota.value
 	h.quota_max = cultivation.quota.max_value
 	h.carry = cultivation.inventory.carry
 	h.grid = grid
-	h.registry = registry
 	h.player_cell = Vector2i(body.center().floor())
 	h.panel_open = _inv_panel != null and _inv_panel.visible
 	if h.panel_open:
@@ -1208,17 +1334,25 @@ func _rank_text() -> String:
 	return data.text(str(cultivation.realm.get("name_key", "")))
 
 
-func _on_sub_rank_changed(_old: int, _new: int) -> void:
-	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), _new])
+func _on_broke_through(change: Dictionary) -> void:
+	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), int(change["new_sub_rank"])])
 	_say("突破：%s！转化率 %d%%" % [_rank_text(), floori(cultivation.conversion_bp / 100.0)], IMPORTANT_MESSAGE_HOLD)
 	feel.shake(BREAKTHROUGH_SHAKE)
 	feel.hitstop(BREAKTHROUGH_HITSTOP)
 	feel.punch_zoom(BREAKTHROUGH_ZOOM, BREAKTHROUGH_ZOOM_HOLD)
 	if _cult_hud != null:
-		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER)
+		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER, _growth_text(change))
 	if _fx != null:
 		var c := body.center() * TileSetFactory.TILE_PX
 		_fx.shockwave(c, true)
+
+
+## 突破横幅第二行：三项上限“旧值 → 新值”。
+static func _growth_text(change: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for k: Array in [["灵机上限", "lingji"], ["体魄上限", "vitality"], ["护体上限", "guard"]]:
+		parts.append("%s %d → %d" % [k[0], roundi(float(change["before"][k[1]])), roundi(float(change["after"][k[1]]))])
+	return "\n".join(parts)
 
 
 ## 敌人打主角：被位格挡下（不耗灵机）或同阶伤到体魄。
@@ -1404,8 +1538,13 @@ func _finish_autopilot() -> void:
 
 # ---- 镜头、光标与面板 ----
 
+## 玩家用滚轮选的缩放（屏幕像素 / 世界像素），不含出手与飞行的临时拉远。
+func _base_zoom() -> float:
+	return float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * WORLD_PX_SCALE
+
+
 func _update_camera(pos_cells: Vector2) -> void:
-	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul * WORLD_PX_SCALE
+	_camera.zoom = Vector2.ONE * _base_zoom() * feel.zoom_mul
 	_camera.position = (pos_cells + body.size * 0.5) * TileSetFactory.TILE_PX
 	_camera.offset = feel.offset / _camera.zoom.x
 
@@ -1607,10 +1746,9 @@ func _update_backdrop(render_pos: Vector2) -> void:
 	_cam_last = cx
 	var c := Vector2(_cam_unwrapped * TileSetFactory.TILE_PX, _camera.position.y)
 	_backdrop.sky_seed = grid.world_seed
-	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size)
+	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size, _base_zoom())
 
 
-## 在调试面板最后一行显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示只打印、不覆盖。
 ## 建造模式下的鼠标与按键（B2b）。返回是否已处理。
 func _build_input(event: InputEvent) -> bool:
 	if event.is_action_pressed("break_block"):
@@ -1729,13 +1867,30 @@ func _debug_materials() -> void:
 	_say("调试：各种原料已放进随身包（F8，放不下的进待领取）")
 
 
+## 在 NoticeHud 显示一条提示。hold > 0 表示重要提示：至少保留 hold 秒，期间普通提示显示在下一行、不覆盖。
 func _say(text: String, hold: float = 0.0) -> void:
 	print(text)
 	if _message_lock > 0.0 and hold <= 0.0:
+		_minor_message = text
+		_minor_time = NOTICE_SECONDS
 		return
 	_message = text
-	_message_time = maxf(4.0, hold)
+	_message_time = maxf(NOTICE_SECONDS, hold)
 	_message_lock = hold
+	_message_important = hold > 0.0
+	# 普通提示重新回到主提示行：旧的次提示已经过时
+	if hold <= 0.0:
+		_minor_time = 0.0
+
+
+## 每帧：提示计时并刷新显示。
+func _step_notices(delta: float) -> void:
+	_message_time = maxf(0.0, _message_time - delta)
+	_minor_time = maxf(0.0, _minor_time - delta)
+	_message_lock = maxf(0.0, _message_lock - delta)
+	_notice_hud.visible = not _cli.has("hide_hud")
+	_notice_hud.refresh(_message, _message_time, _message_important, _minor_message, _minor_time,
+		_build.summary() if _build.active() else "")
 
 
 func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
@@ -1770,8 +1925,4 @@ func _hud_lines(st: FrameBudgetScheduler.FrameStats) -> PackedStringArray:
 	]
 	if autopilot.active:
 		lines.append("自动绕星：%.0f / %d 格" % [autopilot.travelled, grid.shape.width_cells])
-	if _build.active():
-		lines.append(_build.summary())
-	if _message_time > 0.0:
-		lines.append(_message)
 	return lines

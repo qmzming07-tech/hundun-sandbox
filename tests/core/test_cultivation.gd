@@ -56,11 +56,23 @@ func test_pool_never_overflows_or_goes_negative() -> void:
 	assert_true(c.pay(0.0), "零消耗永远成功")
 
 
-func test_absorb_is_slow() -> void:
+## 从空到满要多少秒（不修炼、最低浓度）
+func _fill_seconds(step: Callable) -> float:
 	c.lingji = 0.0
-	for i in 60:
-		c.absorb(1.0 / 60.0, 0)
-	assert_true(absf(c.lingji - 0.5) < 0.01, "荒地纳灵一秒约 0.5，实际 %f" % c.lingji)
+	var t := 0.0
+	while c.lingji < c.capacity() and t < 1000.0:
+		step.call(0.1)
+		t += 0.1
+	return t
+
+
+func test_every_stage_refills_in_the_same_time() -> void:
+	for bp: int in [5000, 8999, 9000, 9899, 9900]:
+		c.set_conversion_bp(bp)
+		assert_true(absf(_fill_seconds(func(dt: float) -> void: c.recover(dt)) - 180.0) < 0.3, "%d 自行恢复约 3 分钟" % bp)
+		assert_true(absf(_fill_seconds(func(dt: float) -> void: c.absorb(dt, 0)) - 60.0) < 0.3, "%d 主动纳灵约 1 分钟" % bp)
+		assert_true(absf(_fill_seconds(func(dt: float) -> void: c.absorb(dt, 40)) - 30.0) < 0.3, "%d 灵石脉旁约 30 秒" % bp)
+	assert_true(c.recovered_total > 0.0 and c.absorbed_total > 0.0)
 
 
 func test_refine_consumes_stone_after_delay() -> void:
@@ -89,22 +101,21 @@ func test_refine_refuses_when_full_or_empty() -> void:
 	assert_eq(c.item_count(STONE), 1)
 
 
-func test_convert_reaches_middle_and_stops_at_cap() -> void:
+func test_convert_reaches_late_and_stops_at_cap() -> void:
 	var changes: Array = []
 	c.sub_rank_changed.connect(func(a: int, b: int) -> void: changes.append([a, b]))
-	var need := c.lingji_between(0.5, 0.9)
+	var need := c.lingji_between(0.5, 0.99)
 	var fed := 0.0
 	var guard := 0
 	while not c.at_cap() and guard < 200000:
 		c.lingji = c.capacity()
-		var before := c.lingji
 		c.convert_step(1.0 / 60.0)
-		fed += before - c.lingji
 		guard += 1
 	assert_true(c.at_cap())
-	assert_eq(c.conversion, 0.9)
-	assert_eq(c.rank.sub_rank, 2, "90% 入中期")
-	assert_eq(changes, [[1, 2]])
+	fed = c.invested_total
+	assert_eq(c.conversion_bp, 9900, "物质积累止于 99%")
+	assert_eq(c.rank.sub_rank, 3, "99% 入后期")
+	assert_eq(changes, [[1, 2], [2, 3]])
 	assert_true(absf(fed - need) / need < 0.01, "投入 %f，应约为 %f" % [fed, need])
 	var l := c.lingji
 	assert_eq(c.convert_step(1.0), 0, "到上限后不再转化")
@@ -139,6 +150,7 @@ func test_take_attack_uses_defense_path() -> void:
 	# 低一小阶的敌人打中期主角：90%，护体抵完余伤到体魄
 	c.set_conversion(0.9)
 	assert_eq(c.rank.sub_rank, 2)
+	c.vitality = c.max_vitality()
 	r = c.take_attack(RankValue.new(1, 1), 100.0)
 	assert_eq(r.absorbed[0], 50.0)
 	assert_eq(c.vitality, c.max_vitality() - 40.0)
@@ -167,11 +179,11 @@ func test_save_round_trip() -> void:
 	assert_eq(c2.item_count(STONE), 4)
 	assert_ne(c2.apply_dict("坏数据"), "")
 	assert_eq(c2.apply_dict({"conversion_bp": 50000, "lingji": -3}), "")
-	assert_eq(c2.conversion_bp, 9000, "越界转化率夹到上限")
+	assert_eq(c2.conversion_bp, 9900, "越界转化率夹到上限")
 	assert_eq(c2.lingji, 0.0)
 	assert_ne(c2.apply_dict({"conversion": 0.7}), "", "小数旧格式不能绕过迁移直接读")
 	assert_ne(c2.apply_dict({"conversion_bp": 7000.5}), "", "基点必须是整数")
-	assert_eq(c2.conversion_bp, 9000, "拒绝时不改")
+	assert_eq(c2.conversion_bp, 9900, "拒绝时不改")
 
 
 ## 审查 0008 F3：存读后推进与连续推进一致（正常受伤、破盾中、重构将结束三种状态）。
@@ -240,4 +252,4 @@ func test_conversion_is_integer_basis_points() -> void:
 		pass
 	assert_eq(c.conversion_bp, 9000)
 	assert_eq(c.rank.sub_rank, 2, "整 9000 基点入中期")
-	assert_true(c.at_cap())
+	assert_false(c.at_cap(), "90% 不是终点（作者 2026-12-22）")
