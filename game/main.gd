@@ -223,6 +223,7 @@ func _ready() -> void:
 	_player_view = PlayerView.new()
 	_player_view.size_px = body.size * TileSetFactory.TILE_PX
 	_player_view.art = art
+	_player_view.outfit = _cli.get("outfit", "hongling")
 	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
@@ -362,6 +363,8 @@ func _parse_cli() -> void:
 		elif a.begins_with("--capture="):
 			# 连续帧：--capture=目录,起始帧,间隔帧,张数（动态验收用，存完退出）
 			_cli["capture"] = a.trim_prefix("--capture=").split(",")
+		elif a.begins_with("--outfit="):   # 调试：换衣装看效果（hongling / yuebai），不存档
+			_cli["outfit"] = a.trim_prefix("--outfit=")
 		elif a == "--no-creatures":
 			_cli["no_creatures"] = true
 

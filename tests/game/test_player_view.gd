@@ -18,6 +18,22 @@ func test_art_present() -> void:
 	assert_true(pv.has_art(), "assets/game 里应有主角素材与登记")
 
 
+func test_outfits_share_layout() -> void:
+	# 两套衣装的动作必须齐全，版式、帧率、挂点逐项相同，切换时不跳、不打滑
+	for name in ["idle", "walk", "run", "turn", "jump", "fall", "land", "fly", "fly_fast", "cast", "lift", "absorb",
+			"condense", "meditate_in", "meditate", "guard", "hurt", "hurt_heavy"]:
+		assert_true(pv.art.has("char.player_yuebai." + name), name)
+		assert_eq(pv.art.spec("char.player_yuebai." + name), pv.art.spec("char.player." + name), name)
+
+
+func test_outfit_switches_art_and_falls_back() -> void:
+	pv.outfit = "yuebai"
+	assert_true(pv.has_art())
+	assert_eq(pv._prefix(), "char.player_yuebai.")
+	pv.outfit = "没有的衣装"
+	assert_eq(pv._prefix(), "char.player.", "不认识的衣装按红绫显示")
+
+
 func test_state_anim() -> void:
 	pv.on_floor = true
 	assert_eq(pv.state_anim(), "idle")

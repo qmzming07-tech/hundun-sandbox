@@ -26,7 +26,7 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, OVERLAY_SIZES, PALETTE, ROOT, TILE_ATLAS, WALL_ATLAS,  # noqa: E402
+from artlib import (ART_PREFIXES, MACRO_SUFFIXES, MANIFEST, OVERLAY_SIZES, PALETTE, PART_COLORS, PARTS_SUFFIX, ROOT, TILE_ATLAS, WALL_ATLAS,  # noqa: E402
                     WALL_SUFFIX, WORLD_PREFIXES, allowed_colors, load_art_manifest, parent_id, pending_ids,
                     size_ok, suffix_of, world_entries)
 
@@ -249,6 +249,33 @@ def _blend_seams(frames: list[Image.Image]) -> list[str]:
     return out
 
 
+def _check_parts(path: Path) -> AssetReport:
+    """换色分层图：对应的动作图必须存在，尺寸与不透明区域逐像素相同，只用五种部位色。"""
+    rep = AssetReport(path.name)
+    art_path = path.with_name(path.name.replace(PARTS_SUFFIX, ""))
+    if not path.name.startswith("char.") or not art_path.exists():
+        rep.problems.append(f"找不到对应的动作图 {art_path.name}（只有 char 类动作图才有分层图）")
+        return rep
+    try:
+        parts, art = Image.open(path), Image.open(art_path).convert("RGBA")
+        parts.load()
+    except Exception as e:  # noqa: BLE001
+        rep.problems.append(f"无法读取图片：{e}")
+        return rep
+    if parts.mode != "RGBA":
+        rep.problems.append(f"颜色模式为 {parts.mode}，必须是 RGBA")
+        parts = parts.convert("RGBA")
+    if parts.size != art.size:
+        rep.problems.append(f"尺寸 {parts.size} 与动作图 {art.size} 不同")
+        return rep
+    if parts.getchannel("A").tobytes() != art.getchannel("A").tobytes():
+        rep.problems.append("不透明区域与动作图不一致")
+    stray = sorted({c[:3] for _, c in parts.getcolors(parts.width * parts.height) if c[3]} - set(PART_COLORS))
+    if stray:
+        rep.problems.append(f"用了五种部位色以外的颜色 {stray[:MAX_LISTED_PIXELS]}")
+    return rep
+
+
 def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] | None = None,
                palette_path: Path = PALETTE, pending: dict[str, dict] | None = None) -> AssetReport:
     manifest = {} if manifest is None else manifest
@@ -258,6 +285,8 @@ def check_file(path: Path, entries: dict[str, dict], manifest: dict[str, dict] |
     if not path.name.endswith(".png"):
         rep.problems.append("不是 .png 文件")
         return rep
+    if asset_id.endswith(PARTS_SUFFIX):
+        return _check_parts(path)
     prefix = asset_id.split(".", 1)[0]
     base = parent_id(asset_id)
     entry = entries.get(base, pending.get(base))
