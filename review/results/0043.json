@@ -1,0 +1,26 @@
+{
+  "packet": "0043",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "暂缓合并。审查 #43 头 01975ee。旧世界样档中的岩匣保留世界归属、锚点、编号和内容，旧匣仍为一格。跨缝匣间与设施冲突、旧档夹带 size、v9 缺失或非整数尺寸均拒绝，输入未变。四种矿材各 3 件经 v9 往返后从右格一键取出，数量一致。663 项通过，绕星通过。下列异常档仍被接受。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/save/world_save.gd",
+      "line": 318,
+      "issue": "宽 256 的 v9 世界中，在 (255,63) 放 [2,1] 岩匣，仅在跨缝右格 (0,63) 写入致密玄武岩前景。containers.validate 和 facilities.world_error 均返回空，反序列化成功。岩匣可与实心前景重叠，绕过正常放置限制。",
+      "suggestion": "在地形差量恢复后及保存前共用占地校验，按实例尺寸逐格环绕检查阻挡前景。补跨缝右格冲突拒读且当前世界不变、旧单格旁有实心块仍可读的测试。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/world/world_containers.gd",
+      "line": 170,
+      "issue": "沿用的 ID 解析未限制序号。两个不重叠岩匣按 wc_9223372036854775806、wc_9223372036854775807 排列即可读入。下一序号计算溢出，新建岩匣复用第二个 ID，随后 validate 报 ID 重复，无法保存。wc_bad 也能通过。",
+      "suggestion": "按规范校验前缀和十进制正整数，在转换和递增前限定安全范围，序号耗尽时显式失败。补极值、乱序和读档后再建匣存档测试。"
+    }
+  ]
+}

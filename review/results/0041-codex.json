@@ -1,0 +1,17 @@
+{
+  "packet": "0041",
+  "reviewer": "Codex",
+  "verdict": "changes_requested",
+  "summary": "合审 0039、0041（main c73f8ce）。普通穿脱会同步并截断上限，满灵机不耗丹，死亡结算时拒绝操作。背包暂停与制作互斥，完成回调前已清空原作业，连续制作逐件提交。取物按实际覆盖格判距。发现仅覆盖装备槽的外层事务会破坏物品守恒。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "blocker",
+      "category": "correctness",
+      "file": "sim/session/inventory_ops.gd",
+      "line": 117,
+      "issue": "equip 只申报 src，unequip（第 136 行）只申报 dst。InventoryTx.covering(inv) 只看随身包或 pending。用 InventoryTx.run([inv.equip[kind]], ...) 仅快照腰带槽，回调内从 carry 穿上唯一的 item.xuansha_belt 再返回错误，回滚后总数从 1 变 0。反向从已穿戴状态卸到 carry 再回滚，总数从 1 变 2。两次内部操作均报成功，上限也可能与恢复后的装备不符。",
+      "suggestion": "穿脱前把实际装备槽也交给 _commit 检查，或统一检查涉及的全部库存根。分别测试仅装备槽被外层覆盖时穿脱均返回 ERR_IN_TX，回滚后物品总数、位置及上限保持不变。"
+    }
+  ]
+}
