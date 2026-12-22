@@ -60,9 +60,15 @@ func test_cast_plays_once_then_returns() -> void:
 	pv.play_once("cast", -1)
 	assert_eq(pv.anim, "cast")
 	assert_eq(pv.facing, -1, "出手朝向目标")
-	pv._advance(0.2)
+	# 时长按登记算：各帧 frame_hold 之和 / fps（第三批 cast 8 帧、第 3 帧停两倍）
+	var id := "char.player.cast"
+	var units := 0
+	for i in pv.art.frame_count(id):
+		units += pv.art.hold(id, i)
+	var total := float(units) / pv.art.fps(id)
+	pv._advance(total * 0.6)
 	assert_eq(pv.anim, "cast")
-	pv._advance(0.2)   # 4 帧 12 fps 约 0.33 秒
+	pv._advance(total * 0.5)
 	assert_eq(pv.anim, "idle", "一次性动作播完回到状态动画")
 
 

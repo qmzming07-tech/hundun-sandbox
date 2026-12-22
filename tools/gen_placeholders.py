@@ -34,7 +34,7 @@ def main() -> int:
     out_dir = ROOT / "assets" / "placeholder"
     out_dir.mkdir(parents=True, exist_ok=True)
     n = 0
-    for eid, e in sorted(world_entries().items()):
+    for eid, e in sorted(world_entries(draft=None).items()):
         if not eid.startswith("tile."):
             continue
         fill = by_name[TILE_FILL.get(eid, LAYER_FILL.get(e.get("layer"), "砂岩"))]

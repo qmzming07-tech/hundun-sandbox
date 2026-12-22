@@ -62,7 +62,7 @@ def main(argv=None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     have = {p.stem for d in ("assets/source", "assets/game") for p in (ROOT / d).glob("*.png")}
     made = 0
-    for eid, entry in sorted(world_entries().items()):
+    for eid, entry in sorted(world_entries(draft=None).items()):
         if not eid.startswith(args.prefix + ".") or eid in have:
             continue
         (args.out / f"{eid}.md").write_text(build(entry), encoding="utf-8")

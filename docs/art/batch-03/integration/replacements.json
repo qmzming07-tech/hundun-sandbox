@@ -1,0 +1,509 @@
+{
+  "fx.rank_guard": {
+    "before": {
+      "size": [
+        512,
+        64
+      ],
+      "frame": [
+        64,
+        64
+      ],
+      "cols": 8,
+      "count": 8,
+      "fps": 16,
+      "loop": false,
+      "note": "右侧来袭，按来袭方向翻转；身体中心对齐"
+    },
+    "after": {
+      "size": [
+        512,
+        64
+      ],
+      "frame": [
+        64,
+        64
+      ],
+      "cols": 8,
+      "count": 8,
+      "fps": 16,
+      "loop": false,
+      "event_frame": 1,
+      "anchor_px": [
+        32,
+        32
+      ]
+    }
+  },
+  "char.player.idle": {
+    "before": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 8,
+      "count": 8,
+      "fps": 7,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "站立呼吸，腰带与发尾错相"
+    },
+    "after": {
+      "size": [
+        336,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 6,
+      "cols": 6,
+      "fps": 6,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ]
+    }
+  },
+  "char.player.run": {
+    "before": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 8,
+      "count": 8,
+      "fps": 12,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "双步，接地、缓冲、过脚、腾空"
+    },
+    "after": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 8,
+      "cols": 8,
+      "fps": 12,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ]
+    }
+  },
+  "char.player.jump": {
+    "before": {
+      "size": [
+        224,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 4,
+      "count": 4,
+      "fps": 14,
+      "loop": false,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "蹬地后提膝，最后一帧保持"
+    },
+    "after": {
+      "size": [
+        224,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 4,
+      "cols": 4,
+      "fps": 14,
+      "loop": false,
+      "anchor_px": [
+        28,
+        28
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "hold_last": true
+    }
+  },
+  "char.player.fall": {
+    "before": {
+      "size": [
+        224,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 4,
+      "count": 4,
+      "fps": 9,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "张袖减速，衣摆上扬"
+    },
+    "after": {
+      "size": [
+        224,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 4,
+      "cols": 4,
+      "fps": 9,
+      "loop": true,
+      "anchor_px": [
+        28,
+        28
+      ],
+      "body_center_px": [
+        28,
+        28
+      ]
+    }
+  },
+  "char.player.fly": {
+    "before": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 8,
+      "count": 8,
+      "fps": 12,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "前倾悬飞，腿与衣带跟随"
+    },
+    "after": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 8,
+      "cols": 8,
+      "fps": 8,
+      "loop": true,
+      "anchor_px": [
+        28,
+        28
+      ],
+      "body_center_px": [
+        28,
+        28
+      ]
+    }
+  },
+  "char.player.fly_fast": {
+    "before": {
+      "size": [
+        336,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 6,
+      "count": 6,
+      "fps": 16,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "侧身破风，双脚错开"
+    },
+    "after": {
+      "size": [
+        336,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 6,
+      "cols": 6,
+      "fps": 16,
+      "loop": true,
+      "anchor_px": [
+        28,
+        28
+      ],
+      "body_center_px": [
+        28,
+        28
+      ]
+    }
+  },
+  "char.player.lift": {
+    "before": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 8,
+      "count": 8,
+      "fps": 9,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "note": "双掌承托，屈膝稳身"
+    },
+    "after": {
+      "size": [
+        224,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 4,
+      "cols": 4,
+      "fps": 6,
+      "loop": true,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "hands_px": [
+        41,
+        5
+      ]
+    }
+  },
+  "char.player.cast": {
+    "before": {
+      "size": [
+        336,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "cols": 6,
+      "count": 6,
+      "fps": 18,
+      "loop": false,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "direction": "right",
+      "event_frame": 3,
+      "note": "收势、蓄势、前推、回收，第 4 帧出手"
+    },
+    "after": {
+      "size": [
+        448,
+        56
+      ],
+      "frame": [
+        56,
+        56
+      ],
+      "count": 8,
+      "cols": 8,
+      "fps": 18,
+      "loop": false,
+      "anchor_px": [
+        28,
+        56
+      ],
+      "body_center_px": [
+        28,
+        28
+      ],
+      "hands_px": [
+        51,
+        24
+      ],
+      "event_frame": 3,
+      "frame_hold": [
+        1,
+        1,
+        1,
+        2,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "bg.stars": {
+    "before": {
+      "size": [
+        256,
+        256
+      ],
+      "frame": [
+        256,
+        256
+      ],
+      "cols": 1,
+      "count": 1,
+      "fps": 0,
+      "loop": false,
+      "note": "XY"
+    },
+    "after": {
+      "size": [
+        512,
+        512
+      ],
+      "frame": [
+        512,
+        512
+      ],
+      "cols": 1,
+      "count": 1,
+      "fps": 0,
+      "loop": false
+    }
+  },
+  "fx.scorch": {
+    "before": {
+      "size": [
+        128,
+        32
+      ],
+      "frame": [
+        32,
+        32
+      ],
+      "cols": 4,
+      "count": 4,
+      "fps": 0,
+      "loop": false,
+      "note": "四种焦痕，固定随机取一个"
+    },
+    "after": {
+      "size": [
+        192,
+        32
+      ],
+      "frame": [
+        32,
+        32
+      ],
+      "cols": 6,
+      "count": 6,
+      "fps": 0,
+      "loop": false,
+      "anchor_px": [
+        16,
+        16
+      ]
+    }
+  }
+}

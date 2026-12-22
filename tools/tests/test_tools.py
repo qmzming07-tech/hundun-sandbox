@@ -17,8 +17,9 @@ import check_assets  # noqa: E402
 import check_draft_data  # noqa: E402
 import check_layers  # noqa: E402
 import check_review_result  # noqa: E402
+import import_art_batch  # noqa: E402
 import make_review_packet  # noqa: E402
-from artlib import hex_to_rgb, load_art_manifest, load_palette, world_entries  # noqa: E402
+from artlib import hex_to_rgb, load_art_manifest, load_palette, parent_id, pending_ids, world_entries  # noqa: E402
 
 
 class TmpDir(unittest.TestCase):
@@ -197,7 +198,7 @@ class CheckAssetsTest(TmpDir):
         return p
 
     def problems(self, p: Path) -> list[str]:
-        return check_assets.check_file(p, self.entries, self.manifest).problems
+        return check_assets.check_file(p, self.entries, self.manifest, pending=pending_ids()).problems
 
     def test_good_tile(self):
         self.assertEqual(self.problems(self.png("tile.weathered_sand.png")), [])
@@ -289,6 +290,148 @@ class CheckAssetsTest(TmpDir):
     def test_placeholders_pass(self):
         for p in sorted((ROOT / "assets/placeholder").glob("*.png")):
             self.assertEqual(self.problems(p), [], p.name)
+
+
+class ArtV12Test(TmpDir):
+    """STYLE v1.2（第三批）：扩展字段、24×24 图标、大图案、世界物件、生灵色组与待建 id。"""
+
+    def setUp(self):
+        super().setUp()
+        self.entries = world_entries()
+        self.manifest = load_art_manifest()
+        self.pending = pending_ids()
+        colors = {c["name"]: hex_to_rgb(c["hex"]) for c in load_palette()}
+        self.sand = colors["浅砂"] + (255,)
+
+    def problems(self, p: Path, manifest=None) -> list[str]:
+        return check_assets.check_file(p, self.entries, self.manifest if manifest is None else manifest,
+                                       pending=self.pending).problems
+
+    def png(self, name, size, color=None) -> Path:
+        p = self.tmp / name
+        Image.new("RGBA", size, color or self.sand).save(p)
+        return p
+
+    def spec(self, **kw) -> dict:
+        d = {"size": [64, 16], "frame": [16, 16], "cols": 4, "count": 4, "fps": 8, "loop": True}
+        d.update(kw)
+        return d
+
+    def ext(self, **kw) -> list[str]:
+        return check_assets._check_extended(self.spec(**kw))
+
+    def test_parent_id_suffixes(self):
+        self.assertEqual(parent_id("tile.dimai_seal_rock@macro3"), "tile.dimai_seal_rock")
+        self.assertEqual(parent_id("creature.m01_chiji.charge"), "creature.m01_chiji")
+        self.assertEqual(parent_id("item.lingshi.low"), "item.lingshi.low")
+
+    def test_item_icon_24_from_draft_data(self):
+        self.assertEqual(self.problems(self.png("item.weathered_sand.png", (24, 24))), [])
+        self.assertTrue(any("尺寸" in m for m in self.problems(self.png("item.weathered_sand.png", (20, 20)))))
+
+    def test_extended_fields_ok(self):
+        self.assertEqual(self.ext(loop_range=[0, 1], finish_range=[2, 3], frame_hold=[1, 2, 1, 1], hold_last=True,
+                                  hands_px=[16, 0], hurtbox_px=[0, 0, 16, 16], event_frame=3, order=list("abcd")), [])
+
+    def test_extended_fields_bad(self):
+        self.assertTrue(self.ext(loop_range=[2, 4]))
+        self.assertTrue(self.ext(loop_range=[0, 2], finish_range=[1, 3]))
+        # 审查 0030 F1：区间格式错时报错而不是崩溃
+        self.assertTrue(self.ext(loop_range=[], finish_range=[1, 3]))
+        self.assertTrue(self.ext(loop_range=[0, 1], finish_range="x"))
+        self.assertTrue(self.ext(frame_hold=[1, 1, 1]))
+        self.assertTrue(self.ext(frame_hold=[1, 0, 1, 1]))
+        self.assertTrue(self.ext(hands_px=[17, 0]))
+        self.assertTrue(self.ext(hurtbox_px=[8, 0, 9, 16]))
+        self.assertTrue(self.ext(event_frame=4))
+        self.assertTrue(self.ext(rows=2, frames_per_row=3))
+        self.assertTrue(self.ext(variants=["a", "b", "c"], frames_per_variant=2))
+        self.assertTrue(self.ext(order=["a", "a", "b", "c"]))
+        self.assertTrue(self.ext(slice_px=[8, 8, 8, 8]))
+        self.assertTrue(any("未知" in m for m in self.ext(frame_holds=[1, 1, 1, 1])))
+        self.assertEqual(self.ext(hurtbox_px=[0, 0, 0, 0]), [])   # 全 0 = 无受击盒
+
+    def test_macro_size_and_seam(self):
+        src = ROOT / "assets/source/tile.dimai_seal_rock@macro2.png"
+        p = self.tmp / src.name
+        shutil.copy(src, p)
+        shutil.copy(ROOT / "assets/source/tile.dimai_seal_rock.png", self.tmp / "tile.dimai_seal_rock.png")
+        self.assertEqual(self.problems(p), [])
+        bad = Image.open(src).convert("RGBA")
+        bad.putpixel((31, 8), self.sand)
+        bad.save(p)
+        self.assertTrue(any("接不上" in m for m in self.problems(p)))
+        m = dict(self.manifest)
+        m["tile.dimai_seal_rock@macro2"] = self.spec(size=[64, 16])
+        self.assertTrue(any("大图案" in x for x in self.problems(self.png("tile.dimai_seal_rock@macro2.png", (64, 16)), m)))
+
+    def test_world_object_tile_borrows_item(self):
+        self.assertEqual(self.problems(ROOT / "assets/source/tile.rock_chest.png"), [])
+        m = dict(self.manifest)
+        m["tile.nope_chest"] = m["tile.rock_chest"]
+        self.assertTrue(any("world-data" in x for x in self.problems(self.png("tile.nope_chest.png", (64, 16)), m)))
+
+    def test_creature_needs_pending_or_data_id_and_registration(self):
+        self.assertEqual(self.problems(ROOT / "assets/source/creature.m01_chiji.idle.png"), [])
+        m = dict(self.manifest)
+        m["creature.m99_nope.idle"] = m["creature.m01_chiji.idle"]
+        self.assertTrue(any("world-data" in x for x in self.problems(self.png("creature.m99_nope.idle.png", (192, 32)), m)))
+        self.assertTrue(any("没有登记" in x for x in self.problems(self.png("creature.m01_chiji.swim.png", (48, 32)))))
+
+    def test_creature_group_only_opens_listed_terrain_colors(self):
+        doc = json.loads((ROOT / "art/palette.json").read_text(encoding="utf-8"))
+        listed = {c["hex"] for c in doc["groups"]["creature"]["colors"]}
+        terrain = {c["hex"] for c in doc["groups"]["terrain"]["colors"]}
+        self.assertTrue(listed <= terrain)
+        other = next(h for h in sorted(terrain - listed))
+        m = dict(self.manifest)
+        m["creature.m01_chiji.idle"] = {"size": [48, 32], "frame": [48, 32], "cols": 1, "count": 1, "fps": 0, "loop": False}
+        ok = self.png("creature.m01_chiji.idle.png", (48, 32), hex_to_rgb(sorted(listed)[0]) + (255,))
+        self.assertEqual(self.problems(ok, m), [])
+        bad = self.png("creature.m01_chiji.idle.png", (48, 32), hex_to_rgb(other) + (255,))
+        self.assertTrue(any("调色板" in x for x in self.problems(bad, m)))
+        fx = self.png("fx.water_spike.png", (64, 8), hex_to_rgb(sorted(listed)[0]) + (255,))
+        self.assertTrue(any("调色板" in x for x in self.problems(fx)))
+
+    def test_intentional_empty_frame_only_where_listed(self):
+        self.assertEqual(self.problems(ROOT / "assets/source/ui.realm_ring_fill.png"), [])
+        m = dict(self.manifest)
+        m["ui.cursor"] = self.spec()
+        img = Image.new("RGBA", (64, 16), self.sand)
+        img.paste((0, 0, 0, 0), (0, 0, 16, 16))
+        p = self.tmp / "ui.cursor.png"
+        img.save(p)
+        self.assertTrue(any("空白" in x for x in self.problems(p, m)))
+
+
+class ImportArtBatchTest(TmpDir):
+    def run_import(self, batch: dict, existing: dict) -> tuple[int, dict]:
+        man = self.tmp / "manifest.json"
+        man.write_text(json.dumps({"version": 1, "assets": existing}), encoding="utf-8")
+        b = self.write("batch.json", json.dumps(batch))
+        code = import_art_batch.main([str(b), "--manifest", str(man)])
+        return code, json.loads(man.read_text(encoding="utf-8"))["assets"]
+
+    def test_keeps_extended_fields_and_old_entries(self):
+        spec = {"size": [16, 16], "frame": [16, 16], "cols": 1, "count": 1, "fps": 0, "loop": False,
+                "frame_hold": [2], "hurtbox_px": [0, 0, 4, 4], "colors": ["#000000"]}
+        code, assets = self.run_import({"fx.new": spec}, {"fx.old": {"size": [1, 1]}})
+        self.assertEqual(code, 0)
+        self.assertEqual(assets["fx.old"], {"size": [1, 1]})
+        self.assertEqual(assets["fx.new"]["frame_hold"], [2])
+        self.assertEqual(assets["fx.new"]["hurtbox_px"], [0, 0, 4, 4])
+        self.assertNotIn("colors", assets["fx.new"])
+
+    def test_unknown_field_refused(self):
+        code, assets = self.run_import({"fx.new": {"size": [1, 1], "mystery": 1}}, {})
+        self.assertEqual(code, 1)
+        self.assertNotIn("fx.new", assets)
+
+    def test_real_batch03_round_trips(self):
+        batch = ROOT / "docs/art/batch-03/manifest.json"
+        assets = load_art_manifest()
+        for aid, spec in json.loads(batch.read_text(encoding="utf-8")).items():
+            self.assertEqual(assets[aid], import_art_batch.entry_of(spec), aid)
 
 
 class ReviewPacketTest(TmpDir):

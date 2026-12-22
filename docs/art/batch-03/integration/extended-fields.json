@@ -1,0 +1,381 @@
+{
+  "fx.guard_rebuild": {
+    "loop_range": [
+      0,
+      5
+    ],
+    "finish_range": [
+      6,
+      7
+    ]
+  },
+  "char.player.jump": {
+    "hold_last": true
+  },
+  "char.player.lift": {
+    "hands_px": [
+      41,
+      5
+    ]
+  },
+  "char.player.cast": {
+    "hands_px": [
+      51,
+      24
+    ],
+    "frame_hold": [
+      1,
+      1,
+      1,
+      2,
+      1,
+      1,
+      1,
+      1
+    ]
+  },
+  "char.player.guard": {
+    "hit_px": [
+      36,
+      24
+    ]
+  },
+  "char.player.hurt": {
+    "hit_px": [
+      34,
+      24
+    ]
+  },
+  "char.player.hurt_heavy": {
+    "hit_px": [
+      33,
+      26
+    ]
+  },
+  "char.player.condense": {
+    "hands_px": [
+      44,
+      27
+    ],
+    "loop_range": [
+      0,
+      3
+    ],
+    "release_range": [
+      4,
+      5
+    ]
+  },
+  "fx.pickup_streak": {
+    "rows": 2,
+    "frames_per_row": 4,
+    "row_order": [
+      "lingshi",
+      "other"
+    ]
+  },
+  "fx.pickup_flash": {
+    "rows": 2,
+    "frames_per_row": 5,
+    "row_order": [
+      "lingshi",
+      "other"
+    ]
+  },
+  "ui.gather_mark": {
+    "variants": [
+      "bag",
+      "refine",
+      "ground",
+      "disperse",
+      "full_keep",
+      "rank_block",
+      "queued",
+      "dust"
+    ],
+    "frames_per_variant": 2
+  },
+  "fx.condense": {
+    "loop_range": [
+      0,
+      5
+    ],
+    "finish_range": [
+      6,
+      9
+    ],
+    "attach_px": [
+      44,
+      27
+    ]
+  },
+  "fx.condense_fail": {
+    "attach_px": [
+      44,
+      27
+    ]
+  },
+  "fx.refine": {
+    "attach_px": [
+      38,
+      27
+    ]
+  },
+  "fx.cruise_trail": {
+    "attach_px": [
+      3,
+      28
+    ]
+  },
+  "fx.boost_fail": {
+    "attach_px": [
+      10,
+      29
+    ]
+  },
+  "ui.bar_fill": {
+    "rows": 3
+  },
+  "ui.ability": {
+    "order": [
+      "converge",
+      "full_power",
+      "lift",
+      "absorb",
+      "refine",
+      "condense"
+    ]
+  },
+  "fx.flight_trail_full": {
+    "attach_px": [
+      12,
+      28
+    ]
+  },
+  "creature.m01_chiji.idle": {
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.walk": {
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.alert": {
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ],
+    "scrape_frames": [
+      2,
+      4
+    ]
+  },
+  "creature.m01_chiji.charge": {
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.stun": {
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.hurt": {
+    "hurtbox_px": [
+      8,
+      14,
+      34,
+      17
+    ]
+  },
+  "creature.m01_chiji.death": {
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "fx.charge_dust": {
+    "attach_px": [
+      13,
+      32
+    ]
+  },
+  "creature.m05_jianfeng.glide": {
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.lock": {
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.dive": {
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.pullup": {
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.hurt": {
+    "hurtbox_px": [
+      16,
+      8,
+      26,
+      8
+    ]
+  },
+  "creature.m05_jianfeng.death": {
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "creature.m09_jiling.idle": {
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.walk": {
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.clamp": {
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.shoot": {
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ],
+    "emit_px": [
+      38,
+      13
+    ]
+  },
+  "creature.m09_jiling.dormant": {
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.hurt": {
+    "hurtbox_px": [
+      5,
+      13,
+      23,
+      17
+    ]
+  },
+  "creature.m09_jiling.death": {
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "creature.m13_jingji.dormant": {
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ]
+  },
+  "creature.m13_jingji.wake": {
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ]
+  },
+  "creature.m13_jingji.charge": {
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ]
+  },
+  "creature.m13_jingji.burst": {
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ],
+    "emit_px": [
+      13,
+      16
+    ]
+  },
+  "creature.m13_jingji.hurt": {
+    "hurtbox_px": [
+      2,
+      8,
+      18,
+      17
+    ]
+  },
+  "creature.m13_jingji.death": {
+    "hurtbox_px": [
+      0,
+      0,
+      0,
+      0
+    ]
+  }
+}
