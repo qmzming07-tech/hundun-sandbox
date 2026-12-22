@@ -64,6 +64,8 @@ var slot := SaveSlot.new()
 var store: SaveStore
 var character_id := ""
 var character_name := CharacterSave.DEFAULT_NAME
+## 当前角色的外观 id（ADR 0023），随角色档保存，只影响画面
+var character_look: Dictionary = Look.DEFAULT.duplicate()
 var world_id := ""
 var world_name := WorldSave.DEFAULT_NAME
 var _start_screen: StartScreen
@@ -227,7 +229,6 @@ func _ready() -> void:
 	_player_view = PlayerView.new()
 	_player_view.size_px = body.size * TileSetFactory.TILE_PX
 	_player_view.art = art
-	_player_view.outfit = _cli.get("outfit", "hongling")
 	# 破音障：一下短促的镜头冲击（受 F4 震屏强度控制）
 	_player_view.boomed.connect(func() -> void: feel.shake(BOOM_SHAKE))
 	add_child(_player_view)
@@ -296,6 +297,8 @@ func _ready() -> void:
 	_craft_panel.setup(session, player, data)
 	_inv_panel = InventoryPanel.new()
 	_inv_panel.art = art
+	_inv_panel.skin = _player_view.skin
+	_wear(character_look)
 	add_child(_inv_panel)
 	_inv_panel.setup(session, player, data)
 	# 背包开着时世界暂停（作者定），制作要世界时间才推进（审查 0039 F1）：两个面板互斥。
@@ -486,7 +489,7 @@ func _save_game() -> bool:
 		return false
 	var err := store.commit({
 		"characters": {character_id: {"doc": CharacterSave.serialize(character_id, character_name, cultivation, player.behavior,
-			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints), "name": character_name}},
+			CharacterSave.DEFAULT_DIFFICULTY, power.save_quota_refund(), player.blueprints, character_look), "name": character_name}},
 		"worlds": {world_id: {"doc": WorldSave.serialize(grid, data.data_version, meta, session.containers, session.world_drops, session.zones, session.facilities, session.sources), "name": world_name}},
 		"links": {SaveStore.link_key(character_id, world_id): LinkSave.serialize(character_id, world_id, body)},
 		"last": {"character": character_id, "world": world_id},
@@ -543,6 +546,7 @@ func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
 	player.stop_activity()
 	character_id = cid
 	character_name = cr.name
+	_wear(cr.look)
 	world_id = wid
 	world_name = r.name
 	session.install_grid(r.grid, r.containers, r.drops, r.zones, r.facilities, r.sources)
@@ -564,6 +568,17 @@ func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
 	_say("已进入：%s · %s（种子 %d）%s" % [character_name, world_name, grid.world_seed,
 		"" if notes.is_empty() else "\n" + "\n".join(notes)])
 	return true
+
+
+## 换上角色的外观。--outfit= 只改画面上的衣装，不进存档。
+func _wear(look: Dictionary) -> void:
+	character_look = look.duplicate()
+	var shown := character_look.duplicate()
+	if _cli.has("outfit"):
+		shown["outfit"] = _cli["outfit"]
+		shown["cloth"] = PlayerSkin.BASE_CLOTH.get(shown["outfit"], shown["cloth"])
+	_player_view.skin.set_look(shown)
+	_player_view.skin.warm()
 
 
 func _show_start_screen() -> void:
@@ -588,7 +603,7 @@ func _on_start_chosen(cid: String, new_name: String, wid: String, new_seed: int)
 		var book := BlueprintBook.new()
 		OriginPlan.grant(fresh, book)
 		cid = SaveStore.new_id("c")
-		draft = CharacterSave.serialize(cid, new_name, fresh, BehaviorLog.new(), CharacterSave.DEFAULT_DIFFICULTY, 0.0, book)
+		draft = CharacterSave.serialize(cid, new_name, fresh, BehaviorLog.new(), CharacterSave.DEFAULT_DIFFICULTY, 0.0, book, _start_screen.look())
 	if wid == "":
 		if not _load_character_only(cid, draft):
 			_start_screen.fail("角色存档无效，未写入")
@@ -623,6 +638,7 @@ func _load_character_only(cid: String, draft: Variant = null) -> bool:
 	player.blueprints.items = probe_bp.items
 	character_id = cid
 	character_name = cr.name
+	_wear(cr.look)
 	return true
 
 

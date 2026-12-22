@@ -4,7 +4,7 @@ extends TestCase
 ## 储物、蓝图、行为记录都不变、不发信号。未登记必填表的严格版本不能自动降为宽松解析。
 
 const DIR := "res://tests/fixtures/saves/"
-const CHAR_VERSIONS := [5, 6, 7, 8, 9]
+const CHAR_VERSIONS := [5, 6, 7, 8, 9, 10]
 const WORLD_VERSIONS := [3, 4, 5, 6, 7, 8, 9]
 
 var reg: TileRegistry
@@ -67,6 +67,10 @@ func test_every_character_fixture_loads_with_its_values() -> void:
 			assert_eq(bk.items[0].cells.size(), 3)
 		else:
 			assert_eq(bk.size(), 0, "v%d 迁移补空蓝图表" % v)
+		if v >= 10:
+			assert_eq(r.look, {"outfit": "yuebai", "hair": "frost_white", "skin": "honey", "cloth": "lotus"})
+		else:
+			assert_eq(r.look, Look.DEFAULT, "v%d 迁移补默认外观" % v)
 
 
 func test_strict_fixtures_reject_each_missing_cultivation_key() -> void:
