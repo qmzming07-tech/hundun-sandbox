@@ -16,8 +16,6 @@ extends Node2D
 ## 第三批 D 组挂在主角身上的特效（凝聚、凝聚失败、炼化、常速气痕、高速完整尾迹、降档断流）也在这里画，
 ## 挂点为登记的 attach_px（56×56 主角帧内坐标），随朝向镜像。
 
-## 衣装 → 素材前缀。两套衣装动作名、帧数、挂点逐项相同，只换贴图
-const OUTFIT_PREFIX := {"hongling": "char.player.", "yuebai": "char.player_yuebai."}
 const RUN_SPEED := 0.5        # 格/秒，水平速度超过它算在移动
 const WALK_MAX := 3.0         # 格/秒，低于它（起步、减速）用走路动作，以上用跑
 const FAST_FLY_SPEED := 45.0  # 格/秒，没有飞行档位信息时按速度区分高速（普通飞行 30，加速 100）
@@ -56,9 +54,12 @@ var size_px := Vector2(20, 44)
 var shape: WorldShape
 ## 镜头可见范围（像素），用于决定要不要画幽灵副本
 var view_rect := Rect2()
-var art: ArtManifest
-## 当前衣装（OUTFIT_PREFIX 的键）；不认识的按红绫显示
-var outfit := "hongling"
+var art: ArtManifest:
+	set(v):
+		art = v
+		skin.art = v
+## 衣装与换色。各衣装的动作名、帧数、挂点逐项相同，只换贴图
+var skin := PlayerSkin.new()
 
 ## 由 main 每帧写入的状态（单位：格、格/秒）
 var flying := false
@@ -104,7 +105,7 @@ func play_once(name: String, face: int = 0) -> void:
 
 
 func _prefix() -> String:
-	return OUTFIT_PREFIX.get(outfit, OUTFIT_PREFIX["hongling"])
+	return skin.prefix()
 
 
 func has_art() -> bool:
@@ -367,7 +368,7 @@ func frame_point(name: String, p: Vector2) -> Vector2:
 
 func _draw_sprite(off: float) -> void:
 	var id := _prefix() + anim
-	var tex := art.texture(id)
+	var tex := skin.texture(id)
 	var src := art.frame_rect(id, frame)
 	var o := frame_offset()
 	var cx := off + size_px.x * 0.5

@@ -185,6 +185,7 @@ func test_breakthrough_message_not_overwritten() -> void:
 	c.lingji = c.capacity()
 	b.velocity = Vector2.ZERO
 	b.on_floor = true
+	main._refresh_status_hud(1.0 / 60.0)
 	Input.action_press("cultivate")
 	for i in 240:
 		main._update_cultivation(1.0 / 60.0)
@@ -194,13 +195,22 @@ func test_breakthrough_message_not_overwritten() -> void:
 	assert_true(str(main._message).begins_with("突破"), "实际提示：%s" % main._message)
 	assert_true(main._cult_hud.banner_left > 0.0, "屏幕中央的大字")
 	assert_eq(main.activity, "")
-	# 松开再按：才提示已到上限
+	assert_eq(c.lingji, c.capacity(), "按住不放也不会把刚回满的灵机又投进去")
+	assert_eq(main._cult_hud._banner_detail.text, "灵机上限 240 → 600\n体魄上限 100 → 250\n护体上限 80 → 200")
+	var hud: StatusHud = main._status_hud
+	assert_eq(hud.bar_width(), StatusHud.BAR_W_MIN, "突破前的长度")
+	for i in 120:
+		main._refresh_status_hud(1.0 / 60.0)
+	assert_true(hud.bar_width() > StatusHud.BAR_W_MIN + 10.0, "突破后状态条变长")
+	# 到 99%：松开再按，明确提示外物已至极限、需寻得一点真
+	c.set_conversion_bp(9900)
 	main._update_cultivation(1.0 / 60.0)
 	main._message_lock = 0.0
 	Input.action_press("cultivate")
 	main._update_cultivation(1.0 / 60.0)
 	Input.action_release("cultivate")
-	assert_true(str(main._message).contains("上限"))
+	assert_true(str(main._message).contains("一点真"), main._message)
+	assert_eq(c.conversion_bp, 9900)
 	_cleanup()
 
 
@@ -253,4 +263,87 @@ func test_immune_hit_only_shows_guard_hint() -> void:
 	assert_eq(main.player_hurt, 0)
 	assert_eq(main.player_guarded, 1, "保留位格免疫提示")
 	assert_eq(b.velocity, Vector2.ZERO)
+	_cleanup()
+
+
+func test_stone_grade_key_switches_refine_and_condense() -> void:
+	var c: Cultivation = main.cultivation
+	assert_eq(Array(main._stone_ids), ["item.lingshi.low", "item.lingshi.mid", "item.lingshi.high"], "按位格从低到高")
+	var ev := InputEventAction.new()
+	ev.action = "stone_grade"
+	ev.pressed = true
+	main._unhandled_input(ev)
+	assert_eq(str(main.player.refine_item["id"]), "item.lingshi.mid")
+	assert_eq(str(main.player.condense_item["id"]), "item.lingshi.mid")
+	assert_true(main._no_room_text().contains("超过现在的灵机上限"), "初期上限接不住中品，说清楚原因")
+	c.set_conversion_bp(9900)
+	assert_true(main._no_room_text().contains("余量"))
+	main._unhandled_input(ev)
+	main._unhandled_input(ev)
+	assert_eq(str(main.player.refine_item["id"]), "item.lingshi.low", "绕回下品")
+	_cleanup()
+
+
+func test_old_save_over_new_capacity_is_clipped_and_told() -> void:
+	var c: Cultivation = main.cultivation
+	c.set_conversion_bp(8000)
+	main._save_game()
+	var doc: Dictionary = main.store.read("characters", main.character_id)
+	doc["version"] = 8
+	doc["cultivation"]["lingji"] = 480.0   # 旧曲线 80% 时上限正是 480
+	assert_eq(main.store.commit({"characters": {main.character_id: {"doc": doc, "name": "旧档"}}}), "")
+	assert_true(main._load_game())
+	assert_eq(c.lingji, 210.0, "收到新上限")
+	assert_true(str(main._message).contains("270"), main._message)
+	_cleanup()
+
+
+## 审查 0048 F1：真实按键链路。按住 Z 快凝成下品时连按 N 切到上品，不能靠旧进度立刻得到上品
+func test_grade_key_while_condensing_restarts() -> void:
+	main.creatures.enabled = false
+	var c: Cultivation = main.cultivation
+	c.set_conversion_bp(9900)
+	c.lingji = c.capacity()
+	main.player.body.velocity = Vector2.ZERO
+	main.player.body.on_floor = true
+	var ev := InputEventAction.new()
+	ev.action = "stone_grade"
+	ev.pressed = true
+	Input.action_press("condense")
+	for i in 119:
+		main._update_cultivation(1.0 / 60.0)
+	main._unhandled_input(ev)
+	main._unhandled_input(ev)
+	for i in 300:
+		main._update_cultivation(1.0 / 60.0)
+	assert_eq(c.item_count("item.lingshi.high"), 0, "五秒还凝不成上品")
+	assert_eq(c.condensed_spent_total, 0.0)
+	for i in 185:
+		main._update_cultivation(1.0 / 60.0)
+	Input.action_release("condense")
+	main._update_cultivation(1.0 / 60.0)
+	assert_eq(c.item_count("item.lingshi.high"), 1, "满八秒凝成一枚")
+	assert_eq(c.item_count("item.lingshi.low"), 0)
+	_cleanup()
+
+
+## 审查 0048 F4：越界修为的坏档读不进来，运行中的角色与库里的原档都不变
+func test_out_of_range_save_is_refused_without_side_effects() -> void:
+	var c: Cultivation = main.cultivation
+	c.set_conversion_bp(7000)
+	assert_true(main._save_game())
+	var doc: Dictionary = main.store.read("characters", main.character_id)
+	doc["cultivation"]["conversion_bp"] = 9999
+	assert_eq(main.store.commit({"characters": {main.character_id: {"doc": doc, "name": "坏档"}}}), "")
+	var raw := JSON.stringify(main.store.read("characters", main.character_id))
+	c.lingji = 55.0
+	var before := [c.to_dict(), c.inventory.to_dict(), main.character_id, main.world_id, main.body.position]
+	var grid: WorldGrid = main.grid
+	assert_false(main._load_game())
+	assert_false(main._load_character_only(main.character_id))
+	assert_true(str(main._message).contains("合法范围"), main._message)
+	assert_eq([c.to_dict(), c.inventory.to_dict(), main.character_id, main.world_id, main.body.position], before)
+	assert_true(main.grid == grid, "世界没有被换掉")
+	main.store.reload()
+	assert_eq(JSON.stringify(main.store.read("characters", main.character_id)), raw, "原档没有被改写")
 	_cleanup()
