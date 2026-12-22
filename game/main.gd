@@ -81,6 +81,7 @@ var _fx: FxLayer
 var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
+var _status_hud: StatusHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
 var _facility_view: FacilityView
@@ -254,6 +255,15 @@ func _ready() -> void:
 	_cult_hud = CultivationHud.new()
 	add_child(_cult_hud)
 	_cult_hud.visible = not _cli.has("hide_hud")
+	_status_hud = StatusHud.new()
+	_status_hud.art = art
+	add_child(_status_hud)
+	_status_hud.visible = not _cli.has("hide_hud") and _status_hud.has_art()
+	_cult_hud.compact = _status_hud.has_art()
+	# 调试信息与正式快捷栏同在左上角：有正式 HUD 时默认收起，F3 打开
+	if _status_hud.has_art():
+		_hud.visible = false
+	_power_hud.compact = _status_hud.has_art()
 	_build = BuildMode.new()
 	add_child(_build)
 	_build.setup(session, player, data, _place_choices, TileSetFactory.TILE_PX)
@@ -311,6 +321,9 @@ func _parse_cli() -> void:
 			_cli["lingji"] = float(a.trim_prefix("--lingji="))
 		elif a.begins_with("--conversion="):
 			_cli["conversion"] = float(a.trim_prefix("--conversion="))
+		elif a.begins_with("--capture="):
+			# 连续帧：--capture=目录,起始帧,间隔帧,张数（动态验收用，存完退出）
+			_cli["capture"] = a.trim_prefix("--capture=").split(",")
 		elif a == "--no-creatures":
 			_cli["no_creatures"] = true
 
@@ -589,7 +602,14 @@ func _process(delta: float) -> void:
 	_player_view.velocity = body.velocity
 	_player_view.holding = power.lift.holding()
 	_hurt_flash = maxf(0.0, _hurt_flash - delta)
-	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 else Color.WHITE
+	# 有正式受伤动作时不再给主角整体染红（第三批 B 组 hurt / hurt_heavy 自带受击表现）
+	var hurt_art := _player_view.art != null and _player_view.art.has("char.player.hurt")
+	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 and not hurt_art else Color.WHITE
+	# 护体重构特效跟着身体中心；Vitals 重构结束时转入收尾段
+	if _fx.rebuilding_fx():
+		_fx.rebuild_center = (render_pos + body.size * 0.5) * TileSetFactory.TILE_PX
+		if not cultivation.vitals.rebuilding():
+			_fx.rebuild_done()
 	_creature_view.camera_x = _camera.position.x
 	_drops_view.camera_x = _camera.position.x
 	_facility_view.camera_x = _camera.position.x
@@ -630,6 +650,25 @@ func _process(delta: float) -> void:
 	_hud.refresh(delta, _hud_lines(st))
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
+	if _cli.has("capture"):
+		_capture_frame()
+
+
+## 调试用：按 --capture 的参数每隔若干帧存一张 PNG（frame_0000.png …），存满张数后退出。
+func _capture_frame() -> void:
+	var c: PackedStringArray = _cli["capture"]
+	var start := int(c[1]) if c.size() > 1 else 30
+	var every := maxi(1, int(c[2]) if c.size() > 2 else 2)
+	var count := int(c[3]) if c.size() > 3 else 30
+	var f := Engine.get_process_frames() - start
+	if f < 0 or f % every != 0:
+		return
+	var k := f / every
+	if k >= count:
+		get_tree().quit()
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/frame_%04d.png" % [c[0], k])
 
 
 ## 调试用：--screenshot=路径 在第 30 帧（或 --screenshot-frame=N）截图后退出
@@ -818,6 +857,19 @@ func _run_demo() -> void:
 				cultivation.add_item(STONE_ID, 6)
 				_craft_panel.toggle()
 				_on_craft_requested("recipe.r06")
+		"hud":
+			# 第三批 E/G 组：随身包放入物品、同阶受击两次（真实结算），看三条、损失段、快捷栏图标（截图用）
+			if f == 2:
+				cultivation.add_item(STONE_ID, 12)
+				for id in ["item.weathered_sand", "item.rock_brick", "item.lingshi.mid"]:
+					cultivation.add_item(id, 7)
+				cultivation.gain(200.0)
+			if f == 20 or f == 40:
+				var h := CreatureField.Hit.new()
+				h.result = CombatRule.resolve(player_rank, player_rank, 50)
+				h.path = cultivation.take_attack(player_rank, 50.0)
+				h.affected = h.path.any_effect()
+				_defense_fx(h, body.center() * TileSetFactory.TILE_PX, body.center().x * TileSetFactory.TILE_PX + 80.0)
 		"barrage":
 			if f == 1:
 				_barrage = {"frames": 0, "work_max_ms": 0.0, "cells": 0, "fx_max": 0}
@@ -939,6 +991,36 @@ func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.activity = activity
 	_cult_hud.refine_progress = 0.0 if cultivation.refine_left < 0.0 else 1.0 - cultivation.refine_left / maxf(0.001, cultivation.refine_seconds())
 	_cult_hud.refresh(delta)
+	_refresh_status_hud(delta)
+
+
+## 正式状态区：只读模拟层的数值（护体、体魄、灵机、修为、额度、随身包），不改任何东西。
+func _refresh_status_hud(delta: float) -> void:
+	if _status_hud == null or not _status_hud.has_art():
+		return
+	var h := _status_hud
+	h.guard = cultivation.guard
+	h.max_guard = cultivation.max_guard()
+	h.guard_rebuilding = cultivation.vitals.rebuilding()
+	h.vitality = cultivation.vitality
+	h.max_vitality = cultivation.max_vitality()
+	h.lingji = cultivation.lingji
+	h.capacity = cultivation.capacity()
+	h.conversion = cultivation.conversion
+	h.rank_text = _rank_text()
+	h.conversion_text = Cultivation.format_bp(cultivation.conversion_bp)
+	h.tier = power.tier.tier
+	h.holding = power.lift.holding()
+	h.full_ready = power.cooldown_left <= 0.0
+	h.activity = activity
+	h.stones = cultivation.item_count(STONE_ID)
+	h.quota = cultivation.quota.value
+	h.quota_max = cultivation.quota.max_value
+	h.carry = cultivation.inventory.carry
+	h.grid = grid
+	h.registry = registry
+	h.player_cell = Vector2i(body.center().floor())
+	h.refresh(delta)
 
 
 func _rank_text() -> String:
@@ -978,6 +1060,7 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	# 实际受击才有受伤反馈与击退；位格允许作用但零效的命中什么都不做（审查 0008 F4）
 	if not h.affected or creatures.player_invulnerable:
 		return
+	_defense_fx(h, me_px, from_px)
 	player_hurt += 1
 	if not _contest_hint_shown:
 		_contest_hint_shown = true
@@ -986,6 +1069,28 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	feel.shake(PLAYER_HIT_SHAKE)
 	var away := signf(me_px.x - from_px)
 	body.velocity = Vector2(PLAYER_KNOCKBACK.x * (away if away != 0.0 else 1.0), PLAYER_KNOCKBACK.y)
+
+
+## 三层防御的表现分流（第三批 A 组）：只读 DefensePath 结果与 Vitals 状态，不改任何数值。
+## 护体有实际抵消 → 护体受击；这一下把护体打空（Vitals 进入重构）→ 护体破碎并开始重构循环；
+## 余伤到达体魄 → 体魄受伤（对准 hurt 的受击点）；体魄归零 → 重伤扬尘（固定在受击时的脚底）。
+func _defense_fx(h: CreatureField.Hit, me_px: Vector2, from_px: float) -> void:
+	var guard_loss := 0.0
+	var body_dmg := 0
+	if h.path != null:
+		guard_loss = h.path.absorbed[0] if h.path.absorbed.size() > 0 else 0.0
+		body_dmg = h.path.damage()
+	if guard_loss > 0.0:
+		if cultivation.vitals.rebuilding():
+			_fx.guard_break(me_px, from_px)
+		else:
+			_fx.guard_hit(me_px, from_px)
+	if body_dmg > 0 or h.path == null:
+		var face := 1 if from_px >= me_px.x else -1
+		_player_view.play_once("hurt_heavy" if h.knocked_out else "hurt", face)
+		_fx.body_hit(_player_view.art_point("hurt", "hit_px", me_px), from_px)
+	if h.knocked_out:
+		_fx.heavy_wound(Vector2(me_px.x, (body.position.y + body.size.y) * TileSetFactory.TILE_PX), from_px)
 
 
 ## 重伤（测试与调试也直接调用）：规则在 WorldSession.knockout，表现在 _on_knocked_out。
@@ -1097,6 +1202,15 @@ func _on_creatures_hit(hits: Array) -> void:
 		var cell := Vector2i(c.body.center().floor())
 		if h.result.guarded():
 			_fx.resisted(cell, 0)
+		else:
+			# 命中火花对准敌方身体上离主角最近的点
+			var me := body.center() * TileSetFactory.TILE_PX
+			var r := Rect2(c.body.position * TileSetFactory.TILE_PX, c.body.size * TileSetFactory.TILE_PX)
+			# 敌人的 x 按最短路搬到主角这一侧（接缝两侧）
+			r.position.x = me.x + grid.shape.delta_x(body.center().x, c.body.center().x) * TileSetFactory.TILE_PX - r.size.x * 0.5
+			_fx.hit_spark(Vector2(clampf(me.x, r.position.x, r.end.x), clampf(me.y, r.position.y, r.end.y)), me.x)
+		if h.result.guarded():
+			pass
 		elif h.killed:
 			player.behavior.record("kill.%s" % c.id)
 			var dust := registry.index_of(str(CreatureView.DUST_TILE.get(c.id, "tile.weathered_sand")))
