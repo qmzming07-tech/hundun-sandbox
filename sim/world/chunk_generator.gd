@@ -28,6 +28,12 @@ func fill_rows(_chunk: Chunk, _row_start: int, _row_end: int) -> void:
 	pass
 
 
+## 某列的岩层轮廓，自上而下的 [起始 y, 方块序号, …]，每段到下一段（或世界底）为止，第一段之上是天空。
+## 只有大层，不含洞穴、矿床、灵石脉与遗迹；给大地图画没有实况的远处用。返回空数组表示没有轮廓可画。
+func column_strata(_x: int) -> PackedInt32Array:
+	return PackedInt32Array()
+
+
 ## 一次性生成整个 chunk。
 func generate(coord: Vector2i) -> Chunk:
 	var c := Chunk.new(coord)
