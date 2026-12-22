@@ -103,7 +103,8 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "赤铁矿（规格书材料表：砾石坡矿脉），用于 R02 赤铁锭。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
+      "from_tile": "tile.red_iron_ore",
+      "note": "赤铁矿（规格书材料表：砾石坡矿脉），用于 R02 赤铁锭。产地：砾石坡浅层的赤铁矿脉（地形生成器 DEPOSITS，ADR 0020），化尘即得，不再生。"
     },
     {
       "id": "item.xuan_sand",
@@ -113,7 +114,8 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "玄砂（深岩夹层、枯河床），用于 R03 玻璃、R11 腰带。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
+      "from_tile": "tile.xuan_sand",
+      "note": "玄砂（深岩夹层、枯河床），用于 R03 玻璃、R11 腰带。产地：枯河床表层与深岩夹层（地形生成器 DEPOSITS，ADR 0020），化尘即得，不再生。"
     },
     {
       "id": "item.tough_grass",
@@ -153,7 +155,8 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "紫晶（晶洞天然矿），用于 R14 观脉盘、R15 储物袋。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
+      "from_tile": "tile.amethyst",
+      "note": "紫晶（晶洞天然矿），用于 R14 观脉盘、R15 储物袋。产地：洞穴洞壁上的紫晶簇（地形生成器 DEPOSITS，ADR 0020），化尘即得，不再生。"
     },
     {
       "id": "item.wind_plume",
@@ -173,7 +176,7 @@
       "stack": 99,
       "rank": {"rank": 0, "sub_rank": 0},
       "is_mundane": true,
-      "note": "硬棘（砾石坡枯棘），用于 R09 星砂冠、R13 引锋剑。世界产地（矿床）需设定仓库新增方块，等作者确认；目前只能用调试键 F8 取得。"
+      "note": "硬棘（砾石坡枯棘），用于 R09 星砂冠、R13 引锋剑。产地：砾石坡枯棘（draft-data/sources.json），徒手收取，留根再生。"
     },
     {
       "id": "item.tide_pearl",

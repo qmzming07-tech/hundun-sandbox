@@ -1696,7 +1696,7 @@ func _on_craft_finished(_a: Actor, recipe_id: String, reason: String) -> void:
 	_craft_panel.refresh()
 
 
-## 调试：F8 给一套 R01–R16 的原料（世界产地在 B2b 接入前用来试制作）。
+## 调试：F8 给一套 R01–R16 的原料（只为试制作省时间；正常游玩都能采到，ADR 0020）。
 func _debug_materials() -> void:
 	var raw := {}
 	for rid in session.recipes.ids():
