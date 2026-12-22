@@ -16,7 +16,7 @@
 | `InventoryOps` 移动、穿、卸、服药、整理、全部取回 | 只记下装备位或袋内时漏判 | 随 `covering` 修复，返回 `ERR_IN_TX` |
 | `CraftRule.fetch_from_bags` 一键取料 | 没有检查。外层只记下袋内时复制，只记下随身包时丢失 | 拒绝，新原因码 `in_transaction` |
 | `Cultivation.refine_step` / `condense_step` | 没有检查。灵石退回而灵机留下；凝聚相反 | 原地等待，不推进、不改库存 |
-| `Cultivation.receive_item`（化尘、击杀产物） | 没有检查。方块或敌人已经没了，入包被退回就丢 | 有世界掉落时整份落地，不入包 |
+| `Cultivation.receive_item`（化尘、击杀产物） | 没有检查。方块或敌人已经没了，入包被退回就丢 | 整份落地，不入包；落不了地时等事务结束后再入包（复审 0044 补，见 `0044-response.md`） |
 | `WorldSession._step_crafts` 制作完成 | 没有检查。成品退回，作业已清、行为已记 | 作业停在原处，事务结束后再完成 |
 | 放置、拆除、建造、产地收取、拾取、死亡结算 | 已用 `covering` 把关 | 检查范围随之变宽，代码不动 |
 | `CraftRule.commit`、`Inventory.exchange`、`claim_pending` | 只动随身包（与待领取），事务内嵌套可完整退回 | 不改 |

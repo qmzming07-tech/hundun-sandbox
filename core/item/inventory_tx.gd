@@ -18,6 +18,8 @@ extends RefCounted
 
 ## 正在进行（未结束）的事务，嵌套时按开始顺序
 static var _active: Array = []
+## 等全部事务结束后再做的事（after_all），按登记顺序。不属于任何快照，提交与回滚都会执行
+static var _after: Array[Callable] = []
 
 var _slots: Array = []    # [ItemContainer, Array（slots 的浅拷贝）]
 var _stacks: Array = []   # [ItemStack, id, count, extra 原引用, extra 的深拷贝, contents]
@@ -128,6 +130,18 @@ func rollback() -> void:
 		inv.pending = ref
 
 
+## 等进行中的事务全部结束（提交或回滚都算）后执行 fn 一次；现在没有事务就立即执行。
+## 给“来源已经没了、又没有别处可放”的产物用：直接入包会被外层回滚抹掉（审查 0044 F1）。
+static func after_all(fn: Callable) -> void:
+	_after.append(fn)
+	_run_after()
+
+
+static func _run_after() -> void:
+	while _active.is_empty() and not _after.is_empty():
+		(_after.pop_front() as Callable).call()
+
+
 ## 在 roots 上执行 fn（返回错误信息，"" 表示成功）；失败时整体退回。返回 fn 的结果。
 static func run(roots: Array, fn: Callable) -> String:
 	var tx := InventoryTx.new(roots)
@@ -136,4 +150,5 @@ static func run(roots: Array, fn: Callable) -> String:
 	_active.erase(tx)
 	if err != "":
 		tx.rollback()
+	_run_after()
 	return err

@@ -641,11 +641,14 @@ func stash_item(id: String, n: int) -> bool:
 
 ## 收进随身包（所有入包的统一入口）。放不下的交给 spill(id, n) -> bool（B1 起由世界掉落接住，见 WorldDrops）；
 ## 没给 spill 或 spill 接不住时进待领取，绝不丢。返回实际入包的个数。
-## 库存被外层事务记下时先整份交给 spill：来源（方块、敌人）已经没了，入包后被退回就丢了（审查 0041 F1）。
+## 库存被外层事务记下时不当场入包，也不记待领取：来源（方块、敌人）已经没了，被退回就丢了（审查 0041、0044 F1）。
+## 先整份交给 spill；没有 spill 或接不住时，等全部事务结束后再按正常路径收一次（这时返回 0）。
 func receive_item(id: String, n: int, spill: Callable = Callable()) -> int:
 	if n <= 0:
 		return 0
-	if InventoryTx.covering(inventory) and spill.is_valid() and bool(spill.call(id, n)):
+	if InventoryTx.covering(inventory):
+		if not (spill.is_valid() and bool(spill.call(id, n))):
+			InventoryTx.after_all(func() -> void: receive_item(id, n, spill))
 		return 0
 	var left := add_item(id, n)
 	if left > 0 and not (spill.is_valid() and bool(spill.call(id, left))):

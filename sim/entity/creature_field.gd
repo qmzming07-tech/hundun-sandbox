@@ -251,7 +251,9 @@ func strike(center: Vector2, radius: float, tier: PowerTier, attacker_rank: Rank
 			else:
 				for item: String in rolled:
 					var n := int(rolled[item])
+					# 身体中心可能在世界上下边界之外（贴顶飞行、击退），落点规整到世界内（审查 0044 F1）
 					var cell := Vector2i(c.body.center().floor())
+					cell.y = clampi(cell.y, 0, grid.shape.height_cells - 1)
 					var spilled := [0]
 					var spill := func(id: String, k: int) -> bool:
 						if world_drops == null or world_drops.add(cell, id, k) == null:
