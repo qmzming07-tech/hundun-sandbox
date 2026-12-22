@@ -348,7 +348,7 @@ def simulate(name: str, bases: list[Base]) -> list[list[list[Point]]]:
                             p[0] = min(p[0], edge + inner) if side == 0 else max(p[0], edge - inner)
                             prev[c][j][0] += (p[0] - was) * (.9 if side == 0 else 1.0)      # 腿推布，但不把布弹出去
                     for c in range(COLS):
-                        pos[c][j][1] = min(pos[c][j][1], 53.0)
+                        pos[c][j][1] = min(pos[c][j][1], 51.6)      # 衣摆不拖地，靴底始终露出
         out[i] = [[(p[0], p[1]) for p in col] for col in pos]
     return out
 
