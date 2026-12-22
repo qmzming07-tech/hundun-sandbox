@@ -90,6 +90,8 @@
 | 6 | `DissolveQueue` 全力化尘 | 包与待领取都满，且世界掉落拒收（只有测试替身会拒收） | 原块已破坏、灵机已扣，产物消散 | 破坏前确认能交付，或失败时恢复 |
 | 7 | `WorldDrops`（`wd_`）、`ProtectZones`（`pz_`）读档 | 坏档或手改的存档里编号接近整数上限 | 下一个编号溢出、可能重号，之后存档失败 | 照 0045 对岩匣编号的做法，限定规范正整数和上限 |
 
+**第四批美术**：红绫换色分层与自制字体交 Codex / Astra，需求单 `docs/art/astra-batch-04.md`；月白形象由 Claude 绘制，规格 `docs/art/yuebai-spec.md`；接入说明 `docs/art/batch-04-integration.md`。都先交样张，作者认可后再量产；用字清单用 `tools/font_charset.py` 更新。
+
 UI 和美术跟着各步做，正式 UI 美术等 2c 布局定下后再画。Astra 欠的素材：第二批第二组、第三批。
 
 ## 工作约定（节省额度）
