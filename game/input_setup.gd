@@ -13,6 +13,7 @@ const KEYS := {
 	"boost": [KEY_SHIFT],
 	"conceal": [KEY_H],
 	"bestiary": [KEY_J],
+	"world_map": [KEY_M],
 	"cycle_tile": [KEY_Q],
 	"save_game": [KEY_F5],
 	"load_game": [KEY_F9],

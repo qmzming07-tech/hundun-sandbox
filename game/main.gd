@@ -112,6 +112,9 @@ var _place_fail := ""
 var _place_fail_at := -10.0
 var _craft_panel: CraftPanel
 var _inv_panel: InventoryPanel
+var _map_panel: WorldMapPanel
+## 大地图打开时临时收起的界面层，关闭后恢复
+var _hidden_by_map: Array[CanvasLayer] = []
 var _build: BuildMode
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
@@ -267,6 +270,8 @@ func _ready() -> void:
 	_cult_hud.visible = not _cli.has("hide_hud")
 	_status_hud = StatusHud.new()
 	_status_hud.art = art
+	var map_colors := MapColors.new(art, registry)
+	_status_hud.colors = map_colors
 	add_child(_status_hud)
 	_status_hud.visible = not _cli.has("hide_hud") and _status_hud.has_art()
 	_cult_hud.compact = _status_hud.has_art()
@@ -303,6 +308,12 @@ func _ready() -> void:
 	_craft_panel.cancel_requested.connect(func() -> void:
 		if session.cancel_craft(player):
 			_say("已取消制作，材料未扣"))
+
+	_map_panel = WorldMapPanel.new()
+	_map_panel.art = art
+	_map_panel.colors = map_colors
+	add_child(_map_panel)
+	_map_panel.closed.connect(_on_map_closed)
 
 	if store == null:
 		store = SaveStore.new()
@@ -607,15 +618,37 @@ func _load_character_only(cid: String, draft: Variant = null) -> bool:
 
 # ---- 每帧 ----
 
-## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣与 B3 的重生、采集面板用同一条判定）：
+## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣、大地图与 B3 的重生、采集面板用同一条判定）：
 ## 不推进模拟（敌人、世界时间、采集额度、制作），也不把输入透传给世界。
 func _modal_open() -> bool:
-	return _start_screen != null or _journey != null or bag_open()
+	return _start_screen != null or _journey != null or bag_open() or map_open()
 
 
 ## 第三批 F 组的正式背包 / 岩匣界面是否开着。
 func bag_open() -> bool:
 	return _inv_panel != null and _inv_panel.visible
+
+
+## 大地图（M）是否开着。
+func map_open() -> bool:
+	return _map_panel != null and _map_panel.visible
+
+
+## 打开大地图：世界暂停，其余界面先收起，免得透过半透明底板叠在一起。
+func _open_map() -> void:
+	for l: CanvasLayer in [_status_hud, _power_hud, _cult_hud, _craft_panel, _hud]:
+		if l.visible:
+			_hidden_by_map.append(l)
+			l.visible = false
+	_map_panel.open(grid, body.center())
+
+
+func _on_map_closed() -> void:
+	for l in _hidden_by_map:
+		l.visible = true
+	_hidden_by_map.clear()
+	# 地图上按着的鼠标松开之前，不接收挖掘与放置
+	_clear_strokes()
 
 
 func _physics_process(dt: float) -> void:
@@ -650,6 +683,13 @@ func _process(delta: float) -> void:
 		return
 	if bag_open():
 		_process_bag_open(delta)
+		return
+	if map_open():
+		_run_demo()
+		# 提示先收起、不计时，关地图后接着显示（同背包）
+		_notice_hud.visible = false
+		_map_panel.refresh()
+		_debug_shots()
 		return
 	var now := Time.get_ticks_usec()
 	var t0 := now
@@ -720,10 +760,7 @@ func _process(delta: float) -> void:
 	_work_usec = 0
 	_step_notices(delta)
 	_hud.refresh(delta, _hud_lines(st))
-	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
-		_save_screenshot(str(_cli["screenshot"]))
-	if _cli.has("capture"):
-		_capture_frame()
+	_debug_shots()
 
 
 ## 背包开着：世界暂停，只刷新状态区（数值不再变化）、调试演示与截图。
@@ -732,6 +769,11 @@ func _process_bag_open(delta: float) -> void:
 	_refresh_status_hud(delta)
 	# 背包盖住画面中下部：提示先收起、不计时，关背包后接着显示
 	_notice_hud.visible = false
+	_debug_shots()
+
+
+## 调试用：到了指定帧就截图。
+func _debug_shots() -> void:
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
 	if _cli.has("capture"):
@@ -772,6 +814,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action_pressed("ui_cancel"):
 			_inv_panel.back()
 		return
+	# 大地图开着：M / Esc 关闭，+ / - 缩放；鼠标由地图自己处理，其余输入不透传
+	if map_open():
+		if event.is_action_pressed("world_map") or event.is_action_pressed("ui_cancel"):
+			_map_panel.close()
+		elif event.is_action_pressed("zoom_in"):
+			_map_panel.step_zoom(1)
+		elif event.is_action_pressed("zoom_out"):
+			_map_panel.step_zoom(-1)
+		return
 	if _journey != null and not _journey.retrying_save and session.fallen == null and event.is_action_pressed("ui_cancel"):
 		_close_journey()
 		return
@@ -783,6 +834,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _save_game():
 			_clear_strokes()
 			_show_start_screen()
+		return
+	if event.is_action_pressed("world_map"):
+		_open_map()
 		return
 	if event.is_action_pressed("open_gather") and not _build.active():
 		_open_gather()
@@ -912,6 +966,7 @@ func _body_rect() -> Rect2:
 ## --demo=preview / preview_far：切到全力档，光标停在出手距离内 / 外，看范围预览与档位图标；
 ## --demo=build：建造模式矩形预览（材料不够时整批标红）与一块保护区。
 ## --demo=facility：主角右侧放下引灵灯、归息台、岩匣，看设施画法。
+## --demo=map / map_far / map_near：第 20 帧打开大地图，默认档 / 整颗星 / 最大档。
 ## --demo=craft：打开制作面板、放入原料并开始做一件，看面板布局。
 ## 第 20 帧在主角身上放一次位格抵挡（阶段 3 有敌人后才会真正触发，这里只为看素材）。
 ## --demo=barrage：压力测试，每 0.5 秒在附近全力一击一次，共 20 次，结束时打印 BARRAGE 统计（配合 --quit 退出）。
@@ -948,6 +1003,12 @@ func _run_demo() -> void:
 					if why != "":
 						_say("demo 放置 %s 失败：%s" % [item, why])
 					x += 3
+		"map", "map_far", "map_near":
+			# 大地图：默认档 / 缩到整颗星 / 放到最大（截图用）
+			if f == 20:
+				_open_map()
+				for i in 8 if str(_cli["demo"]) != "map" else 0:
+					_map_panel.step_zoom(-1 if str(_cli["demo"]) == "map_far" else 1)
 		"craft":
 			# B2：打开制作面板并放入原料，看面板布局（截图用）
 			if f == 2:
@@ -1206,7 +1267,6 @@ func _refresh_status_hud(delta: float) -> void:
 	h.quota_max = cultivation.quota.max_value
 	h.carry = cultivation.inventory.carry
 	h.grid = grid
-	h.registry = registry
 	h.player_cell = Vector2i(body.center().floor())
 	h.panel_open = _inv_panel != null and _inv_panel.visible
 	if h.panel_open:
