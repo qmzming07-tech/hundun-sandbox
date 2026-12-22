@@ -1732,6 +1732,25 @@
       "loop": false,
       "note": "索引由暗到亮 5/6/7/8，最后一帧后隐藏"
     },
+    "fx.dust_roll": {
+      "size": [
+        360,
+        28
+      ],
+      "frame": [
+        40,
+        28
+      ],
+      "cols": 9,
+      "count": 9,
+      "fps": 12,
+      "loop": false,
+      "anchor_px": [
+        12,
+        28
+      ],
+      "note": "气浪贴地尘卷，向右；运行时按脚下方块换色"
+    },
     "fx.ember": {
       "size": [
         16,
@@ -1956,6 +1975,44 @@
         32,
         16
       ]
+    },
+    "fx.qi_burst": {
+      "size": [
+        768,
+        128
+      ],
+      "frame": [
+        128,
+        128
+      ],
+      "cols": 6,
+      "count": 6,
+      "fps": 18,
+      "loop": false,
+      "anchor_px": [
+        64,
+        64
+      ],
+      "note": "突破爆发核心；程序绘制，金色只在前两帧"
+    },
+    "fx.qi_wave": {
+      "size": [
+        3200,
+        320
+      ],
+      "frame": [
+        320,
+        320
+      ],
+      "cols": 10,
+      "count": 10,
+      "fps": 18,
+      "loop": false,
+      "anchor_px": [
+        160,
+        160
+      ],
+      "note": "突破气浪；tools/gen_cultivation_fx.py 程序绘制"
     },
     "fx.rank_guard": {
       "anchor_px": [
