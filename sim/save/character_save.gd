@@ -2,7 +2,7 @@ class_name CharacterSave
 extends RefCounted
 ## 角色档：跟着角色走、与世界无关的一切（设计总纲第 9 节）。
 ##
-## 文档结构（version 8，B3 增加 cultivation.origin_v1）：
+## 文档结构（version 9，字段与 v8 相同，见 v8 → v9）：
 ## {"kind": "character", "version": 8, "id": "c_…", "name": str, "difficulty": "default",
 ##  "start_rewards_granted": bool,                 # 开局奖励只在创建角色时发一次，换世界不重发
 ##  "inventory": Inventory.to_dict(),              # 随身包、装备位、储物袋及其内容、待领取 pending（v5，ADR 0012）
@@ -28,9 +28,12 @@ extends RefCounted
 ## v1–v4 维持原有的宽松迁移规则（required_cultivation_keys）。pending 格式不变：B1 起新产出不再进 pending（改为世界掉落），
 ## 旧档里已有的 pending 照旧自动收回。
 ## v6 → v7（B2b）：加 blueprints，迁移补明确的空表；v7 起缺失或格式错拒绝读档，任何一张蓝图不合法也拒绝（原档不动）。
+## v8 → v9（突破成长，ADR 0022）：字段不变，只升版本号。转化率上限从 90% 提到 99%，旧程序读新档会把它截回 90%，
+## 升版本让旧程序直接拒绝。灵机上限曲线变了：读档时超出新上限的灵机收到上限（Cultivation.load_clipped 记下收掉多少，
+## 界面提示），护体、体魄按档里的数值恢复，不补满。
 
 const KIND := "character"
-const FORMAT_VERSION := 8
+const FORMAT_VERSION := 9
 const DEFAULT_NAME := "无名散修"
 const DEFAULT_DIFFICULTY := "default"
 
@@ -59,7 +62,11 @@ const _V7_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji",
 	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota"]
 const _V8_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
 	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota", "origin_v1", "refine_stones"]
-const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: _V7_CULTIVATION_KEYS, 8: _V8_CULTIVATION_KEYS}
+## v9（突破成长）字段与 v8 相同
+const _V9_CULTIVATION_KEYS: Array[String] = ["realm", "conversion_bp", "lingji", "guard", "vitality",
+	"guard_slow_left", "body_slow_left", "rebuild_left", "gather_quota", "origin_v1", "refine_stones"]
+const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: _V7_CULTIVATION_KEYS, 8: _V8_CULTIVATION_KEYS,
+	9: _V9_CULTIVATION_KEYS}
 
 
 ## 源版本的必填字段表。严格版本没登记时返回 null（调用方拒绝读档，不降为宽松）。
@@ -83,6 +90,7 @@ static func migrator() -> SaveMigrator:
 	m.register(5, _v5_to_v6)
 	m.register(6, _v6_to_v7)
 	m.register(7, _v7_to_v8)
+	m.register(8, _v8_to_v9)
 	return m
 
 
@@ -155,6 +163,11 @@ static func _v7_to_v8(doc: Dictionary) -> Dictionary:
 	if cd is Dictionary and not cd.is_empty():
 		cd["origin_v1"] = ["plain", "unknown"]
 		cd["refine_stones"] = false
+	return doc
+
+
+static func _v8_to_v9(doc: Dictionary) -> Dictionary:
+	doc["version"] = 9
 	return doc
 
 

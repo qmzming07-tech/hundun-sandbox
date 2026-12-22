@@ -43,6 +43,8 @@
 
 实现 `core/combat/vitals.gd`，参数 `draft-data/cultivation.json` 的 `guard` / `vitality`。主角受击走 `Cultivation.take_attack`：路径为“护体 → 体魄”，两层同属主角位格。
 
+上限与恢复速度随境界增长，下表是初期的值，其余见 `growth.md` 第 1、6 节。
+
 | 项 | 试用值 | 来源 |
 |---|---|---|
 | 护体上限 | 80 | 规格书例子 |

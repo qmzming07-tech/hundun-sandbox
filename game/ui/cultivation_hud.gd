@@ -22,7 +22,7 @@ var rank_text := ""
 var conversion := 0.5
 ## 转化率显示文本（截断，Cultivation.format_bp）；空时按 conversion 显示
 var conversion_text := ""
-var stage_cap := 0.9
+var stage_cap := 0.99
 var lingji := 0.0
 var capacity := 1.0
 var guard := 80.0
@@ -32,6 +32,7 @@ var guard_rebuilding := false
 var vitality := 100.0
 var max_vitality := 100.0
 var stones := 0
+var stone_name := "下品灵石"
 ## "absorb" / "refine" / "convert" / ""
 var activity := ""
 ## 炼化当前这块的进度 0–1
@@ -42,6 +43,7 @@ var flash_left := 0.0
 ## 屏幕中央的大字（突破等），淡出前保留多久
 const BANNER_FADE := 0.8
 const BANNER_SIZE := 44
+const BANNER_DETAIL_SIZE := 24
 
 ## 正式状态区（StatusHud）接管三条、境界环与数值时为 true：本层只保留突破大字与活动提示
 var compact := false
@@ -51,6 +53,7 @@ var _banner_total := 0.0
 var _canvas: Control
 var _label: Label
 var _banner: Label
+var _banner_detail: Label
 var _last_text := ""
 
 
@@ -66,22 +69,30 @@ func _ready() -> void:
 	_label.add_theme_color_override("font_color", TEXT)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_label)
-	_banner = Label.new()
+	_banner = _banner_label(BANNER_SIZE, GOLD)
+	_banner_detail = _banner_label(BANNER_DETAIL_SIZE, TEXT)
+
+
+func _banner_label(font_size: int, color: Color) -> Label:
+	var l := Label.new()
 	var ls := LabelSettings.new()
-	ls.font_size = BANNER_SIZE
-	ls.font_color = GOLD
+	ls.font_size = font_size
+	ls.font_color = color
 	ls.outline_size = 8
 	ls.outline_color = BG
-	_banner.label_settings = ls
-	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_banner.visible = false
-	add_child(_banner)
+	l.label_settings = ls
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.visible = false
+	add_child(l)
+	return l
 
 
-## 屏幕中央显示一行大字，seconds 秒后淡出。
-func banner(text: String, seconds: float) -> void:
+## 屏幕中央显示一行大字，seconds 秒后淡出。detail 是大字下面的小字（可多行，突破时列三项上限）。
+func banner(text: String, seconds: float, detail: String = "") -> void:
 	_banner.text = text
+	_banner_detail.text = detail
+	_banner_detail.visible = detail != ""
 	banner_left = seconds
 	_banner_total = seconds
 	_banner.visible = true
@@ -97,12 +108,17 @@ func refresh(delta: float) -> void:
 		# 由大到正常的一下“落定”，最后 BANNER_FADE 秒淡出
 		var age := _banner_total - banner_left
 		_banner.modulate.a = clampf(banner_left / BANNER_FADE, 0.0, 1.0) * clampf(age / 0.15, 0.0, 1.0)
-		_banner.position = Vector2(0, vp.y * 0.32)
+		# 带小字时整体上移，不挡住站在画面中央的主角
+		_banner.position = Vector2(0, vp.y * (0.32 if _banner_detail.text == "" else 0.17))
+		_banner_detail.visible = _banner.visible and _banner_detail.text != ""
+		_banner_detail.modulate.a = _banner.modulate.a
+		_banner_detail.size.x = vp.x
+		_banner_detail.position = _banner.position + Vector2(0, _banner.size.y)
 	var act: String = {"absorb": "纳灵中", "refine": "炼化中", "convert": "修炼中"}.get(activity, "")
-	var text := "%s   转化率 %s%s\n灵机 %d / %d\n护体 %s\n体魄 %d / %d\n下品灵石 %d   %s" % [
+	var text := "%s   转化率 %s%s\n灵机 %d / %d\n护体 %s\n体魄 %d / %d\n%s %d   %s" % [
 		rank_text, conversion_text if conversion_text != "" else Cultivation.format_bp(Cultivation.bp_from_fraction(conversion)), "（阶段上限）" if conversion >= stage_cap - 1e-6 else "",
 		floori(lingji), roundi(capacity),
-		"重构中" if guard_rebuilding else "%d / %d" % [ceili(guard), roundi(max_guard)], ceili(vitality), roundi(max_vitality), stones, act]
+		"重构中" if guard_rebuilding else "%d / %d" % [ceili(guard), roundi(max_guard)], ceili(vitality), roundi(max_vitality), stone_name, stones, act]
 	if compact:
 		text = act
 	if text != _last_text:
