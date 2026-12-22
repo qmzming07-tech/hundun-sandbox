@@ -3,7 +3,7 @@
 
 以红绫（char.player.<动作>）同一帧为底：脸、头发、手、脚一个像素不动，只换衣装——
 月白宽袖长袍、深蓝腰封配金扣、腰间金饰、发间金簪，去掉红飘带与红发带。
-下裳用一小块布的模拟画出（ROBE 表给风和衣长），宽袖按关键点（SLEEVE 表）画，再加描边。
+下裳用一小块布的模拟画出（ROBE 表给风和衣长），宽袖按关键点（SLEEVE 表）画，再加描边；盘坐另按 SEATED_* 轮廓画。
 规格见 docs/art/yuebai-spec.md，说明见 docs/art/yuebai/README.md。
 
 用法：python3 tools/gen_player_yuebai.py [--out 目录]     # 默认写 assets/source/，再跑 check_assets.py --apply
@@ -74,8 +74,33 @@ WAIST: dict[str, list] = {
     "meditate_in": [((21.5, 38), (34, 38)), ((21.5, 43), (34, 43)), ((20, 47), (34, 46))],
     "meditate": [((20, 47), (34, 46)), ((20, 47), (34, 46)), ((20, 46), (34, 45)), ((20, 47), (34, 46))],
 }
-# 盘坐时袍子铺在腿上，不挂垂，直接给轮廓：(后襟底, 前襟底, 后缘外鼓, 前缘外鼓)
-SEATED = ((8, 54.6), (44.5, 54.6), 3, 5.5)
+# 盘坐单独画（见 draw_seated）：每块布给轮廓和几道褶 (折线, 明度档)。
+# 上身各块随头部平移，腿和衣摆贴地不动；坐标以头部 face_y == SEATED_FACE_Y 的一帧为准。
+SEATED_FACE_Y = 28
+SEATED_TRAIN = ([(20, 47), (14, 50), (9, 53), (8, 55), (24, 55), (28, 50)], [([(14, 52), (10, 54)], 2), ([(18, 54), (13, 54)], 0)])   # 身后拖地的后襟
+SEATED_FAR_LEG = ([(21, 45), (16, 45.6), (12.6, 47.6), (11.6, 50), (13, 52.4), (17, 53.6), (24, 54), (33, 53.5), (32, 46)],   # 左膝
+                  [([(14, 48), (17, 47), (21, 47)], 3), ([(13, 49), (13, 50)], 3), ([(13, 51), (17, 52), (22, 52), (28, 52)], 1),
+                   ([(17, 50), (22, 51), (28, 51)], 1), ([(18, 53), (28, 53)], 0)])
+SEATED_NEAR_LEG = ([(30, 46), (37, 45), (42, 45.8), (45.6, 48.4), (46, 51), (44, 53.2), (39, 54.2), (31, 54.4), (24, 54), (22.6, 52.4), (30, 50.5)],  # 右膝与压在前面的小腿
+                   [([(37, 47), (41, 47), (44, 49)], 3), ([(43, 48), (44, 50)], 3), ([(44, 52), (39, 53), (30, 53), (24, 53)], 1),
+                    ([(41, 51), (37, 50), (34, 50)], 1), ([(42, 52), (38, 51)], 1), ([(29, 51), (25, 52)], 3)])
+SEATED_FLAP = ([(29.6, 46), (34, 46), (34.6, 50), (36, 53), (36.6, 55), (28, 55), (29, 52), (29.6, 49)],     # 垂在两腿之间的前襟
+               [([(30, 47), (30, 51), (29, 54)], 3), ([(34, 48), (34, 51), (35, 54)], 0), ([(33, 48), (33, 51), (34, 54)], 1)])
+SEATED_TOES = ((20, 53), (21, 53), (22, 53), (23, 53), (19, 54), (20, 54), (21, 54), (22, 54), (23, 54), (24, 54))   # 从衣摆下露出的靴尖
+# 入定第二帧：屈膝正往下坐，袍子先落地堆开
+KNEELING = ([(21, 42), (17, 46), (13.6, 50.6), (10, 53.4), (9, 55), (42, 55), (43.6, 52), (42.4, 48.4), (39, 45.4), (35, 42)],
+            [([(20, 46), (17, 50), (13, 54)], 3), ([(23, 48), (21, 51), (18, 54)], 1), ([(22, 48), (19, 52)], 1), ([(26, 49), (25, 54)], 3),
+             ([(29, 48), (28, 54)], 1), ([(37, 46), (40, 48), (41, 51)], 3), ([(36, 48), (38, 51), (38, 54)], 1), ([(41, 53), (39, 54)], 1),
+             ([(32, 48), (32, 54)], 3), ([(34, 48), (35, 54)], 0), ([(11, 54), (17, 54)], 1)])
+SEATED_BODY = ([(25, 34.5), (34, 34.5), (36, 38), (35, 46.5), (24, 46.5)],
+               [([(26, 36), (27, 44)], 1), ([(34, 37), (34, 44)], 1)])
+SEATED_FAR_SLEEVE = ([(33, 36), (36, 36.6), (38.4, 39), (40.4, 43), (41, 47.6), (38.6, 49.4), (35, 48), (33.4, 46), (34.6, 42)],
+                     [([(35, 37), (37, 40), (38, 43)], 3), ([(36, 42), (37, 46)], 1), ([(39, 44), (39, 48)], 1), ([(37, 42), (38, 46)], 1)],
+                     [(34, 46), (35, 47), (38, 48)])
+SEATED_NEAR_SLEEVE = ([(24.6, 34.6), (27.6, 35), (29, 38.5), (30.4, 42.5), (32, 45.4), (31.4, 48), (28, 50.4), (22.6, 50.2), (19.6, 47.6), (20.6, 42), (22, 37.4)],
+                      [([(25, 36), (24, 40), (23, 44)], 3), ([(26, 36), (25, 40), (25, 43)], 3), ([(28, 40), (27, 44), (25, 49)], 1), ([(27, 45), (26, 49)], 1), ([(21, 48), (28, 49)], 1),
+                       ([(22, 43), (21, 47)], 1), ([(29, 44), (28, 47)], 3), ([(23, 47), (23, 49)], 1)],
+                      [(31, 45), (31, 47), (28, 49)])
 ENDS_IDLE = ("cast", "condense", "hurt_heavy")
 LOOPS = ("idle", "walk", "run", "fly", "fly_fast", "fall", "lift", "absorb", "meditate")
 
@@ -94,8 +119,6 @@ SLEEVE: dict[str, list] = {
     "lift": [((36, 21), (41, 9), (-2, 12))],
     "absorb": [((34, 24), (36, 21), (0, 7)), ((28, 32), (35, 32), (-1, 10))],
     "condense": [((34, 23), (42, 17), (-1, 9)), ((29, 33), (41, 35), (-2, 10))],
-    "meditate_in": [((24, 26), (26, 36), (-4, 5)), ((36, 28), (35, 36), (4, 4))],
-    "meditate": [((24, 35), (26, 45), (-5, 5)), ((36, 37), (35, 45), (4, 4))],
     "guard": [((25, 24), (21, 29), (-3, 8)), ((34, 25), (38, 27), (-1, 9))],
     "hurt": [((23, 24), (15, 30), (-4, 8))],
     "hurt_heavy": [((21, 22), (22, 31), (-4, 7)), ((31, 24), (36, 27), (-3, 9))],
@@ -384,10 +407,10 @@ def sample(cols: list, s: float, v: float) -> Point:
     return p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a
 
 
-def draw_panel(canvas: Canvas, at, folds: float, offset: float, front: bool, flat: bool = False) -> dict:
+def draw_panel(canvas: Canvas, at, folds: float, offset: float, front: bool) -> dict:
     """画一片衣襟：褶从腰间散开，越往下越深；褶谷处底边略短，露出一点背面。"""
     def hem(s: float, v: float) -> Point:
-        return at(s, v) if flat else at(s, min(1.0, v * (.955 + .045 * math.cos(2 * math.pi * (s * folds + offset)))))
+        return at(s, min(1.0, v * (.955 + .045 * math.cos(2 * math.pi * (s * folds + offset)))))
 
     shape = surface(hem)
     for p, (s, v) in shape.items():
@@ -400,20 +423,12 @@ def draw_panel(canvas: Canvas, at, folds: float, offset: float, front: bool, fla
     return shape
 
 
-def draw_skirt(canvas: Canvas, cloth: list, waist, seated: bool) -> None:
-    if seated:
-        back, front, bulge_back, bulge_front = SEATED
-
-        def whole(u: float, v: float) -> Point:
-            a, b = bezier(waist[0], back, bulge_back, v), bezier(waist[1], front, -bulge_front, v)
-            return a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u
-        panels = [(lambda s, v: whole(s * .55, v), 1.6, .2, False), (lambda s, v: whole(.45 + s * .55, v), 1.5, .9, True)]
-    else:
-        back_cols, front_cols = cloth[:BACK_COLS], cloth[BACK_COLS:]
-        panels = [(lambda s, v: sample(back_cols, s, v), 2.0, .15, False), (lambda s, v: sample(front_cols, s, v), 1.5, .95, True)]
+def draw_skirt(canvas: Canvas, cloth: list) -> None:
+    back_cols, front_cols = cloth[:BACK_COLS], cloth[BACK_COLS:]
+    panels = [(lambda s, v: sample(back_cols, s, v), 2.0, .15, False), (lambda s, v: sample(front_cols, s, v), 1.5, .95, True)]
     shapes = []
     for at, folds, offset, is_front in panels:
-        shape = draw_panel(canvas, at, folds, offset, is_front, seated)
+        shape = draw_panel(canvas, at, folds, offset, is_front)
         canvas.outline(shape)
         shapes.append((shape, at))
     # 前后襟相叠处不用黑线，用深一档的布色，看起来是同一件袍子
@@ -497,6 +512,83 @@ def draw_sleeve(canvas: Canvas, elbow: Point, wrist: Point, drape: Point) -> Non
     canvas.outline(shape)
 
 
+def fill_of(outline: list, dy: float) -> set:
+    """多边形盖住中心的像素。"""
+    out = set()
+    for x in range(1, SIZE - 1):
+        for y in range(1, SIZE - 1):
+            px, py, odd = x + .5, y + .5 - dy, False
+            for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+                if (ay > py) != (by > py) and px < ax + (py - ay) * (bx - ax) / (by - ay):
+                    odd = not odd
+            if odd:
+                out.add((x, y))
+    return out
+
+
+def stroke(path: list, dy: float) -> set:
+    out = set()
+    for (ax, ay), (bx, by) in zip(path, path[1:]):
+        n = max(1, round(max(abs(bx - ax), abs(by - ay))))
+        out |= {(round(ax + (bx - ax) * i / n), round(ay + (by - ay) * i / n + dy)) for i in range(n + 1)}
+    return out
+
+
+def draw_piece(canvas: Canvas, piece: tuple, dy: float, tone: int = 2, soft: bool = False) -> set:
+    """盘坐的一块布：底色、褶、镶边、描边。soft 时压在别的布上的边用深布色，不用黑线。"""
+    shape = fill_of(piece[0], dy)
+    under = {p for p in canvas.color if canvas.part[p] == "cloth"}
+    for p in shape:
+        canvas.put(p, FROST[tone], "cloth")
+    for path, level in piece[1]:
+        for p in stroke(path, dy) & shape:
+            canvas.put(p, FROST[level], "cloth")
+    if len(piece) > 2:
+        for p in stroke(piece[2], dy) & shape:
+            canvas.put(p, SASH[1], "trim")
+    for p in {q for p in shape for q in around(p)} - shape:
+        if soft and p in under:
+            canvas.put(p, FROST[0], "cloth")
+        else:
+            canvas.put(p, OUTLINE, "fixed")
+    return shape
+
+
+def draw_seated(canvas: Canvas, base: Base, sitting: bool, kneeling: bool) -> None:
+    dy = base.face_y - SEATED_FACE_Y
+    hair = {p for p in canvas.color if canvas.part[p] == "hair"}
+    hair |= {p for p, c in base.px.items() if c == OUTLINE and any(q in hair for q in around(p))}
+    keep = {p: (canvas.color[p], canvas.part[p]) for p in hair if p in canvas.color and p[0] < 22}
+    if sitting or kneeling:
+        for p in [p for p in canvas.color if p[1] > base.face_bottom + 1 and p not in hair]:
+            canvas.drop(p)
+    if kneeling:
+        draw_piece(canvas, KNEELING, 0, 2)
+    if sitting:
+        draw_piece(canvas, SEATED_TRAIN, 0, 1)
+        draw_piece(canvas, SEATED_FAR_LEG, 0, 2, True)
+        draw_piece(canvas, SEATED_NEAR_LEG, 0, 2, True)
+        for p in SEATED_TOES:
+            canvas.put(p, HAIR_MID if p[1] == 53 and p[0] < 23 else HAIR_DARK, "fixed")
+        draw_piece(canvas, SEATED_FLAP, 0, 2, True)
+    body = draw_piece(canvas, SEATED_BODY, dy, 2)
+    # 交领与腰封
+    for path in ([(29, 35), (31, 39), (33, 42)], [(33, 35), (32, 38), (31, 40)]):
+        for p in stroke(path, dy) & body:
+            canvas.put(p, SASH[1], "trim")
+    for x in range(24, 36):
+        for y, c in ((43, SASH[1]), (44, SASH[0])):
+            if (x, y + dy) in body:
+                canvas.put((x, y + dy), c, "trim")
+    draw_piece(canvas, SEATED_FAR_SLEEVE, dy, 2)
+    draw_piece(canvas, SEATED_NEAR_SLEEVE, dy, 2)
+    for p, (color, part) in keep.items():       # 长发垂在袖子后侧，不被盖掉
+        canvas.put(p, color, part)
+    if sitting or kneeling:                     # 金饰垂在前襟上
+        for y, c in ((50, SASH[1]), (51, GOLD_OUT[2]), (52, GOLD_OUT[1]), (53, GOLD_OUT[0])):
+            canvas.put((32, y), c, "trim")
+
+
 def draw_pin(canvas: Canvas, base: Base) -> None:
     """金簪横穿发髻，簪尾露在发外。"""
     if base.knot is None:   # 正面：发髻在头顶正中
@@ -558,7 +650,7 @@ def render(name: str, index: int, count: int, base: Base, first: Base, cloth: li
                     canvas.drop(p)
     # 4. 下裳盖住腿的上半，再把腰封放回最上面
     draw_trousers(canvas, base, waist, old_skirt | ribbon)
-    draw_skirt(canvas, cloth, waist, name.startswith("meditate") and waist_y > 44.5)
+    draw_skirt(canvas, cloth)
     for p in belt:
         c = base.px[p]
         if c in GOLD:
@@ -572,13 +664,15 @@ def render(name: str, index: int, count: int, base: Base, first: Base, cloth: li
         arms = []
         move = (base.face_x - first.face_x, base.face_y - first.face_y)
         cuffs = base.cuff_centers()
-        for elbow, wrist, drape in SLEEVE[name]:
+        for elbow, wrist, drape in SLEEVE.get(name, []):
             d = move
             near = min(cuffs, key=lambda c: math.dist(c, wrist), default=None)
             if near is not None and math.dist(near, wrist) < 6:
                 d = (near[0] - wrist[0], near[1] - wrist[1])
             swing = .8 * wave(count, index, .15) if count > 2 else 0.0
             arms.append(((elbow[0] + move[0], elbow[1] + move[1]), (wrist[0] + d[0], wrist[1] + d[1]), (drape[0] + swing, drape[1])))
+    if name.startswith("meditate"):
+        draw_seated(canvas, base, waist_y > 44.5, name == "meditate_in" and index == 1)
     for arm in arms:
         draw_sleeve(canvas, *arm)
     # 6. 手与脸、头发始终在最上层
