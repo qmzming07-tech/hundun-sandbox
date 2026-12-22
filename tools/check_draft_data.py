@@ -360,15 +360,16 @@ def check_items(manifest: dict, draft: Path, ids: dict) -> list[str]:
             pl = e["places"]
             if pl.get("support", "floor") not in ("floor", "none"):
                 errors.append(f"{eid}：places.support 只能是 floor 或 none")
+            if pl.get("kind") in ("world_container", "facility"):
+                size = pl.get("size", [1, 1])
+                if not (isinstance(size, list) and len(size) == 2
+                        and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 8 for v in size)):
+                    errors.append(f"{eid}：places.size 必须是两个 1–8 的整数")
             if pl.get("kind") == "world_container":
                 err = _slots_error(pl.get("container"))
                 if err:
                     errors.append(f"{eid}：places.container {err}")
             elif pl.get("kind") == "facility":
-                size = pl.get("size", [1, 1])
-                if not (isinstance(size, list) and len(size) == 2
-                        and all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 8 for v in size)):
-                    errors.append(f"{eid}：places.size 必须是两个 1–8 的整数")
                 light = pl.get("light")
                 if light is not None and not (isinstance(light, dict) and isinstance(light.get("radius"), (int, float))
                                               and not isinstance(light.get("radius"), bool) and 0 < light["radius"] <= 32):

@@ -16,7 +16,7 @@ const NOTHING_HERE := "nothing_here"    # 拆除：这里没有设施或容器
 const NOT_EMPTY := "not_empty"          # 拆除：岩匣里还有东西
 const SPACE := "space"                  # 拆除：随身包放不下
 const REGISTER_FAILED := "register_failed"
-const IDS_EXHAUSTED := "ids_exhausted"  # 这个世界的设施编号已用尽（审查 0022 F1）
+const IDS_EXHAUSTED := "ids_exhausted"  # 这个世界的设施或岩匣编号已用尽（审查 0022 F1、0043 F2）
 
 var session: WorldSession
 ## 测试用：登记那一步模拟失败
@@ -65,6 +65,8 @@ func check_place(a: Actor, anchor: Vector2i, item_id: String) -> String:
 			var below := anchor + Vector2i(dx, sz.y)
 			if not grid.shape.in_bounds_y(below.y) or grid.get_fg(below.x, below.y) == TileRegistry.AIR:
 				return NO_FLOOR
+	if not cat.world_container_spec(item_id).is_empty() and session.containers.ids_exhausted():
+		return IDS_EXHAUSTED
 	if not cat.facility_spec(item_id).is_empty():
 		if session.facilities.ids_exhausted():
 			return IDS_EXHAUSTED
