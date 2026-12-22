@@ -32,13 +32,12 @@ const MINIMAP_CELLS_PER_PX := 2
 const MINIMAP_ROWS_PER_FRAME := 2
 ## 刚损失的长度（ui.bar_lost）多快追上当前值（每秒占满条的比例）
 const LOST_DECAY := 0.6
-## 调色板：骨白 / 灰褐 / 焦炭 / 夜空蓝
+## 调色板：骨白 / 灰褐 / 焦炭
 const TEXT := Color("#e8ddcc")
 const TEXT_DIM := Color("#a8978a")
 const GOLD := Color("#ffe6a0")
 const CAP_TEXT := "已到本阶段上限"
 const SHADOW := Color("#1f1a18")
-const SKY := Color("#24303f")
 
 var art: ArtManifest
 
@@ -70,7 +69,8 @@ var carry: ItemContainer
 var item_name := func(id: String) -> String: return id
 ## 小地图：世界网格与主角所在格
 var grid: WorldGrid
-var registry: TileRegistry
+## 与大地图共用的取色（MapColors）
+var colors: MapColors
 var player_cell := Vector2i.ZERO
 ## 背包打开时隐藏快捷栏下的预设名称与额度（F 组说明：避免与背包标题重叠）
 var panel_open := false
@@ -83,7 +83,6 @@ var _minimap_img: Image
 var _minimap_row := 0
 var _minimap_origin := Vector2i.ZERO
 var _minimap_bytes := PackedByteArray()
-var _tile_colors: Dictionary = {}
 var _font: Font
 
 
@@ -291,12 +290,13 @@ func _draw_minimap() -> void:
 	UiDraw.nine(_canvas, art.texture("ui.minimap_frame"), art.frame_rect("ui.minimap_frame", 0),
 		art.slice_ltrb("ui.minimap_frame"), r, SCALE)
 	_text(Vector2(r.position.x + 6, r.end.y + 26), "荒星", 18, TEXT)
+	_text(Vector2(r.position.x, r.end.y + 26), "M 大地图", 15, TEXT_DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 6)
 
 
 ## 小地图只读已加载的 chunk，不触发生成；未加载处画成底色。前景按方块主色，只有背景墙的格子压暗。
 ## 每帧采样 MINIMAP_ROWS_PER_FRAME 行写进字节缓冲，扫完一遍再整体上传贴图并以主角当时位置开始下一遍。
 func _step_minimap() -> void:
-	if grid == null or registry == null:
+	if grid == null or colors == null:
 		return
 	var w := int(MINIMAP_RECT.size.x) - 8
 	var h := int(MINIMAP_RECT.size.y) - 8
@@ -329,48 +329,14 @@ func _step_minimap() -> void:
 func _cell_color(x: int, y: int) -> Color:
 	var shape := grid.shape
 	if not shape.in_bounds_y(y):
-		return SKY if y < 0 else SHADOW
+		return MapColors.SKY if y < 0 else SHADOW
 	var wx := shape.wrap_x(x)
 	var cx := floori(float(wx) / WorldShape.CHUNK_SIZE)
 	var cy := floori(float(y) / WorldShape.CHUNK_SIZE)
 	var ch := grid.get_chunk(cx, cy)
 	if ch == null:
-		return SKY.darkened(0.3)
-	var v: int = ch.cells[shape.local_index(wx, y)]
-	var fg := Cell.fg(v)
-	if fg != 0:
-		return tile_color(fg)
-	var wall := Cell.wall(v)
-	if wall != 0:
-		return tile_color(wall).darkened(0.55)
-	return SKY
-
-
-## 方块的小地图颜色：图集第 15 格（内部块）的平均色；缺图时用灰褐。
-func tile_color(tile: int) -> Color:
-	if _tile_colors.has(tile):
-		return _tile_colors[tile]
-	var col := TEXT_DIM
-	var id := registry.id_of(tile)
-	if art != null and art.has(id):
-		var img := art.texture(id).get_image()
-		if img.is_compressed():
-			img.decompress()
-		var sx := 3 * 16 if img.get_width() >= 64 else 0
-		var sy := 3 * 16 if img.get_height() >= 64 else 0
-		var acc := Vector3.ZERO
-		var n := 0
-		for yy in 16:
-			for xx in 16:
-				var c := img.get_pixel(mini(sx + xx, img.get_width() - 1), mini(sy + yy, img.get_height() - 1))
-				if c.a > 0.5:
-					acc += Vector3(c.r, c.g, c.b)
-					n += 1
-		if n > 0:
-			acc /= n
-			col = Color(acc.x, acc.y, acc.z)
-	_tile_colors[tile] = col
-	return col
+		return MapColors.UNKNOWN
+	return colors.cell_color(ch.cells[shape.local_index(wx, y)])
 
 
 func _text(pos: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:

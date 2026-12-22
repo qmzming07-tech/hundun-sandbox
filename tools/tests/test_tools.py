@@ -17,6 +17,7 @@ import check_assets  # noqa: E402
 import check_draft_data  # noqa: E402
 import check_layers  # noqa: E402
 import check_review_result  # noqa: E402
+import font_charset  # noqa: E402
 import import_art_batch  # noqa: E402
 import make_review_packet  # noqa: E402
 from artlib import hex_to_rgb, load_art_manifest, load_palette, parent_id, pending_ids, world_entries  # noqa: E402
@@ -34,6 +35,22 @@ class TmpDir(unittest.TestCase):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
         return p
+
+
+class FontCharsetTest(unittest.TestCase):
+    def test_only_displayed_strings_count(self):
+        src = 'var a := "灵#机"  # 注释"不算"\npush_error("日志")\nx("""多\n行""", \'引\\\'号\')\n'
+        self.assertEqual(font_charset.han_of(font_charset.gd_strings(src)), set("灵机多行引号"))
+        self.assertEqual(font_charset.json_strings({"note": "说明", "options": {"a": ["澄明", 3]}}), ["澄明"])
+
+    def test_merge_appends_without_reordering(self):
+        self.assertEqual(font_charset.merged("丙甲", list("甲乙丙乙丁")), "丙甲乙丁")
+
+    def test_committed_lists_have_no_duplicates(self):
+        for p in font_charset.FONTS.glob("charset-*.txt"):
+            chars = font_charset.read_list(p)
+            self.assertTrue(chars)
+            self.assertEqual(len(chars), len(set(chars)), p.name)
 
 
 class CheckDraftDataTest(TmpDir):
