@@ -19,6 +19,7 @@ const SOURCE_COLORS := {
 	"source.tough_grass": Color("#7fa65a"),
 	"source.condensed_dew": Color("#8cc6e0"),
 	"source.wind_plume": Color("#e8e2d0"),
+	"source.hard_thorn": Color("#c8a26b"),
 }
 const ROOT := Color("#6b5640")
 var shape: WorldShape

@@ -12,6 +12,9 @@ const FRAME_BUDGET_USEC := 3000
 const REACH_CELLS := 14.0
 const SKY_COLOR := Color("#24303f")   # 调色板“夜空蓝”
 const ZOOM_LEVELS: Array[float] = [0.5, 0.75, 1.0, 1.5, 2.0, 3.0]
+## 世界逻辑画布 960×540（STYLE v1.2）：视口按 1920×1080 布局，镜头 1 倍时世界 1 像素 = 屏幕 2 像素（整数倍、最近邻）。
+## ZOOM_LEVELS 是相对这个基准的倍数：1 倍看到 960×540 世界像素，0.5 倍看到 1920×1080。
+const WORLD_PX_SCALE := 2.0
 const CULTIVATION_ID := "cultivation.tuifan"
 const STONE_ID := "item.lingshi.low"
 ## 纳灵、修炼时身体要基本静止（格/秒）
@@ -64,7 +67,6 @@ var world_name := WorldSave.DEFAULT_NAME
 var _start_screen: StartScreen
 var _journey: JourneyPanel
 var _wait_release := false
-var _pack_zoom := 1.0
 var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
 var settings := GameSettings.new()
@@ -78,6 +80,7 @@ var _fx: FxLayer
 var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
+var _status_hud: StatusHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
 var _facility_view: FacilityView
@@ -105,6 +108,7 @@ var _place_index := 0
 var _place_fail := ""
 var _place_fail_at := -10.0
 var _craft_panel: CraftPanel
+var _inv_panel: InventoryPanel
 var _build: BuildMode
 var _break_stroke := EditStroke.new()
 var _place_stroke := EditStroke.new()
@@ -214,9 +218,11 @@ func _ready() -> void:
 	_facility_view = FacilityView.new()
 	add_child(_facility_view)
 	_drops_view = DropsView.new()
+	_drops_view.art = art
 	add_child(_drops_view)
 	_creature_view = CreatureView.new()
 	_creature_view.art = art
+	_creature_view.data = data
 	add_child(_creature_view)
 	_fx = FxLayer.new()
 	_fx.art = art
@@ -251,6 +257,15 @@ func _ready() -> void:
 	_cult_hud = CultivationHud.new()
 	add_child(_cult_hud)
 	_cult_hud.visible = not _cli.has("hide_hud")
+	_status_hud = StatusHud.new()
+	_status_hud.art = art
+	add_child(_status_hud)
+	_status_hud.visible = not _cli.has("hide_hud") and _status_hud.has_art()
+	_cult_hud.compact = _status_hud.has_art()
+	# 调试信息与正式快捷栏同在左上角：有正式 HUD 时默认收起，F3 打开
+	if _status_hud.has_art():
+		_hud.visible = false
+	_power_hud.compact = _status_hud.has_art()
 	_build = BuildMode.new()
 	add_child(_build)
 	_build.setup(session, player, data, _place_choices, TileSetFactory.TILE_PX)
@@ -258,6 +273,20 @@ func _ready() -> void:
 	_craft_panel = CraftPanel.new()
 	add_child(_craft_panel)
 	_craft_panel.setup(session, player, data)
+	_inv_panel = InventoryPanel.new()
+	_inv_panel.art = art
+	add_child(_inv_panel)
+	_inv_panel.setup(session, player, data)
+	# 背包开着时世界暂停（作者定），制作要世界时间才推进（审查 0039 F1）：两个面板互斥。
+	# 点背包上的“制作”= 关背包、开制作面板，世界恢复；再开背包或岩匣时收起制作面板，作业保留、只是暂停。
+	_inv_panel.craft_toggled.connect(func() -> void:
+		_inv_panel.toggle()
+		_craft_panel.toggle())
+	_inv_panel.visibility_changed.connect(func() -> void:
+		if _inv_panel.visible:
+			_craft_panel.visible = false)
+	# 不管怎么关（按键、Esc、点叉）：等鼠标松开再接收挖掘与放置
+	_inv_panel.closed.connect(_clear_strokes)
 	_craft_panel.craft_requested.connect(_on_craft_requested)
 	_craft_panel.fetch_requested.connect(_on_fetch_requested)
 	_craft_panel.cancel_requested.connect(func() -> void:
@@ -308,6 +337,9 @@ func _parse_cli() -> void:
 			_cli["lingji"] = float(a.trim_prefix("--lingji="))
 		elif a.begins_with("--conversion="):
 			_cli["conversion"] = float(a.trim_prefix("--conversion="))
+		elif a.begins_with("--capture="):
+			# 连续帧：--capture=目录,起始帧,间隔帧,张数（动态验收用，存完退出）
+			_cli["capture"] = a.trim_prefix("--capture=").split(",")
 		elif a == "--no-creatures":
 			_cli["no_creatures"] = true
 
@@ -342,8 +374,16 @@ func _new_world(seed: int, requested: WorldShape = null) -> void:
 	_say("新世界：种子 %d" % seed)
 
 
+## 背景墙被破坏时去掉那一格的焦痕（第三批 J 组）。
+func _on_grid_cell_changed(x: int, y: int) -> void:
+	if _fx != null and _fx.decal_count() > 0 and Cell.wall(grid.get_cell(x, y)) == 0:
+		_fx.forget_scorch(Vector2i(grid.shape.wrap_x(x), y))
+
+
 ## session 换了网格之后，把表现层接上新网格。
 func _bind_grid() -> void:
+	if not grid.cell_changed.is_connected(_on_grid_cell_changed):
+		grid.cell_changed.connect(_on_grid_cell_changed)
 	player.character_id = character_id
 	player.apply_flight_params()
 	session.world_id = world_id
@@ -539,12 +579,24 @@ func _load_character_only(cid: String, draft: Variant = null) -> bool:
 
 # ---- 每帧 ----
 
+## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣与 B3 的重生、采集面板用同一条判定）：
+## 不推进模拟（敌人、世界时间、采集额度、制作），也不把输入透传给世界。
+func _modal_open() -> bool:
+	return _start_screen != null or _journey != null or bag_open()
+
+
+## 第三批 F 组的正式背包 / 岩匣界面是否开着。
+func bag_open() -> bool:
+	return _inv_panel != null and _inv_panel.visible
+
+
 func _physics_process(dt: float) -> void:
-	if _start_screen != null or _journey != null:
+	if _modal_open():
 		return
 	if grid == null:
 		return
 	var t0 := Time.get_ticks_usec()
+	creatures.concealed = Input.is_action_pressed("conceal")
 	var intent := Actor.Intent.new()
 	if autopilot.active:
 		autopilot.drive(body, grid, intent)
@@ -568,6 +620,9 @@ func _process(delta: float) -> void:
 		return
 	if grid == null:
 		return
+	if bag_open():
+		_process_bag_open(delta)
+		return
 	var now := Time.get_ticks_usec()
 	var t0 := now
 	var frame_ms := 0.0 if _last_frame_usec == 0 else (now - _last_frame_usec) / 1000.0
@@ -585,11 +640,24 @@ func _process(delta: float) -> void:
 	_player_view.on_floor = body.on_floor
 	_player_view.velocity = body.velocity
 	_player_view.holding = power.lift.holding()
+	_player_view.activity = activity
+	_player_view.boosting = -1 if not body.flying else (1 if player.flight_mode == FlightRule.Mode.BOOST else 0)
+	_update_body_fx(delta)
 	_hurt_flash = maxf(0.0, _hurt_flash - delta)
-	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 else Color.WHITE
+	# 有正式受伤动作时不再给主角整体染红（第三批 B 组 hurt / hurt_heavy 自带受击表现）
+	var hurt_art := _player_view.art != null and _player_view.art.has("char.player.hurt")
+	_player_view.modulate = Color(1.0, 0.55, 0.5) if _hurt_flash > 0.0 and not hurt_art else Color.WHITE
+	# 护体重构特效跟着身体中心；Vitals 重构结束时转入收尾段
+	if _fx.rebuilding_fx():
+		_fx.rebuild_center = (render_pos + body.size * 0.5) * TileSetFactory.TILE_PX
+		if not cultivation.vitals.rebuilding():
+			_fx.rebuild_done()
 	_creature_view.camera_x = _camera.position.x
 	_drops_view.camera_x = _camera.position.x
 	_facility_view.camera_x = _camera.position.x
+	_drops_view.player_center = render_pos + body.size * 0.5
+	_drops_view.chest_px = _player_view.frame_point(_player_view.anim, Vector2(29, 26)) if _player_view.has_art() \
+		else (render_pos + body.size * 0.5) * TileSetFactory.TILE_PX
 	_update_backdrop(render_pos)
 	var view := _view_rect()
 	_player_view.view_rect = view
@@ -627,6 +695,35 @@ func _process(delta: float) -> void:
 	_hud.refresh(delta, _hud_lines(st))
 	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
 		_save_screenshot(str(_cli["screenshot"]))
+	if _cli.has("capture"):
+		_capture_frame()
+
+
+## 背包开着：世界暂停，只刷新状态区（数值不再变化）、调试演示与截图。
+func _process_bag_open(delta: float) -> void:
+	_run_demo()
+	_refresh_status_hud(delta)
+	if _cli.has("screenshot") and Engine.get_process_frames() == int(_cli.get("screenshot_frame", 30)):
+		_save_screenshot(str(_cli["screenshot"]))
+	if _cli.has("capture"):
+		_capture_frame()
+
+
+## 调试用：按 --capture 的参数每隔若干帧存一张 PNG（frame_0000.png …），存满张数后退出。
+func _capture_frame() -> void:
+	var c: PackedStringArray = _cli["capture"]
+	var start := int(c[1]) if c.size() > 1 else 30
+	var every := maxi(1, int(c[2]) if c.size() > 2 else 2)
+	var count := int(c[3]) if c.size() > 3 else 30
+	var f := Engine.get_process_frames() - start
+	if f < 0 or f % every != 0:
+		return
+	var k := f / every
+	if k >= count:
+		get_tree().quit()
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/frame_%04d.png" % [c[0], k])
 
 
 ## 调试用：--screenshot=路径 在第 30 帧（或 --screenshot-frame=N）截图后退出
@@ -639,7 +736,14 @@ func _save_screenshot(path: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _journey != null and not _journey.retrying_save and session.fallen == null and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_pack")):
+	# 正式背包开着：只有 B / I（开关）与 Esc（逐层返回）起作用，其余输入不透传给世界（审查 0033 F1）
+	if bag_open():
+		if event.is_action_pressed("craft_panel") or event.is_action_pressed("toggle_pack"):
+			_inv_panel.toggle()
+		elif event.is_action_pressed("ui_cancel"):
+			_inv_panel.back()
+		return
+	if _journey != null and not _journey.retrying_save and session.fallen == null and event.is_action_pressed("ui_cancel"):
 		_close_journey()
 		return
 	if _start_screen != null or _journey != null:
@@ -651,14 +755,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_clear_strokes()
 			_show_start_screen()
 		return
-	if event.is_action_pressed("toggle_pack") and not _build.active():
-		_open_pack()
-		return
 	if event.is_action_pressed("open_gather") and not _build.active():
 		_open_gather()
 		return
 	if event.is_action_pressed("open_chest") and not _build.active():
-		_open_chest(_mouse_cell())
+		if not _try_open_chest(_mouse_cell()):
+			_say("请靠近并指向岩匣，再按 O 或右键")
 		return
 	if _build.active() and _build_input(event):
 		return
@@ -677,6 +779,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("place_block"):
 		if power.lift.holding():
 			power.cancel_lift()
+		elif _try_open_chest(_mouse_cell()):
+			pass
 		else:
 			_place_stroke.press_at(_mouse_cell())
 	elif event.is_action_pressed("lift_terrain"):
@@ -712,8 +816,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_say("调试：灵机 +%d、下品灵石 +%d（F6）" % [DEBUG_LINGJI, DEBUG_STONES])
 	elif event.is_action_pressed("debug_materials"):
 		_debug_materials()
-	elif event.is_action_pressed("craft_panel"):
-		_craft_panel.toggle()
+	elif event.is_action_pressed("craft_panel") or event.is_action_pressed("toggle_pack"):
+		# 第三批 F 组：B / I 开关背包（紧凑版 V2 原型）；制作面板从背包上的“制作”按钮打开
+		if _inv_panel.has_art():
+			_inv_panel.toggle()
+		else:
+			_craft_panel.toggle()
+	elif event.is_action_pressed("ui_cancel") and _craft_panel.visible:
+		_craft_panel.visible = false
 	elif event.is_action_pressed("build_mode"):
 		_build.owner_id = character_id
 		_build.toggle()
@@ -740,7 +850,8 @@ func _handle_edit_input() -> void:
 		_wait_release = Input.is_action_pressed("break_block") or Input.is_action_pressed("place_block")
 		return
 	# 收敛档：逐格化尘（经化尘队列与帧预算）；全力档的出手在 _unhandled_input 里登记
-	var over_ui := (_craft_panel != null and _craft_panel.has_mouse()) or (_build != null and _build.active())
+	var over_ui := (_craft_panel != null and _craft_panel.has_mouse()) or (_build != null and _build.active()) \
+		or (_inv_panel != null and _inv_panel.has_mouse())
 	var breaking := not autopilot.active and not over_ui and not power.tier.is_area() and not power.lift.holding() \
 		and Input.is_action_pressed("break_block")
 	for c in _break_stroke.collect(breaking, _hover_cell):
@@ -815,6 +926,60 @@ func _run_demo() -> void:
 				cultivation.add_item(STONE_ID, 6)
 				_craft_panel.toggle()
 				_on_craft_requested("recipe.r06")
+		"drops":
+			# 第三批 C 组：身边放三类掉落（真实 WorldDrops），走过去拾取；随后塞满随身包再放一堆，看空心包
+			var fy := floori(body.feet().y - 0.5)
+			if f == 2:
+				session.world_drops.add(Vector2i(c.x + 4, fy), STONE_ID, 12)
+				session.world_drops.add(Vector2i(c.x + 9, fy), "item.weathered_sand", 4)
+				session.world_drops.add(Vector2i(c.x + 14, fy), "item.xingyun_robe", 1)
+				session.world_drops.add(Vector2i(c.x - 6, fy), "item.rock_brick", 15)
+			if f == 40:
+				Input.action_press("move_right")
+			if f == 130:
+				Input.action_release("move_right")
+			if f == 150:
+				# 用岩砖把随身包每一格都占满（加到放不下为止，余数丢弃）
+				cultivation.inventory.carry.add("item.rock_brick", 1 << 20)
+				session.world_drops.add(Vector2i(c.x + 1, fy), "item.storage_bag", 1)
+		"bag":
+			# 第三批 F 组：随身包放入物品、装上储物袋、身边放一个岩匣并打开（截图用）
+			if f == 2:
+				for id in ["item.lingshi.low", "item.lingshi.mid", "item.lingshi.high", "item.weathered_sand", "item.rock_brick",
+						"item.xingyun_robe", "item.rock_chest"]:
+					cultivation.add_item(id, 5 if id.begins_with("item.lingshi") else 1)
+				cultivation.add_item("item.storage_bag", 1)
+				var carry := cultivation.inventory.carry
+				for i in carry.size():
+					if carry.at(i) != null and carry.at(i).id == "item.storage_bag":
+						InventoryOps.equip(session, player, "carry", i)
+						break
+				var cell := Vector2i(c.x + 2, floori(body.feet().y - 0.5))
+				var chest := session.containers.create(cell, "item.rock_chest")
+				if chest != null:
+					chest.container.add("item.rock_brick", 30)
+					chest.container.add("item.weathered_sand", 12)
+					_inv_panel.open_chest(InventoryOps.world_ref(cell))
+			if f == 20:
+				# 固定一格详情（点击固定的效果），鼠标放在背包右侧
+				_inv_panel._pinned = {"ref": "carry", "i": 2}
+				_inv_panel._mouse = Vector2(560, 300)
+		"moves":
+			# 第三批 B/D 组：按时间表模拟按键（走真实输入路径）演示跑、转身、跳、落地、纳灵、凝聚、修炼、出掌、常速与高速飞行
+			_demo_moves(f, c)
+		"hud":
+			# 第三批 E/G 组：随身包放入物品、同阶受击两次（真实结算），看三条、损失段、快捷栏图标（截图用）
+			if f == 2:
+				cultivation.add_item(STONE_ID, 12)
+				for id in ["item.weathered_sand", "item.rock_brick", "item.lingshi.mid"]:
+					cultivation.add_item(id, 7)
+				cultivation.gain(200.0)
+			if f == 20 or f == 40:
+				var h := CreatureField.Hit.new()
+				h.result = CombatRule.resolve(player_rank, player_rank, 50)
+				h.path = cultivation.take_attack(player_rank, 50.0)
+				h.affected = h.path.any_effect()
+				_defense_fx(h, body.center() * TileSetFactory.TILE_PX, body.center().x * TileSetFactory.TILE_PX + 80.0)
 		"barrage":
 			if f == 1:
 				_barrage = {"frames": 0, "work_max_ms": 0.0, "cells": 0, "fx_max": 0}
@@ -892,10 +1057,13 @@ func _update_cultivation(delta: float) -> void:
 			"no_lingji":
 				_say("没有灵机可以投入转化")
 			"refined":
+				_player_view.attach_fx("fx.refine")
 				_say("炼化一块%s，得灵机 %d" % [data.text(STONE_ID), roundi(float(e["amount"]))])
 			"rank":
 				_say("这块灵石的位格高于你，炼化不了")
 			"condensed":
+				_condense_done = true
+				_player_view.release_fx("fx.condense")
 				_say("凝聚一枚%s，花灵机 %d（按住 Z）" % [data.text(str(e["item"])), roundi(cultivation.condense_cost(player.condense_item))])
 			"condense_no_lingji":
 				_say("灵机不够凝聚%s（要 %d）" % [data.text(STONE_ID), roundi(cultivation.condense_cost(player.condense_item))])
@@ -913,7 +1081,9 @@ func _update_gather_preview(delta: float) -> void:
 	_preview_left = 0.15
 	_preview_cell = _hover_cell
 	var show := not autopilot.active and _in_reach(_hover_cell, power.tier.reach)
-	_power_hud.preview_text = power.preview_text(_hover_cell) if show else ""
+	var p := power.preview(_hover_cell) if show else {}
+	_power_hud.preview_text = power.preview_text_of(p)
+	_preview_routes = p.get("cells_routes", [])
 
 
 func _action_of(a: String) -> String:
@@ -936,6 +1106,82 @@ func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.activity = activity
 	_cult_hud.refine_progress = 0.0 if cultivation.refine_left < 0.0 else 1.0 - cultivation.refine_left / maxf(0.001, cultivation.refine_seconds())
 	_cult_hud.refresh(delta)
+	_refresh_status_hud(delta)
+
+
+## 动作演示时间表：[帧, 动作, 按下 true / 松开 false]
+const DEMO_MOVES := [
+	[10, "move_right", true], [55, "move_right", false], [56, "move_left", true], [90, "move_left", false],
+	[100, "jump", true], [108, "jump", false],
+	[160, "absorb", true], [250, "absorb", false],
+	[260, "condense", true], [420, "condense", false],
+	[430, "condense", true], [450, "condense", false],
+	[470, "cultivate", true], [560, "cultivate", false],
+	[620, "toggle_fly", true], [622, "toggle_fly", false], [630, "move_right", true],
+	[700, "boost", true], [800, "boost", false], [820, "move_right", false],
+]
+
+
+func _demo_moves(f: int, c: Vector2i) -> void:
+	if f == 2:
+		cultivation.gain(400.0)
+		cultivation.add_item(STONE_ID, 3)
+	for e: Array in DEMO_MOVES:
+		if int(e[0]) == f:
+			if bool(e[2]):
+				Input.action_press(str(e[1]))
+			else:
+				Input.action_release(str(e[1]))
+	if f == 580:
+		power.fire_full(c + Vector2i(6, 3))
+		_player_view.play_once("cast", 1)
+
+
+## 右键点到世界容器（岩匣）：在存取距离内就打开岩匣与背包（第三批 F 组）。返回是否打开了。
+func _try_open_chest(cell: Vector2i) -> bool:
+	if _inv_panel == null or not _inv_panel.has_art() or session.containers == null:
+		return false
+	var e := session.containers.at(cell)
+	if e == null:
+		return false
+	var ref := InventoryOps.world_ref(e.cell)
+	if InventoryOps.resolve(session, player, ref) == null:
+		_say("离岩匣太远")
+		return true
+	_inv_panel.open_chest(ref)
+	return true
+
+
+## 正式状态区：只读模拟层的数值（护体、体魄、灵机、修为、额度、随身包），不改任何东西。
+func _refresh_status_hud(delta: float) -> void:
+	if _status_hud == null or not _status_hud.has_art():
+		return
+	var h := _status_hud
+	h.guard = cultivation.guard
+	h.max_guard = cultivation.max_guard()
+	h.guard_rebuilding = cultivation.vitals.rebuilding()
+	h.vitality = cultivation.vitality
+	h.max_vitality = cultivation.max_vitality()
+	h.lingji = cultivation.lingji
+	h.capacity = cultivation.capacity()
+	h.conversion = cultivation.conversion
+	h.rank_text = _rank_text()
+	h.conversion_text = Cultivation.format_bp(cultivation.conversion_bp)
+	h.tier = power.tier.tier
+	h.holding = power.lift.holding()
+	h.full_ready = power.cooldown_left <= 0.0
+	h.activity = activity
+	h.stones = cultivation.item_count(STONE_ID)
+	h.quota = cultivation.quota.value
+	h.quota_max = cultivation.quota.max_value
+	h.carry = cultivation.inventory.carry
+	h.grid = grid
+	h.registry = registry
+	h.player_cell = Vector2i(body.center().floor())
+	h.panel_open = _inv_panel != null and _inv_panel.visible
+	if h.panel_open:
+		_inv_panel.rank_text = h.rank_text
+	h.refresh(delta)
 
 
 func _rank_text() -> String:
@@ -967,6 +1213,7 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	if h.result.guarded():
 		player_guarded += 1
 		_fx.guarded(me_px, from_px)
+		_player_view.play_once("guard", 1 if from_px >= me_px.x else -1)
 		var now := Time.get_ticks_msec()
 		if now - _last_guard_msg_ms > 1500:
 			_last_guard_msg_ms = now
@@ -975,6 +1222,7 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	# 实际受击才有受伤反馈与击退；位格允许作用但零效的命中什么都不做（审查 0008 F4）
 	if not h.affected or creatures.player_invulnerable:
 		return
+	_defense_fx(h, me_px, from_px)
 	player_hurt += 1
 	if not _contest_hint_shown:
 		_contest_hint_shown = true
@@ -983,6 +1231,28 @@ func _on_player_attacked(_a: Actor, h: CreatureField.Hit) -> void:
 	feel.shake(PLAYER_HIT_SHAKE)
 	var away := signf(me_px.x - from_px)
 	body.velocity = Vector2(PLAYER_KNOCKBACK.x * (away if away != 0.0 else 1.0), PLAYER_KNOCKBACK.y)
+
+
+## 三层防御的表现分流（第三批 A 组）：只读 DefensePath 结果与 Vitals 状态，不改任何数值。
+## 护体有实际抵消 → 护体受击；这一下把护体打空（Vitals 进入重构）→ 护体破碎并开始重构循环；
+## 余伤到达体魄 → 体魄受伤（对准 hurt 的受击点）；体魄归零 → 重伤扬尘（固定在受击时的脚底）。
+func _defense_fx(h: CreatureField.Hit, me_px: Vector2, from_px: float) -> void:
+	var guard_loss := 0.0
+	var body_dmg := 0
+	if h.path != null:
+		guard_loss = h.path.absorbed[0] if h.path.absorbed.size() > 0 else 0.0
+		body_dmg = h.path.damage()
+	if guard_loss > 0.0:
+		if cultivation.vitals.rebuilding():
+			_fx.guard_break(me_px, from_px)
+		else:
+			_fx.guard_hit(me_px, from_px)
+	if body_dmg > 0 or h.path == null:
+		var face := 1 if from_px >= me_px.x else -1
+		_player_view.play_once("hurt_heavy" if h.knocked_out else "hurt", face)
+		_fx.body_hit(_player_view.art_point("hurt", "hit_px", me_px), from_px)
+	if h.knocked_out:
+		_fx.heavy_wound(Vector2(me_px.x, (body.position.y + body.size.y) * TileSetFactory.TILE_PX), from_px)
 
 
 ## 重伤（测试与调试也直接调用）：规则在 WorldSession.knockout，表现在 _on_knocked_out。
@@ -1008,8 +1278,6 @@ func _clear_strokes() -> void:
 
 
 func _close_journey() -> void:
-	if is_instance_valid(_journey._grids):
-		_pack_zoom = _journey.zoom
 	_journey.queue_free()
 	_journey = null
 	_clear_strokes()
@@ -1030,17 +1298,6 @@ func _revive(id: String) -> void:
 	if fallback:
 		_say("归息台失效，已回到初始安全点并存档")
 	_close_journey()
-
-
-func _open_pack() -> void:
-	_journey = JourneyPanel.new()
-	add_child(_journey)
-	_journey.zoom = _pack_zoom
-	_journey.pack(cultivation, data)
-	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
-	_journey.slot_action.connect(func(kind: String, index: int, command: String) -> void:
-		var err := cultivation.slot_action(kind, index, command)
-		_journey.refresh_pack(cultivation, data, err))
 
 
 func _sync_route() -> void:
@@ -1072,21 +1329,6 @@ func _open_gather() -> void:
 		_close_journey())
 
 
-func _open_chest(cell: Vector2i) -> void:
-	var box := session.containers.at(cell)
-	if box == null or not _in_reach(cell):
-		_say("请靠近并指向岩匣，再按 O")
-		return
-	_journey = JourneyPanel.new()
-	add_child(_journey)
-	_journey.chest()
-	_journey.refresh(cultivation.inventory, box.container, data)
-	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
-	_journey.transfer.connect(func(deposit: bool, index: int) -> void:
-		var err := session.transfer_chest(player, box, deposit, index, REACH_CELLS)
-		_journey.refresh(cultivation.inventory, box.container, data, err))
-
-
 ## 出手打到敌人：被挡下放位格无效特效，击杀放化尘。
 func _on_creatures_hit(hits: Array) -> void:
 	for h: CreatureField.Hit in hits:
@@ -1094,6 +1336,15 @@ func _on_creatures_hit(hits: Array) -> void:
 		var cell := Vector2i(c.body.center().floor())
 		if h.result.guarded():
 			_fx.resisted(cell, 0)
+		else:
+			# 命中火花对准敌方身体上离主角最近的点
+			var me := body.center() * TileSetFactory.TILE_PX
+			var r := Rect2(c.body.position * TileSetFactory.TILE_PX, c.body.size * TileSetFactory.TILE_PX)
+			# 敌人的 x 按最短路搬到主角这一侧（接缝两侧）
+			r.position.x = me.x + grid.shape.delta_x(body.center().x, c.body.center().x) * TileSetFactory.TILE_PX - r.size.x * 0.5
+			_fx.hit_spark(Vector2(clampf(me.x, r.position.x, r.end.x), clampf(me.y, r.position.y, r.end.y)), me.x)
+		if h.result.guarded():
+			pass
 		elif h.killed:
 			player.behavior.record("kill.%s" % c.id)
 			var dust := registry.index_of(str(CreatureView.DUST_TILE.get(c.id, "tile.weathered_sand")))
@@ -1135,7 +1386,7 @@ func _finish_autopilot() -> void:
 # ---- 镜头、光标与面板 ----
 
 func _update_camera(pos_cells: Vector2) -> void:
-	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul
+	_camera.zoom = Vector2.ONE * float(_cli.get("zoom", ZOOM_LEVELS[_zoom_index])) * feel.zoom_mul * WORLD_PX_SCALE
 	_camera.position = (pos_cells + body.size * 0.5) * TileSetFactory.TILE_PX
 	_camera.offset = feel.offset / _camera.zoom.x
 
@@ -1145,9 +1396,32 @@ func _view_rect() -> Rect2:
 	return Rect2(_camera.position - size * 0.5, size)
 
 
+## 采集去向标记（第三批 C 组 ui.gather_mark）：预览里每格的去向，按变体取一对帧、在对内 4 fps 交替。
+const GATHER_MARK_ID := "ui.gather_mark"
+const GATHER_MARK_VARIANT := {"keep": "bag", "refine": "refine", "world_drop": "ground", "discard": "disperse",
+	"dissipate": "disperse", "keep_block": "full_keep", "blocked": "rank_block", "queued": "queued", "dust": "dust"}
+var _preview_routes: Array = []
+
+
+func _draw_gather_marks() -> void:
+	if _preview_routes.is_empty() or art == null or not art.has(GATHER_MARK_ID):
+		return
+	var tex := art.texture(GATHER_MARK_ID)
+	var k := int(Time.get_ticks_msec() / 1000.0 * art.fps(GATHER_MARK_ID))
+	for e: Array in _preview_routes:
+		var v := art.variant_frame(GATHER_MARK_ID, str(GATHER_MARK_VARIANT.get(str(e[1]), "dust")), k)
+		if v < 0:
+			continue
+		var src := art.frame_rect(GATHER_MARK_ID, v)
+		_cursor.draw_texture_rect_region(tex, Rect2(Vector2(e[0] as Vector2i) * TileSetFactory.TILE_PX, src.size), src)
+
+
 func _draw_cursor() -> void:
+	_draw_motes()
+	_draw_gather_marks()
 	if activity != "":
-		_draw_activity_aura()
+		if not _player_view.has_art():
+			_draw_activity_aura()
 	var pos := Vector2(_hover_cell * TileSetFactory.TILE_PX)
 	# 全力档：预览化尘范围。合法取 ui.range_preview 0–1 帧，超距取 2–3 帧；只贴在范围边缘的格子上。
 	if power != null and power.tier.is_area() and not power.lift.holding():
@@ -1184,7 +1458,71 @@ func _draw_cursor() -> void:
 	_cursor.draw_texture_rect_region(tex, Rect2(pos, src.size), src)
 
 
-## 纳灵、炼化、修炼时主角周围的灵光（灰盒：absorb 动作与灵光特效还没画）。
+## 第三批 D 组：凝聚（持续段循环、完成段在 condensed 事件后播、中途松手换失败散开）、
+## 纳灵光点（从附近已加载的灵石脉飘向胸口）、高速付不起降回常速时的断流。只读模拟状态。
+const MOTE_ID := "fx.absorb_mote"
+const MOTE_EVERY := 0.18
+const MOTE_RADIUS := 7
+var _condense_done := false
+var _prev_activity := ""
+var _was_boost_denied := false
+var _mote_left := 0.0
+var _motes: Array = []   # [起点像素, 已飞时间, 总时间]
+
+
+func _update_body_fx(delta: float) -> void:
+	var a := activity
+	if a == "condense" and _prev_activity != "condense":
+		_condense_done = false
+		_player_view.attach_fx("fx.condense")
+	elif _prev_activity == "condense" and a != "condense" and not _condense_done:
+		_player_view.drop_fx("fx.condense")
+		_player_view.attach_fx("fx.condense_fail")
+	_prev_activity = a
+	if player.boost_denied and not _was_boost_denied and body.flying:
+		_player_view.attach_fx("fx.boost_fail", false)
+	_was_boost_denied = player.boost_denied
+	# 纳灵光点：按真实灵石脉位置生成，飞向胸口（只取已加载 chunk 的格，不触发生成）
+	var chest := _player_view.frame_point("absorb", Vector2(29, 26)) if _player_view.has_art() else body.center() * TileSetFactory.TILE_PX
+	if a == "absorb" and art != null and art.has(MOTE_ID):
+		_mote_left -= delta
+		if _mote_left <= 0.0:
+			_mote_left = MOTE_EVERY
+			var c := Vector2i(body.center().floor())
+			var cell := c + Vector2i(randi_range(-MOTE_RADIUS, MOTE_RADIUS), randi_range(-MOTE_RADIUS, MOTE_RADIUS))
+			var cx := floori(float(grid.shape.wrap_x(cell.x)) / WorldShape.CHUNK_SIZE)
+			var cy := floori(float(cell.y) / WorldShape.CHUNK_SIZE)
+			if grid.shape.in_bounds_y(cell.y) and grid.is_loaded(cx, cy) and registry.id_of(grid.get_fg(cell.x, cell.y)).begins_with("tile.lingshi_vein"):
+				var from := (Vector2(cell) + Vector2(0.5, 0.5)) * TileSetFactory.TILE_PX
+				from.x = chest.x + grid.shape.delta_x(chest.x / TileSetFactory.TILE_PX, from.x / TileSetFactory.TILE_PX) * TileSetFactory.TILE_PX
+				_motes.append([from, 0.0, 0.6 + randf() * 0.4])
+	var keep: Array = []
+	for m: Array in _motes:
+		m[1] += delta
+		if m[1] < m[2]:
+			keep.append(m)
+	_motes = keep
+	if not _motes.is_empty() or a == "absorb":
+		_cursor.queue_redraw()
+	_mote_chest = chest
+
+
+var _mote_chest := Vector2.ZERO
+
+
+func _draw_motes() -> void:
+	if _motes.is_empty() or art == null or not art.has(MOTE_ID):
+		return
+	var tex := art.texture(MOTE_ID)
+	var n := art.frame_count(MOTE_ID)
+	for m: Array in _motes:
+		var k: float = m[1] / m[2]
+		var p: Vector2 = (m[0] as Vector2).lerp(_mote_chest, k * k)
+		var src := art.frame_rect(MOTE_ID, int((m[1] + float(m[2])) * art.fps(MOTE_ID)) % n)
+		_cursor.draw_texture_rect_region(tex, Rect2((p - src.size * 0.5).round(), src.size), src)
+
+
+## 纳灵、炼化、修炼时主角周围的灵光（灰盒：没有正式动作素材时才画）。
 ## 纳灵与炼化：光点由外向内汇聚；修炼：光点贴着身体缓缓旋转。
 func _draw_activity_aura() -> void:
 	var c := _player_view.position + body.size * TileSetFactory.TILE_PX * 0.5
@@ -1249,6 +1587,7 @@ func _update_backdrop(render_pos: Vector2) -> void:
 	_cam_unwrapped += grid.shape.delta_x(_cam_last, cx)
 	_cam_last = cx
 	var c := Vector2(_cam_unwrapped * TileSetFactory.TILE_PX, _camera.position.y)
+	_backdrop.sky_seed = grid.world_seed
 	_backdrop.set_view(c, _camera.zoom.x, get_viewport_rect().size)
 
 
@@ -1274,7 +1613,7 @@ func _build_input(event: InputEvent) -> bool:
 
 const PLACE_FAIL_TEXT := {
 	"not_placeable": "%s不能作为方块放置",
-	"no_item": "随身包里没有%s（B 打开制作）",
+	"no_item": "随身包里没有%s（B 打开背包，点“制作”）",
 	"out_of_world": "超出世界上下边界，放不了%s",
 	"occupied": "那里已有方块，放不了%s",
 	"body": "会压到人，放不了%s",
@@ -1346,13 +1685,18 @@ func _on_fetch_requested(recipe_id: String) -> void:
 func _on_craft_finished(_a: Actor, recipe_id: String, reason: String) -> void:
 	var r := session.recipes.get_recipe(recipe_id)
 	if reason == CraftRule.OK:
-		_say("制成%s ×%d" % [data.text(r.output_item), r.output_count])
+		var tail := ""
+		if _craft_panel.repeating():
+			var again := session.start_craft(player, recipe_id)
+			if again != CraftRule.OK:
+				tail = "（连续制作停下：%s）" % str(CRAFT_FAIL_TEXT.get(again, again))
+		_say("制成%s ×%d%s" % [data.text(r.output_item), r.output_count, tail])
 	else:
 		_say("%s没有做成：%s（材料未扣）" % [data.text(r.name_key), str(CRAFT_FAIL_TEXT.get(reason, reason))])
 	_craft_panel.refresh()
 
 
-## 调试：F8 给一套 R01–R16 的原料（世界产地在 B2b 接入前用来试制作）。
+## 调试：F8 给一套 R01–R16 的原料（只为试制作省时间；正常游玩都能采到，ADR 0020）。
 func _debug_materials() -> void:
 	var raw := {}
 	for rid in session.recipes.ids():

@@ -60,9 +60,15 @@ func test_cast_plays_once_then_returns() -> void:
 	pv.play_once("cast", -1)
 	assert_eq(pv.anim, "cast")
 	assert_eq(pv.facing, -1, "出手朝向目标")
-	pv._advance(0.2)
+	# 时长按登记算：各帧 frame_hold 之和 / fps（第三批 cast 8 帧、第 3 帧停两倍）
+	var id := "char.player.cast"
+	var units := 0
+	for i in pv.art.frame_count(id):
+		units += pv.art.hold(id, i)
+	var total := float(units) / pv.art.fps(id)
+	pv._advance(total * 0.6)
 	assert_eq(pv.anim, "cast")
-	pv._advance(0.2)   # 4 帧 12 fps 约 0.33 秒
+	pv._advance(total * 0.5)
 	assert_eq(pv.anim, "idle", "一次性动作播完回到状态动画")
 
 
@@ -106,11 +112,125 @@ func test_run_rate_follows_speed() -> void:
 	pv.velocity = Vector2(14, 0)
 	pv._advance(0.0)
 	assert_eq(pv.anim, "run")
-	# 满速 14 格/秒 = 224 像素/秒，着地脚每帧后移 9 像素 → 约 24.9 帧/秒，是 12 FPS 的约 2.07 倍
-	assert_true(absf(pv.anim_rate() - 224.0 / 108.0) < 0.01, "跑速对上步幅，脚不打滑")
+	# 满速 14 格/秒 = 224 像素/秒，第三批跑步着地脚每帧后移 6 像素 → 约 37.3 帧/秒，是 12 FPS 的约 3.1 倍
+	assert_true(absf(pv.anim_rate() - 224.0 / 72.0) < 0.01, "跑速对上步幅，脚不打滑")
 	pv.velocity = Vector2(1, 0)
 	assert_eq(pv.anim_rate(), PlayerView.RUN_RATE_MIN, "起步很慢时不低于下限")
 	pv.on_floor = false
 	pv.velocity = Vector2(0, 5)
 	pv._advance(0.0)
 	assert_eq(pv.anim_rate(), 1.0, "非跑步动画按原速")
+
+
+func test_walk_below_walk_max_then_run() -> void:
+	pv.on_floor = true
+	pv.velocity = Vector2(2, 0)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "walk")
+	assert_true(absf(pv.anim_rate() - 32.0 / (PlayerView.WALK_STRIDE_PX * 8.0)) < 0.01, "走路按 4 像素步幅放慢或加快")
+	pv.velocity = Vector2(8, 0)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "run")
+
+
+func test_land_once_and_move_cancels() -> void:
+	pv.on_floor = false
+	pv.velocity = Vector2(0, 5)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "fall")
+	pv.on_floor = true
+	pv.velocity = Vector2.ZERO
+	pv._advance(0.016)
+	assert_eq(pv.anim, "land", "着地瞬间播落地")
+	pv.velocity = Vector2(8, 0)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "run", "移动立即打断落地")
+
+
+func test_turn_on_ground_flip_only() -> void:
+	pv.on_floor = true
+	pv.velocity = Vector2(8, 0)
+	pv._advance(0.2)
+	pv.velocity = Vector2(-8, 0)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "turn")
+	assert_eq(pv.facing, -1)
+	pv._advance(0.2)
+	assert_eq(pv.anim, "run", "约 0.12 秒后回到跑")
+
+
+func test_priority_hurt_over_cast() -> void:
+	pv.on_floor = true
+	pv._advance(0.0)
+	pv.play_once("hurt")
+	pv.play_once("cast")
+	assert_eq(pv.anim, "hurt", "低优先级的出掌不打断受伤")
+	pv.play_once("hurt_heavy")
+	assert_eq(pv.anim, "hurt_heavy", "重伤打断受伤")
+
+
+func test_jump_holds_last_until_fall() -> void:
+	pv.on_floor = false
+	pv.velocity = Vector2(0, -10)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "jump")
+	pv._advance(2.0)
+	assert_eq(pv.frame, pv.art.frame_count("char.player.jump") - 1, "上升时停在末帧")
+	pv.velocity = Vector2(0, 3)
+	pv._advance(0.016)
+	assert_eq(pv.anim, "fall")
+
+
+func test_condense_loop_then_release() -> void:
+	pv.on_floor = true
+	pv.activity = "condense"
+	pv._advance(0.016)
+	assert_eq(pv.anim, "condense")
+	for i in 30:
+		pv._advance(0.05)
+		assert_true(pv.frame <= 3, "按住时循环 0–3")
+	pv.activity = ""
+	pv._advance(0.016)
+	assert_eq(pv.anim, "condense", "松手后先播完 4–5")
+	assert_true(pv.frame >= 4)
+	pv._advance(0.5)
+	assert_eq(pv.anim, "idle")
+
+
+func test_meditate_in_then_meditate() -> void:
+	pv.on_floor = true
+	pv._advance(0.016)
+	pv.activity = "convert"
+	pv._advance(0.016)
+	assert_eq(pv.anim, "meditate_in")
+	pv._advance(1.0)
+	assert_eq(pv.anim, "meditate")
+
+
+func test_feet_stay_on_ground_across_ground_anims() -> void:
+	# 所有地面动作的脚底都对准碰撞盒底边（避免切换时脚底跳动）
+	for name in ["idle", "walk", "run", "turn", "land", "lift", "cast", "guard", "hurt", "hurt_heavy", "absorb",
+			"condense", "meditate_in", "meditate"]:
+		assert_true(pv.is_ground_anim(name), name)
+		var o := pv.frame_offset_of(name)
+		var a := pv.art.vec2("char.player." + name, "anchor_px", Vector2.ZERO)
+		assert_eq(o.y + a.y, pv.size_px.y, "%s 脚底对齐" % name)
+	for name in ["jump", "fall", "fly", "fly_fast"]:
+		assert_false(pv.is_ground_anim(name), name)
+		var c := pv.art.vec2("char.player." + name, "body_center_px", Vector2.ZERO)
+		var idle_c := pv.art.vec2("char.player.idle", "body_center_px", Vector2.ZERO)
+		assert_eq(pv.frame_offset_of(name) + c, pv.frame_offset_of("idle") + idle_c, "%s 身体中心与地面动作一致，落地不跳" % name)
+
+
+func test_attached_fx_follow_cast_hands_and_flip() -> void:
+	pv.on_floor = true
+	pv._advance(0.016)
+	pv.facing = 1
+	var right := pv.art_point("cast", "hands_px", Vector2.ZERO)
+	pv.facing = -1
+	var left := pv.art_point("cast", "hands_px", Vector2.ZERO)
+	assert_eq(right.x - pv.size_px.x * 0.5, pv.size_px.x * 0.5 - left.x, "掌心随朝向镜像")
+	pv.attach_fx("fx.condense")
+	assert_true(pv.attached_ids().has("fx.condense"))
+	pv.drop_fx("fx.condense")
+	assert_false(pv.attached_ids().has("fx.condense"))

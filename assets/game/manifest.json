@@ -76,6 +76,20 @@
    "loop": false,
    "note": "X"
   },
+  "bg.nebula": {
+   "cols": 4,
+   "count": 4,
+   "fps": 0,
+   "frame": [
+    128,
+    128
+   ],
+   "loop": false,
+   "size": [
+    512,
+    128
+   ]
+  },
   "bg.sky": {
    "size": [
     16,
@@ -107,33 +121,20 @@
    "note": "恒星 (0,0,48,48)，残月 (48,16,32,32)"
   },
   "bg.stars": {
-   "size": [
-    256,
-    256
-   ],
-   "frame": [
-    256,
-    256
-   ],
    "cols": 1,
    "count": 1,
    "fps": 0,
-   "loop": false,
-   "note": "XY"
-  },
-  "char.player.cast": {
-   "size": [
-    336,
-    56
-   ],
    "frame": [
-    56,
-    56
+    512,
+    512
    ],
-   "cols": 6,
-   "count": 6,
-   "fps": 18,
    "loop": false,
+   "size": [
+    512,
+    512
+   ]
+  },
+  "char.player.absorb": {
    "anchor_px": [
     28,
     56
@@ -142,71 +143,157 @@
     28,
     28
    ],
-   "direction": "right",
-   "event_frame": 3,
-   "note": "收势、蓄势、前推、回收，第 4 帧出手"
-  },
-  "char.player.fall": {
-   "size": [
-    224,
-    56
-   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 8,
    "frame": [
     56,
     56
+   ],
+   "loop": true,
+   "size": [
+    224,
+    56
+   ]
+  },
+  "char.player.cast": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 3,
+   "fps": 18,
+   "frame": [
+    56,
+    56
+   ],
+   "frame_hold": [
+    1,
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1
+   ],
+   "hands_px": [
+    51,
+    24
+   ],
+   "loop": false,
+   "size": [
+    448,
+    56
+   ]
+  },
+  "char.player.condense": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 10,
+   "frame": [
+    56,
+    56
+   ],
+   "hands_px": [
+    44,
+    27
+   ],
+   "loop": false,
+   "loop_range": [
+    0,
+    3
+   ],
+   "release_range": [
+    4,
+    5
+   ],
+   "size": [
+    336,
+    56
+   ]
+  },
+  "char.player.fall": {
+   "anchor_px": [
+    28,
+    28
+   ],
+   "body_center_px": [
+    28,
+    28
    ],
    "cols": 4,
    "count": 4,
    "fps": 9,
+   "frame": [
+    56,
+    56
+   ],
    "loop": true,
+   "size": [
+    224,
+    56
+   ]
+  },
+  "char.player.fly": {
    "anchor_px": [
     28,
-    56
+    28
    ],
    "body_center_px": [
     28,
     28
-   ],
-   "direction": "right",
-   "note": "张袖减速，衣摆上扬"
-  },
-  "char.player.fly": {
-   "size": [
-    448,
-    56
-   ],
-   "frame": [
-    56,
-    56
    ],
    "cols": 8,
    "count": 8,
-   "fps": 12,
+   "fps": 8,
+   "frame": [
+    56,
+    56
+   ],
    "loop": true,
+   "size": [
+    448,
+    56
+   ]
+  },
+  "char.player.fly_fast": {
    "anchor_px": [
     28,
-    56
+    28
    ],
    "body_center_px": [
     28,
     28
-   ],
-   "direction": "right",
-   "note": "前倾悬飞，腿与衣带跟随"
-  },
-  "char.player.fly_fast": {
-   "size": [
-    336,
-    56
-   ],
-   "frame": [
-    56,
-    56
    ],
    "cols": 6,
    "count": 6,
    "fps": 16,
+   "frame": [
+    56,
+    56
+   ],
    "loop": true,
+   "size": [
+    336,
+    56
+   ]
+  },
+  "char.player.guard": {
    "anchor_px": [
     28,
     56
@@ -215,22 +302,76 @@
     28,
     28
    ],
-   "direction": "right",
-   "note": "侧身破风，双脚错开"
+   "cols": 3,
+   "count": 3,
+   "fps": 12,
+   "frame": [
+    56,
+    56
+   ],
+   "hit_px": [
+    36,
+    24
+   ],
+   "loop": false,
+   "size": [
+    168,
+    56
+   ]
+  },
+  "char.player.hurt": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 3,
+   "count": 3,
+   "fps": 14,
+   "frame": [
+    56,
+    56
+   ],
+   "hit_px": [
+    34,
+    24
+   ],
+   "loop": false,
+   "size": [
+    168,
+    56
+   ]
+  },
+  "char.player.hurt_heavy": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 12,
+   "frame": [
+    56,
+    56
+   ],
+   "hit_px": [
+    33,
+    26
+   ],
+   "loop": false,
+   "size": [
+    336,
+    56
+   ]
   },
   "char.player.idle": {
-   "size": [
-    448,
-    56
-   ],
-   "frame": [
-    56,
-    56
-   ],
-   "cols": 8,
-   "count": 8,
-   "fps": 7,
-   "loop": true,
    "anchor_px": [
     28,
     56
@@ -239,22 +380,43 @@
     28,
     28
    ],
-   "direction": "right",
-   "note": "站立呼吸，腰带与发尾错相"
-  },
-  "char.player.jump": {
-   "size": [
-    224,
-    56
-   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 6,
    "frame": [
     56,
     56
+   ],
+   "loop": true,
+   "size": [
+    336,
+    56
+   ]
+  },
+  "char.player.jump": {
+   "anchor_px": [
+    28,
+    28
+   ],
+   "body_center_px": [
+    28,
+    28
    ],
    "cols": 4,
    "count": 4,
    "fps": 14,
+   "frame": [
+    56,
+    56
+   ],
+   "hold_last": true,
    "loop": false,
+   "size": [
+    224,
+    56
+   ]
+  },
+  "char.player.land": {
    "anchor_px": [
     28,
     56
@@ -263,22 +425,20 @@
     28,
     28
    ],
-   "direction": "right",
-   "note": "蹬地后提膝，最后一帧保持"
+   "cols": 2,
+   "count": 2,
+   "fps": 14,
+   "frame": [
+    56,
+    56
+   ],
+   "loop": false,
+   "size": [
+    112,
+    56
+   ]
   },
   "char.player.lift": {
-   "size": [
-    448,
-    56
-   ],
-   "frame": [
-    56,
-    56
-   ],
-   "cols": 8,
-   "count": 8,
-   "fps": 9,
-   "loop": true,
    "anchor_px": [
     28,
     56
@@ -287,22 +447,90 @@
     28,
     28
    ],
-   "direction": "right",
-   "note": "双掌承托，屈膝稳身"
-  },
-  "char.player.run": {
-   "size": [
-    448,
-    56
-   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 6,
    "frame": [
     56,
     56
+   ],
+   "hands_px": [
+    41,
+    5
+   ],
+   "loop": true,
+   "size": [
+    224,
+    56
+   ]
+  },
+  "char.player.meditate": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 4,
+   "frame": [
+    56,
+    56
+   ],
+   "loop": true,
+   "size": [
+    224,
+    56
+   ]
+  },
+  "char.player.meditate_in": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 3,
+   "count": 3,
+   "fps": 8,
+   "frame": [
+    56,
+    56
+   ],
+   "loop": false,
+   "size": [
+    168,
+    56
+   ]
+  },
+  "char.player.run": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
    ],
    "cols": 8,
    "count": 8,
    "fps": 12,
+   "frame": [
+    56,
+    56
+   ],
    "loop": true,
+   "size": [
+    448,
+    56
+   ]
+  },
+  "char.player.turn": {
    "anchor_px": [
     28,
     56
@@ -311,8 +539,912 @@
     28,
     28
    ],
-   "direction": "right",
-   "note": "双步，接地、缓冲、过脚、腾空"
+   "cols": 2,
+   "count": 2,
+   "direction": "left_to_right",
+   "fps": 16,
+   "frame": [
+    56,
+    56
+   ],
+   "loop": false,
+   "size": [
+    112,
+    56
+   ]
+  },
+  "char.player.walk": {
+   "anchor_px": [
+    28,
+    56
+   ],
+   "body_center_px": [
+    28,
+    28
+   ],
+   "cols": 8,
+   "count": 8,
+   "fps": 8,
+   "frame": [
+    56,
+    56
+   ],
+   "loop": true,
+   "size": [
+    448,
+    56
+   ]
+  },
+  "creature.m01_chiji.alert": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 6,
+   "count": 6,
+   "event_frame": 3,
+   "fps": 10,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    8,
+    14,
+    34,
+    17
+   ],
+   "loop": false,
+   "scrape_frames": [
+    2,
+    4
+   ],
+   "size": [
+    288,
+    32
+   ]
+  },
+  "creature.m01_chiji.charge": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 16,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    8,
+    14,
+    34,
+    17
+   ],
+   "loop": true,
+   "size": [
+    192,
+    32
+   ]
+  },
+  "creature.m01_chiji.death": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 0,
+   "fps": 14,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "loop": false,
+   "size": [
+    384,
+    32
+   ]
+  },
+  "creature.m01_chiji.hurt": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 2,
+   "count": 2,
+   "event_frame": 0,
+   "fps": 12,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    8,
+    14,
+    34,
+    17
+   ],
+   "loop": false,
+   "size": [
+    96,
+    32
+   ]
+  },
+  "creature.m01_chiji.idle": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 6,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    8,
+    14,
+    34,
+    17
+   ],
+   "loop": true,
+   "size": [
+    192,
+    32
+   ]
+  },
+  "creature.m01_chiji.portrait": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    96,
+    64
+   ],
+   "loop": false,
+   "size": [
+    96,
+    64
+   ]
+  },
+  "creature.m01_chiji.stun": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 6,
+   "count": 6,
+   "event_frame": 0,
+   "fps": 8,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    8,
+    14,
+    34,
+    17
+   ],
+   "loop": false,
+   "size": [
+    288,
+    32
+   ]
+  },
+  "creature.m01_chiji.walk": {
+   "anchor_px": [
+    24,
+    32
+   ],
+   "body_center_px": [
+    24,
+    21
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 10,
+   "frame": [
+    48,
+    32
+   ],
+   "hurtbox_px": [
+    8,
+    14,
+    34,
+    17
+   ],
+   "loop": true,
+   "size": [
+    288,
+    32
+   ]
+  },
+  "creature.m05_jianfeng.death": {
+   "anchor_px": [
+    24,
+    12
+   ],
+   "body_center_px": [
+    28,
+    12
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 0,
+   "fps": 14,
+   "frame": [
+    48,
+    24
+   ],
+   "hurtbox_px": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "loop": false,
+   "size": [
+    384,
+    24
+   ]
+  },
+  "creature.m05_jianfeng.dive": {
+   "anchor_px": [
+    24,
+    12
+   ],
+   "body_center_px": [
+    28,
+    12
+   ],
+   "cols": 4,
+   "count": 4,
+   "event_frame": 0,
+   "fps": 16,
+   "frame": [
+    48,
+    24
+   ],
+   "hurtbox_px": [
+    16,
+    8,
+    26,
+    8
+   ],
+   "loop": true,
+   "size": [
+    192,
+    24
+   ]
+  },
+  "creature.m05_jianfeng.glide": {
+   "anchor_px": [
+    24,
+    12
+   ],
+   "body_center_px": [
+    28,
+    12
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 9,
+   "frame": [
+    48,
+    24
+   ],
+   "hurtbox_px": [
+    16,
+    8,
+    26,
+    8
+   ],
+   "loop": true,
+   "size": [
+    288,
+    24
+   ]
+  },
+  "creature.m05_jianfeng.hurt": {
+   "anchor_px": [
+    24,
+    12
+   ],
+   "body_center_px": [
+    28,
+    12
+   ],
+   "cols": 2,
+   "count": 2,
+   "event_frame": 0,
+   "fps": 12,
+   "frame": [
+    48,
+    24
+   ],
+   "hurtbox_px": [
+    16,
+    8,
+    26,
+    8
+   ],
+   "loop": false,
+   "size": [
+    96,
+    24
+   ]
+  },
+  "creature.m05_jianfeng.lock": {
+   "anchor_px": [
+    24,
+    12
+   ],
+   "body_center_px": [
+    28,
+    12
+   ],
+   "cols": 6,
+   "count": 6,
+   "event_frame": 5,
+   "fps": 10,
+   "frame": [
+    48,
+    24
+   ],
+   "hurtbox_px": [
+    16,
+    8,
+    26,
+    8
+   ],
+   "loop": false,
+   "size": [
+    288,
+    24
+   ]
+  },
+  "creature.m05_jianfeng.portrait": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    96,
+    64
+   ],
+   "loop": false,
+   "size": [
+    96,
+    64
+   ]
+  },
+  "creature.m05_jianfeng.pullup": {
+   "anchor_px": [
+    24,
+    12
+   ],
+   "body_center_px": [
+    28,
+    12
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 12,
+   "frame": [
+    48,
+    24
+   ],
+   "hurtbox_px": [
+    16,
+    8,
+    26,
+    8
+   ],
+   "loop": false,
+   "size": [
+    288,
+    24
+   ]
+  },
+  "creature.m09_jiling.clamp": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 6,
+   "count": 6,
+   "event_frame": 5,
+   "fps": 12,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    5,
+    13,
+    23,
+    17
+   ],
+   "loop": false,
+   "size": [
+    240,
+    32
+   ]
+  },
+  "creature.m09_jiling.death": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 0,
+   "fps": 14,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "loop": false,
+   "size": [
+    320,
+    32
+   ]
+  },
+  "creature.m09_jiling.dormant": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 5,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    5,
+    13,
+    23,
+    17
+   ],
+   "loop": true,
+   "size": [
+    160,
+    32
+   ]
+  },
+  "creature.m09_jiling.hurt": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 2,
+   "count": 2,
+   "event_frame": 0,
+   "fps": 12,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    5,
+    13,
+    23,
+    17
+   ],
+   "loop": false,
+   "size": [
+    80,
+    32
+   ]
+  },
+  "creature.m09_jiling.idle": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 6,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    5,
+    13,
+    23,
+    17
+   ],
+   "loop": true,
+   "size": [
+    160,
+    32
+   ]
+  },
+  "creature.m09_jiling.portrait": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    96,
+    64
+   ],
+   "loop": false,
+   "size": [
+    96,
+    64
+   ]
+  },
+  "creature.m09_jiling.shoot": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 4,
+   "count": 4,
+   "emit_px": [
+    38,
+    13
+   ],
+   "event_frame": 0,
+   "fps": 14,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    5,
+    13,
+    23,
+    17
+   ],
+   "loop": false,
+   "size": [
+    160,
+    32
+   ]
+  },
+  "creature.m09_jiling.walk": {
+   "anchor_px": [
+    20,
+    32
+   ],
+   "body_center_px": [
+    17,
+    21
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 10,
+   "frame": [
+    40,
+    32
+   ],
+   "hurtbox_px": [
+    5,
+    13,
+    23,
+    17
+   ],
+   "loop": true,
+   "size": [
+    240,
+    32
+   ]
+  },
+  "creature.m13_jingji.burst": {
+   "anchor_px": [
+    2,
+    16
+   ],
+   "body_center_px": [
+    11,
+    16
+   ],
+   "cols": 5,
+   "count": 5,
+   "emit_px": [
+    13,
+    16
+   ],
+   "event_frame": 0,
+   "fps": 14,
+   "frame": [
+    32,
+    32
+   ],
+   "hurtbox_px": [
+    2,
+    8,
+    18,
+    17
+   ],
+   "loop": false,
+   "size": [
+    160,
+    32
+   ]
+  },
+  "creature.m13_jingji.charge": {
+   "anchor_px": [
+    2,
+    16
+   ],
+   "body_center_px": [
+    11,
+    16
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 7,
+   "fps": 10,
+   "frame": [
+    32,
+    32
+   ],
+   "hurtbox_px": [
+    2,
+    8,
+    18,
+    17
+   ],
+   "loop": false,
+   "size": [
+    256,
+    32
+   ]
+  },
+  "creature.m13_jingji.death": {
+   "anchor_px": [
+    2,
+    16
+   ],
+   "body_center_px": [
+    11,
+    16
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 0,
+   "fps": 14,
+   "frame": [
+    32,
+    32
+   ],
+   "hurtbox_px": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "loop": false,
+   "size": [
+    256,
+    32
+   ]
+  },
+  "creature.m13_jingji.dormant": {
+   "anchor_px": [
+    2,
+    16
+   ],
+   "body_center_px": [
+    11,
+    16
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 5,
+   "frame": [
+    32,
+    32
+   ],
+   "hurtbox_px": [
+    2,
+    8,
+    18,
+    17
+   ],
+   "loop": true,
+   "size": [
+    128,
+    32
+   ]
+  },
+  "creature.m13_jingji.hurt": {
+   "anchor_px": [
+    2,
+    16
+   ],
+   "body_center_px": [
+    11,
+    16
+   ],
+   "cols": 2,
+   "count": 2,
+   "event_frame": 0,
+   "fps": 12,
+   "frame": [
+    32,
+    32
+   ],
+   "hurtbox_px": [
+    2,
+    8,
+    18,
+    17
+   ],
+   "loop": false,
+   "size": [
+    64,
+    32
+   ]
+  },
+  "creature.m13_jingji.portrait": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    96,
+    64
+   ],
+   "loop": false,
+   "size": [
+    96,
+    64
+   ]
+  },
+  "creature.m13_jingji.wake": {
+   "anchor_px": [
+    2,
+    16
+   ],
+   "body_center_px": [
+    11,
+    16
+   ],
+   "cols": 5,
+   "count": 5,
+   "fps": 10,
+   "frame": [
+    32,
+    32
+   ],
+   "hurtbox_px": [
+    2,
+    8,
+    18,
+    17
+   ],
+   "loop": false,
+   "size": [
+    160,
+    32
+   ]
+  },
+  "fx.absorb_mote": {
+   "anchor_px": [
+    2,
+    2
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 10,
+   "frame": [
+    4,
+    4
+   ],
+   "loop": true,
+   "size": [
+    16,
+    4
+   ]
+  },
+  "fx.body_hit": {
+   "anchor_px": [
+    16,
+    16
+   ],
+   "cols": 5,
+   "count": 5,
+   "event_frame": 0,
+   "fps": 24,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": false,
+   "size": [
+    160,
+    32
+   ]
+  },
+  "fx.boost_fail": {
+   "anchor_px": [
+    24,
+    8
+   ],
+   "attach_px": [
+    10,
+    29
+   ],
+   "cols": 5,
+   "count": 5,
+   "fps": 16,
+   "frame": [
+    24,
+    16
+   ],
+   "loop": false,
+   "size": [
+    120,
+    16
+   ]
   },
   "fx.charge": {
    "size": [
@@ -329,6 +1461,123 @@
    "loop": false,
    "note": "收束至光标，0.2 秒时按进度取帧"
   },
+  "fx.charge_dust": {
+   "anchor_px": [
+    32,
+    16
+   ],
+   "attach_px": [
+    13,
+    32
+   ],
+   "cols": 4,
+   "count": 4,
+   "event_frame": 0,
+   "fps": 16,
+   "frame": [
+    32,
+    16
+   ],
+   "loop": true,
+   "size": [
+    128,
+    16
+   ]
+  },
+  "fx.condense": {
+   "anchor_px": [
+    16,
+    16
+   ],
+   "attach_px": [
+    44,
+    27
+   ],
+   "cols": 10,
+   "count": 10,
+   "event_frame": 7,
+   "finish_range": [
+    6,
+    9
+   ],
+   "fps": 12,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": false,
+   "loop_range": [
+    0,
+    5
+   ],
+   "size": [
+    320,
+    32
+   ]
+  },
+  "fx.condense_fail": {
+   "anchor_px": [
+    16,
+    16
+   ],
+   "attach_px": [
+    44,
+    27
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 12,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": false,
+   "size": [
+    128,
+    32
+   ]
+  },
+  "fx.cruise_trail": {
+   "anchor_px": [
+    8,
+    2
+   ],
+   "attach_px": [
+    3,
+    28
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 10,
+   "frame": [
+    8,
+    4
+   ],
+   "loop": true,
+   "size": [
+    32,
+    4
+   ]
+  },
+  "fx.crystal_spike": {
+   "anchor_px": [
+    12,
+    5
+   ],
+   "cols": 4,
+   "count": 4,
+   "event_frame": 0,
+   "fps": 12,
+   "frame": [
+    24,
+    10
+   ],
+   "loop": true,
+   "size": [
+    96,
+    10
+   ]
+  },
   "fx.debris": {
    "size": [
     32,
@@ -343,6 +1592,114 @@
    "fps": 0,
    "loop": false,
    "note": "随机选一帧，保持"
+  },
+  "fx.drop.full": {
+   "anchor_px": [
+    4,
+    8
+   ],
+   "cols": 2,
+   "count": 2,
+   "fps": 3,
+   "frame": [
+    8,
+    8
+   ],
+   "loop": true,
+   "size": [
+    16,
+    8
+   ]
+  },
+  "fx.drop.item": {
+   "anchor_px": [
+    6,
+    12
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 6,
+   "frame": [
+    12,
+    12
+   ],
+   "loop": true,
+   "size": [
+    48,
+    12
+   ]
+  },
+  "fx.drop.lingshi": {
+   "anchor_px": [
+    6,
+    12
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 6,
+   "frame": [
+    12,
+    12
+   ],
+   "loop": true,
+   "size": [
+    48,
+    12
+   ]
+  },
+  "fx.drop.lingshi_big": {
+   "anchor_px": [
+    8,
+    16
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 6,
+   "frame": [
+    16,
+    16
+   ],
+   "loop": true,
+   "size": [
+    64,
+    16
+   ]
+  },
+  "fx.drop.material": {
+   "anchor_px": [
+    6,
+    12
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 4,
+   "frame": [
+    12,
+    12
+   ],
+   "loop": true,
+   "size": [
+    48,
+    12
+   ]
+  },
+  "fx.drop.material_big": {
+   "anchor_px": [
+    8,
+    16
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 4,
+   "frame": [
+    16,
+    16
+   ],
+   "loop": true,
+   "size": [
+    64,
+    16
+   ]
   },
   "fx.dust_cloud": {
    "size": [
@@ -404,6 +1761,28 @@
    "loop": true,
    "note": "右端接角色，向左衰减"
   },
+  "fx.flight_trail_full": {
+   "anchor_px": [
+    64,
+    6
+   ],
+   "attach_px": [
+    12,
+    28
+   ],
+   "cols": 4,
+   "count": 4,
+   "fps": 12,
+   "frame": [
+    64,
+    12
+   ],
+   "loop": true,
+   "size": [
+    256,
+    12
+   ]
+  },
   "fx.force_field": {
    "size": [
     192,
@@ -425,20 +1804,176 @@
    ],
    "note": "先裁帧再九宫格，四边 16，中心留空"
   },
-  "fx.rank_guard": {
-   "size": [
-    512,
-    64
+  "fx.guard_break": {
+   "anchor_px": [
+    32,
+    32
    ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 2,
+   "fps": 16,
    "frame": [
     64,
     64
    ],
+   "loop": false,
+   "size": [
+    512,
+    64
+   ]
+  },
+  "fx.guard_hit": {
+   "anchor_px": [
+    24,
+    24
+   ],
+   "cols": 6,
+   "count": 6,
+   "event_frame": 1,
+   "fps": 20,
+   "frame": [
+    48,
+    48
+   ],
+   "loop": false,
+   "size": [
+    288,
+    48
+   ]
+  },
+  "fx.guard_rebuild": {
+   "anchor_px": [
+    24,
+    24
+   ],
    "cols": 8,
    "count": 8,
-   "fps": 16,
+   "event_frame": 7,
+   "finish_range": [
+    6,
+    7
+   ],
+   "fps": 10,
+   "frame": [
+    48,
+    48
+   ],
    "loop": false,
-   "note": "右侧来袭，按来袭方向翻转；身体中心对齐"
+   "loop_range": [
+    0,
+    5
+   ],
+   "size": [
+    384,
+    48
+   ]
+  },
+  "fx.heavy_wound": {
+   "anchor_px": [
+    56,
+    28
+   ],
+   "cols": 6,
+   "count": 6,
+   "event_frame": 2,
+   "fps": 16,
+   "frame": [
+    64,
+    32
+   ],
+   "loop": false,
+   "size": [
+    384,
+    32
+   ]
+  },
+  "fx.hit_spark": {
+   "anchor_px": [
+    12,
+    12
+   ],
+   "cols": 4,
+   "count": 4,
+   "event_frame": 1,
+   "fps": 24,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    96,
+    24
+   ]
+  },
+  "fx.pickup_flash": {
+   "anchor_px": [
+    8,
+    8
+   ],
+   "cols": 5,
+   "count": 10,
+   "event_frame": 1,
+   "fps": 20,
+   "frame": [
+    16,
+    16
+   ],
+   "frames_per_row": 5,
+   "loop": false,
+   "row_order": [
+    "lingshi",
+    "other"
+   ],
+   "rows": 2,
+   "size": [
+    80,
+    32
+   ]
+  },
+  "fx.pickup_streak": {
+   "anchor_px": [
+    8,
+    4
+   ],
+   "cols": 4,
+   "count": 8,
+   "fps": 20,
+   "frame": [
+    8,
+    8
+   ],
+   "frames_per_row": 4,
+   "loop": true,
+   "row_order": [
+    "lingshi",
+    "other"
+   ],
+   "rows": 2,
+   "size": [
+    32,
+    16
+   ]
+  },
+  "fx.rank_guard": {
+   "anchor_px": [
+    32,
+    32
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 1,
+   "fps": 16,
+   "frame": [
+    64,
+    64
+   ],
+   "loop": false,
+   "size": [
+    512,
+    64
+   ]
   },
   "fx.rank_null": {
    "size": [
@@ -455,20 +1990,65 @@
    "loop": false,
    "note": "攻击被更高位格挡下，对齐命中点，末帧后隐藏"
   },
-  "fx.scorch": {
-   "size": [
-    128,
-    32
+  "fx.refine": {
+   "anchor_px": [
+    16,
+    16
    ],
+   "attach_px": [
+    38,
+    27
+   ],
+   "cols": 8,
+   "count": 8,
+   "event_frame": 2,
+   "fps": 14,
    "frame": [
     32,
     32
    ],
-   "cols": 4,
-   "count": 4,
-   "fps": 0,
    "loop": false,
-   "note": "四种焦痕，固定随机取一个"
+   "size": [
+    256,
+    32
+   ]
+  },
+  "fx.scorch": {
+   "anchor_px": [
+    16,
+    16
+   ],
+   "cols": 6,
+   "count": 6,
+   "fps": 0,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": false,
+   "size": [
+    192,
+    32
+   ]
+  },
+  "fx.scorch_glow": {
+   "anchor_px": [
+    16,
+    16
+   ],
+   "cols": 4,
+   "count": 24,
+   "event_frame": 0,
+   "fps": 3,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": false,
+   "size": [
+    128,
+    192
+   ]
   },
   "fx.shockwave": {
    "size": [
@@ -515,6 +2095,137 @@
    "loop": false,
    "note": "向右突破，锥体开口朝左"
   },
+  "fx.water_spike": {
+   "anchor_px": [
+    12,
+    5
+   ],
+   "cols": 4,
+   "count": 4,
+   "event_frame": 0,
+   "fps": 16,
+   "frame": [
+    24,
+    10
+   ],
+   "loop": true,
+   "size": [
+    96,
+    10
+   ]
+  },
+  "item.lingshi.high": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.lingshi.low": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.lingshi.mid": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.rock_brick": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.rock_chest": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.storage_bag": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.weathered_sand": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
+  "item.xingyun_robe": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ]
+  },
   "tile.dense_basalt": {
    "size": [
     64,
@@ -560,6 +2271,34 @@
    "loop": false,
    "note": "二阶封岩，0–15 四向掩码，15–23 随机内部格"
   },
+  "tile.dimai_seal_rock@macro2": {
+   "cols": 4,
+   "count": 4,
+   "fps": 0,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": false,
+   "size": [
+    128,
+    32
+   ]
+  },
+  "tile.dimai_seal_rock@macro3": {
+   "cols": 4,
+   "count": 4,
+   "fps": 0,
+   "frame": [
+    48,
+    48
+   ],
+   "loop": false,
+   "size": [
+    192,
+    48
+   ]
+  },
   "tile.lingshi_vein.low": {
    "size": [
     64,
@@ -604,6 +2343,24 @@
    "fps": 0,
    "loop": false,
    "note": "背景墙，四向掩码"
+  },
+  "tile.rock_chest": {
+   "anchor_px": [
+    16,
+    16
+   ],
+   "cols": 2,
+   "count": 2,
+   "fps": 0,
+   "frame": [
+    32,
+    16
+   ],
+   "loop": false,
+   "size": [
+    64,
+    16
+   ]
   },
   "tile.ruin_brick": {
    "size": [
@@ -665,6 +2422,153 @@
    "loop": false,
    "note": "背景墙，四向掩码"
   },
+  "ui.ability": {
+   "cols": 6,
+   "count": 6,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "order": [
+    "converge",
+    "full_power",
+    "lift",
+    "absorb",
+    "refine",
+    "condense"
+   ],
+   "size": [
+    144,
+    24
+   ]
+  },
+  "ui.bar_cap": {
+   "cols": 3,
+   "count": 3,
+   "fps": 0,
+   "frame": [
+    4,
+    4
+   ],
+   "loop": false,
+   "size": [
+    12,
+    4
+   ]
+  },
+  "ui.bar_fill": {
+   "cols": 1,
+   "count": 3,
+   "fps": 0,
+   "frame": [
+    12,
+    4
+   ],
+   "loop": false,
+   "rows": 3,
+   "size": [
+    12,
+    12
+   ]
+  },
+  "ui.bar_frame": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    112,
+    10
+   ],
+   "loop": false,
+   "size": [
+    112,
+    10
+   ],
+   "slice_px": [
+    3,
+    6,
+    3,
+    6
+   ]
+  },
+  "ui.bar_guard_broken": {
+   "cols": 2,
+   "count": 2,
+   "fps": 4,
+   "frame": [
+    112,
+    10
+   ],
+   "loop": true,
+   "size": [
+    224,
+    10
+   ]
+  },
+  "ui.bar_icon": {
+   "cols": 3,
+   "count": 3,
+   "fps": 0,
+   "frame": [
+    10,
+    10
+   ],
+   "loop": false,
+   "size": [
+    30,
+    10
+   ]
+  },
+  "ui.bar_lost": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    4,
+    4
+   ],
+   "loop": false,
+   "size": [
+    4,
+    4
+   ]
+  },
+  "ui.button": {
+   "cols": 4,
+   "count": 4,
+   "fps": 0,
+   "frame": [
+    24,
+    14
+   ],
+   "loop": false,
+   "size": [
+    96,
+    14
+   ],
+   "slice_px": [
+    4,
+    6,
+    4,
+    6
+   ]
+  },
+  "ui.close": {
+   "cols": 2,
+   "count": 2,
+   "fps": 0,
+   "frame": [
+    12,
+    12
+   ],
+   "loop": false,
+   "size": [
+    24,
+    12
+   ]
+  },
   "ui.crush_mark": {
    "size": [
     32,
@@ -699,6 +2603,171 @@
    ],
    "note": "热点 (1,1)"
   },
+  "ui.drag_ghost": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    28,
+    28
+   ],
+   "loop": false,
+   "size": [
+    28,
+    28
+   ]
+  },
+  "ui.equip_empty": {
+   "cols": 3,
+   "count": 3,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    72,
+    24
+   ]
+  },
+  "ui.gather_mark": {
+   "anchor_px": [
+    0,
+    0
+   ],
+   "cols": 16,
+   "count": 16,
+   "fps": 4,
+   "frame": [
+    16,
+    16
+   ],
+   "frames_per_variant": 2,
+   "loop": true,
+   "size": [
+    256,
+    16
+   ],
+   "variants": [
+    "bag",
+    "refine",
+    "ground",
+    "disperse",
+    "full_keep",
+    "rank_block",
+    "queued",
+    "dust"
+   ]
+  },
+  "ui.hotbar_select": {
+   "cols": 2,
+   "count": 2,
+   "fps": 3,
+   "frame": [
+    32,
+    32
+   ],
+   "loop": true,
+   "size": [
+    64,
+    32
+   ]
+  },
+  "ui.hotbar_slot": {
+   "cols": 3,
+   "count": 3,
+   "fps": 0,
+   "frame": [
+    28,
+    28
+   ],
+   "loop": false,
+   "size": [
+    84,
+    28
+   ]
+  },
+  "ui.minimap_frame": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    64,
+    48
+   ],
+   "loop": false,
+   "size": [
+    64,
+    48
+   ],
+   "slice_px": [
+    6,
+    6,
+    6,
+    6
+   ]
+  },
+  "ui.panel": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    24
+   ],
+   "loop": false,
+   "size": [
+    24,
+    24
+   ],
+   "slice_px": [
+    8,
+    8,
+    8,
+    8
+   ]
+  },
+  "ui.panel_header": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    24,
+    12
+   ],
+   "loop": false,
+   "size": [
+    24,
+    12
+   ],
+   "slice_px": [
+    4,
+    8,
+    4,
+    8
+   ]
+  },
+  "ui.portrait_frame": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    64,
+    80
+   ],
+   "loop": false,
+   "size": [
+    64,
+    80
+   ],
+   "slice_px": [
+    8,
+    8,
+    8,
+    8
+   ]
+  },
   "ui.power_tier": {
    "size": [
     32,
@@ -729,6 +2798,20 @@
    "loop": true,
    "note": "相对图标左上偏移 (-2,-2)"
   },
+  "ui.quota_pips": {
+   "cols": 2,
+   "count": 2,
+   "fps": 0,
+   "frame": [
+    24,
+    4
+   ],
+   "loop": false,
+   "size": [
+    48,
+    4
+   ]
+  },
   "ui.range_preview": {
    "size": [
     64,
@@ -744,6 +2827,68 @@
    "loop": true,
    "note": "0–1 可出手，2–3 超距；状态内交替，禁止跨组循环"
   },
+  "ui.realm_ring": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    48,
+    48
+   ],
+   "loop": false,
+   "size": [
+    48,
+    48
+   ]
+  },
+  "ui.realm_ring_fill": {
+   "cols": 17,
+   "count": 17,
+   "fps": 0,
+   "frame": [
+    48,
+    48
+   ],
+   "loop": false,
+   "size": [
+    816,
+    48
+   ]
+  },
+  "ui.slot": {
+   "cols": 5,
+   "count": 5,
+   "fps": 0,
+   "frame": [
+    28,
+    28
+   ],
+   "loop": false,
+   "size": [
+    140,
+    28
+   ]
+  },
+  "ui.tab": {
+   "cols": 2,
+   "count": 2,
+   "fps": 0,
+   "frame": [
+    32,
+    14
+   ],
+   "loop": false,
+   "size": [
+    64,
+    14
+   ],
+   "slice_px": [
+    4,
+    6,
+    4,
+    6
+   ]
+  },
   "ui.tile_select": {
    "size": [
     32,
@@ -758,6 +2903,26 @@
    "fps": 3,
    "loop": true,
    "note": ""
+  },
+  "ui.tooltip": {
+   "cols": 1,
+   "count": 1,
+   "fps": 0,
+   "frame": [
+    16,
+    16
+   ],
+   "loop": false,
+   "size": [
+    16,
+    16
+   ],
+   "slice_px": [
+    5,
+    5,
+    5,
+    5
+   ]
   }
  }
 }

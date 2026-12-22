@@ -1363,6 +1363,67 @@
           "supernatural": false
         }
       ]
+    },
+    "creature": {
+      "note": "v1.2（第三批）：生灵借用的既有凡俗地形色，只开放这 14 种，均取自 terrain 组，非超凡色。投射物与特效仍只用核心色。",
+      "colors": [
+        {
+          "hex": "#17111a",
+          "supernatural": false
+        },
+        {
+          "hex": "#30202a",
+          "supernatural": false
+        },
+        {
+          "hex": "#483941",
+          "supernatural": false
+        },
+        {
+          "hex": "#56333a",
+          "supernatural": false
+        },
+        {
+          "hex": "#693335",
+          "supernatural": false
+        },
+        {
+          "hex": "#756053",
+          "supernatural": false
+        },
+        {
+          "hex": "#803936",
+          "supernatural": false
+        },
+        {
+          "hex": "#83523e",
+          "supernatural": false
+        },
+        {
+          "hex": "#875954",
+          "supernatural": false
+        },
+        {
+          "hex": "#994538",
+          "supernatural": false
+        },
+        {
+          "hex": "#ae513b",
+          "supernatural": false
+        },
+        {
+          "hex": "#c86542",
+          "supernatural": false
+        },
+        {
+          "hex": "#dfa473",
+          "supernatural": false
+        },
+        {
+          "hex": "#e18a52",
+          "supernatural": false
+        }
+      ]
     }
   }
 }

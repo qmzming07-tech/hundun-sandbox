@@ -12,7 +12,9 @@ extends ChunkGenerator
 
 const ID := "huangxing.layers"
 ## 2：遗迹两侧外墙底部留 3 格门洞，步行可以穿过（2026-12-17 试玩反馈）
-const VERSION := 2
+## 3：加入凡俗矿床 DEPOSITS（赤铁矿、玄砂、紫晶，ADR 0020）。只把原本的实心岩土换成矿，空气格与其余方块不变，
+##    所以旧世界读入后，没改动过的地方会长出矿，已有的建筑、设施、岩匣和产地都不受影响。
+const VERSION := 3
 
 const RUIN_DOOR_HEIGHT := 3
 
@@ -45,6 +47,40 @@ const PARAMS := {
 	"ruin_chance": 3,            # 每 n 段约有一处
 }
 
+## 凡俗矿床（规格书 v0.9 第 3 章“材料来源”）。普通矿床按世界存量处理：挖一格少一格，不再生。
+## 加一种矿只需在这里加一行（并在 tiles 表、items 表登记方块与产物），然后把 VERSION 加一。
+## place：slope = 砾石坡（两侧 SLOPE_SPAN 格的地表高差不小于 relief）；bed = 枯河床（比周围平均地势低 BED_DIP 格以上）；
+##        seam = 岩层里的薄夹层（噪声沿竖直方向按 y_scale 压扁）；cave_wall = 紧贴洞穴的洞壁（晶洞）。
+## host：替换哪些岩土；depth：距地表深度范围（含两端）；threshold：噪声阈值，越小越多；salt：噪声子种子，不得重复。
+const DEPOSITS: Array[Dictionary] = [
+	{"tile": "tile.red_iron_ore", "place": "slope", "host": [TILE_SAND, TILE_SHALE], "depth": [1, 24], "relief": 5,
+		"salt": 14, "freq": 0.11, "y_scale": 1.0, "threshold": 0.5},
+	{"tile": "tile.xuan_sand", "place": "bed", "host": [TILE_SAND, TILE_SHALE], "depth": [1, 5],
+		"salt": 15, "freq": 0.07, "y_scale": 1.0, "threshold": -0.1},
+	{"tile": "tile.xuan_sand", "place": "seam", "host": [TILE_BASALT], "depth": [22, 9999],
+		"salt": 16, "freq": 0.03, "y_scale": 5.0, "threshold": 0.8},
+	{"tile": "tile.amethyst", "place": "cave_wall", "host": [TILE_SHALE, TILE_BASALT], "depth": [14, 9999],
+		"salt": 17, "freq": 0.05, "y_scale": 1.0, "threshold": 0.6},
+]
+const SLOPE_SPAN := 6
+const BED_SPAN := 32
+const BED_DIP := 5.0
+## 洞壁判定：洞穴噪声离“挖空”的阈值还差多少以内算洞壁（约一两格厚）
+const WALL_RIM_WORM := 0.03
+const WALL_RIM_BLOB := 0.03
+
+
+class Deposit extends RefCounted:
+	var tile := 0
+	var place := ""
+	var min_depth := 0
+	var max_depth := 0
+	var relief := 0
+	var y_scale := 1.0
+	var threshold := 1.0
+	var noise := FastNoiseLite.new()
+
+
 var registry: TileRegistry
 var errors: PackedStringArray = []
 
@@ -67,6 +103,10 @@ var _ruin_top := PackedInt32Array()   # -1 表示该列没有遗迹
 var _ruin_base := PackedInt32Array()
 var _ruin_edge := PackedByteArray()
 
+var _slope := PackedInt32Array()      # 两侧 SLOPE_SPAN 格的地表高差
+var _bed := PackedByteArray()         # 1 = 枯河床列
+var _deposits: Dictionary = {}        # 岩土序号 -> Array[Deposit]
+
 var _n_worm := FastNoiseLite.new()
 var _n_blob := FastNoiseLite.new()
 var _n_vein := FastNoiseLite.new()
@@ -85,6 +125,7 @@ func _init(p_seed: int, p_shape: WorldShape, p_registry: TileRegistry) -> void:
 	_setup_noise(_n_worm, 11, 0.022, FastNoiseLite.FRACTAL_NONE, 1)
 	_setup_noise(_n_blob, 12, 0.012, FastNoiseLite.FRACTAL_FBM, 2)
 	_setup_noise(_n_vein, 13, 0.09, FastNoiseLite.FRACTAL_NONE, 1)
+	_build_deposits()
 
 
 func generator_id() -> String:
@@ -98,6 +139,11 @@ func generator_version() -> int:
 ## 某列地表第一格实心方块的 y（不含遗迹）。
 func surface_y(x: int) -> int:
 	return _surface[shape.wrap_x(x)]
+
+
+## 某列的坡度：两侧 SLOPE_SPAN 格的地表高差（格）。
+func slope_at(x: int) -> int:
+	return _slope[shape.wrap_x(x)]
 
 
 func seal_band(x: int) -> Vector2i:
@@ -147,6 +193,7 @@ func cell_at(x: int, y: int) -> int:
 
 	# 封层附近留 3 格实心，避免洞穴把位格锁挖穿
 	var near_seal := y >= seal_top - 3 and y < seal_bottom + 3
+	var cave_wall := false
 	if depth >= int(PARAMS["cave_min_depth"]) and not near_seal:
 		var cx := _cos[wx]
 		var cz := _sin[wx]
@@ -154,13 +201,38 @@ func cell_at(x: int, y: int) -> int:
 		var worm := absf(_n_worm.get_noise_3d(cx, fy, cz))
 		if worm < float(PARAMS["worm_width"]):
 			return Cell.pack(0, wall)
-		if _n_blob.get_noise_3d(cx, fy * 1.6, cz) > float(PARAMS["blob_threshold"]):
+		var blob := _n_blob.get_noise_3d(cx, fy * 1.6, cz)
+		if blob > float(PARAMS["blob_threshold"]):
 			return Cell.pack(0, wall)
+		cave_wall = worm < float(PARAMS["worm_width"]) + WALL_RIM_WORM or blob > float(PARAMS["blob_threshold"]) - WALL_RIM_BLOB
 	if mat == _t_basalt and depth >= int(PARAMS["vein_min_depth"]):
 		var th := float(PARAMS["vein_threshold_deep"] if y >= seal_bottom else PARAMS["vein_threshold_crust"])
 		if _n_vein.get_noise_3d(_cos[wx], float(y), _sin[wx]) > th:
 			return Cell.pack(_t_vein, wall)
-	return Cell.pack(mat, wall)
+	var ore := _deposit_at(wx, y, depth, mat, cave_wall)
+	return Cell.pack(ore if ore > 0 else mat, wall)
+
+
+## 这一格岩土该换成哪种矿（方块序号），0 表示不是矿床。先查便宜的位置条件，都满足才采样噪声。
+func _deposit_at(wx: int, y: int, depth: int, mat: int, cave_wall: bool) -> int:
+	if not _deposits.has(mat):
+		return 0
+	for d: Deposit in _deposits[mat]:
+		if depth < d.min_depth or depth > d.max_depth:
+			continue
+		match d.place:
+			"slope":
+				if _slope[wx] < d.relief:
+					continue
+			"bed":
+				if _bed[wx] == 0:
+					continue
+			"cave_wall":
+				if not cave_wall:
+					continue
+		if d.noise.get_noise_3d(_cos[wx], float(y) * d.y_scale, _sin[wx]) > d.threshold:
+			return d.tile
+	return 0
 
 
 func _ruin_cell(wx: int, y: int) -> int:
@@ -185,6 +257,41 @@ func _tile(id: String) -> int:
 		errors.append("tiles 表中缺少地形生成需要的方块：%s" % id)
 		return 0
 	return i
+
+
+func _build_deposits() -> void:
+	for row in DEPOSITS:
+		var d := Deposit.new()
+		d.tile = _tile(str(row["tile"]))
+		if d.tile <= 0:
+			continue   # 缺方块已记进 errors
+		d.place = str(row["place"])
+		d.min_depth = int(row["depth"][0])
+		d.max_depth = int(row["depth"][1])
+		d.relief = int(row.get("relief", 0))
+		d.y_scale = float(row["y_scale"])
+		d.threshold = float(row["threshold"])
+		_setup_noise(d.noise, int(row["salt"]), float(row["freq"]), FastNoiseLite.FRACTAL_NONE, 1)
+		for host: String in row["host"]:
+			var h := registry.index_of(host)
+			if not _deposits.has(h):
+				_deposits[h] = []
+			(_deposits[h] as Array).append(d)
+
+
+## 由地表高度算出坡度与枯河床列（环形取模，接缝处连续）。
+func _build_relief() -> void:
+	var w := shape.width_cells
+	_slope.resize(w)
+	_bed.resize(w)
+	var window := 0
+	for i in range(-BED_SPAN, BED_SPAN + 1):
+		window += _surface[posmod(i, w)]
+	for x in w:
+		_slope[x] = absi(_surface[(x + SLOPE_SPAN) % w] - _surface[posmod(x - SLOPE_SPAN, w)])
+		# y 向下为正：地表 y 比周围平均大，说明地势低
+		_bed[x] = 1 if float(_surface[x]) - float(window) / float(BED_SPAN * 2 + 1) >= BED_DIP else 0
+		window += _surface[(x + BED_SPAN + 1) % w] - _surface[posmod(x - BED_SPAN, w)]
 
 
 func _setup_noise(n: FastNoiseLite, salt: int, freq: float, fractal: int, octaves: int) -> void:
@@ -243,6 +350,7 @@ func _build_columns() -> void:
 		_seal_top[x] = int(roundf(seal))
 		_seal_bottom[x] = _seal_top[x] + _range_pick(PARAMS["seal_thickness"], n_seal.get_noise_2d(s, c) * 0.5 + 0.5)
 		_ruin_top[x] = -1
+	_build_relief()
 	_place_ruins()
 
 

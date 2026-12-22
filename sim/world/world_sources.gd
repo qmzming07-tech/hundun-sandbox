@@ -21,6 +21,7 @@ class Kind extends RefCounted:
 	var min_depth := 3
 	var max_depth := 40
 	var min_step := 3
+	var min_relief := 0
 	var on_tiles: Array = []
 	var safe_spawn := false
 
@@ -45,6 +46,8 @@ const MAX_SOURCES := 8192
 const MAX_SEQ := 2147483646
 ## 出生点附近保证有产地的范围（格，横向）
 const SAFE_RADIUS := 48
+## 量坡度（min_relief）时向两侧各看多少格，与 TerrainGenerator.SLOPE_SPAN 一致
+const RELIEF_SPAN := TerrainGenerator.SLOPE_SPAN
 
 var shape: WorldShape
 var kinds: Dictionary = {}       # id -> Kind
@@ -81,13 +84,15 @@ static func kinds_from_table(rows: Array, item_exists: Callable) -> Array:
 		k.min_depth = int(d.get("min_depth", 3))
 		k.max_depth = int(d.get("max_depth", 40))
 		k.min_step = int(d.get("min_step", 3))
+		k.min_relief = int(d.get("min_relief", 0))
 		k.on_tiles = d.get("on_tiles", [])
 		k.safe_spawn = bool(d.get("safe_spawn", false))
 		if not k.id.begins_with("source.") or out.has(k.id):
 			problems.append("产地 id 缺失或重复：%s" % k.id)
 		elif not item_exists.call(k.item):
 			problems.append("产地 %s 的物品 %s 不存在" % [k.id, k.item])
-		elif k.stock_max < 1 or k.regen_ms < 1 or k.spacing < 1 or k.chance < 0.0 or k.chance > 1.0:
+		elif k.stock_max < 1 or k.regen_ms < 1 or k.spacing < 1 or k.chance < 0.0 or k.chance > 1.0 \
+				or k.min_relief < 0:
 			problems.append("产地 %s 的数值不合法" % k.id)
 		elif not (k.placement in PLACEMENTS):
 			problems.append("产地 %s 的 placement 不认识：%s" % [k.id, k.placement])
@@ -170,7 +175,16 @@ func tally() -> Dictionary:
 
 # ---- 生成 ----
 
-## 按地形生成产地（新世界一次；旧世界读入后补一次）。probe(x, y) -> 前景方块序号；registry 用来认方块 id。
+## 还没有任何产地的种类。新世界是全部；旧世界是后来才加进产地表的种类（采空的产地条目仍在，不会算作缺）。
+func missing_kinds() -> Array:
+	var have := {}
+	for e in _entries:
+		have[e.kind] = true
+	return _sorted_kinds().filter(func(id: String) -> bool: return not have.has(id))
+
+
+## 按地形生成产地，只生成 missing_kinds()：新世界生成全部；旧世界补上后来新加的种类，已有的产地与存量不动。
+## probe(x, y) -> 前景方块序号；registry 用来认方块 id。
 ## 生成只放在空气格上（不顶掉方块），按世界种子确定，同一世界重复生成结果相同。spawn_x 附近保证每种
 ## safe_spawn 的产地至少一处，而且这一处此刻能收（blocked(cell) 为 false：没被设施、岩匣或方块压住，审查 0024 F3；
 ## 旧档迁移时箱下的产地照常登记，只是暂停，不算保底）。surface_y(x) 给出该列地表第一格实心的 y。
@@ -178,7 +192,7 @@ func seed_world(world_seed: int, probe: Callable, surface_y: Callable, registry:
 		blocked: Callable = Callable()) -> void:
 	seeded = true
 	var w := shape.width_cells
-	for id: String in _sorted_kinds():
+	for id: String in missing_kinds():
 		var k: Kind = kinds[id]
 		var tiles := {}
 		for t: Variant in k.on_tiles:
@@ -244,6 +258,8 @@ func _candidate(k: Kind, x: int, probe: Callable, surface_y: Callable, tiles: Di
 	var s := int(surface_y.call(x))
 	match k.placement:
 		"surface":
+			if k.min_relief > 0 and absi(int(surface_y.call(x + RELIEF_SPAN)) - int(surface_y.call(x - RELIEF_SPAN))) < k.min_relief:
+				return null
 			var under := int(probe.call(x, s))
 			if _air(probe, x, s - 1) and (tiles.is_empty() or tiles.has(under)):
 				return _key(Vector2i(x, s - 1))

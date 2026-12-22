@@ -24,6 +24,8 @@ var holding := false
 var ready_ratio := 1.0
 ## 采集预览（B1）：当前光标处一次出手的去向摘要，空串不显示
 var preview_text := ""
+## 正式快捷栏（StatusHud）接管档位图标时为 true：本层只保留左下角的消耗与采集预览文字
+var compact := false
 var _canvas: Control
 var _label: Label
 var _last_state := []
@@ -64,6 +66,8 @@ func _has_art() -> bool:
 
 
 func _draw_icons() -> void:
+	if compact:
+		return
 	var vp := _canvas.get_viewport_rect().size
 	var base := Vector2(MARGIN, vp.y - MARGIN - 24 - SLOT)
 	if _has_art():

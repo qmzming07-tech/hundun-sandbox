@@ -24,12 +24,16 @@ var rank: RankValue
 var max_hp: int
 var hp: int
 var motor := PlayerMotor.new()
+var natural := false
+var encounter: Encounter
 var facing := 1
 var state := State.IDLE
 ## 当前状态已持续的秒数
 var state_time := 0.0
 var attack_cd := 0.0
 var immune_left := 0.0
+## 被主角打中后还记仇多久（秒）：期间不受安全带的起手限制，见 CreatureField
+var provoked_left := 0.0
 var dead := false
 
 var _wander_dir := 0
@@ -64,7 +68,7 @@ func gap_to(rect: Rect2, shape: WorldShape) -> Vector2:
 
 
 ## 一帧的行为：决定移动意图并走一步物理。target 为主角碰撞盒。返回本帧是否出手攻击。
-func step(dt: float, target: Rect2, grid: WorldGrid, rng: RandomNumberGenerator) -> bool:
+func step(dt: float, target: Rect2, grid: WorldGrid, rng: RandomNumberGenerator, can_attack := true) -> bool:
 	state_time += dt
 	attack_cd = maxf(0.0, attack_cd - dt)
 	immune_left = maxf(0.0, immune_left - dt)
@@ -82,7 +86,7 @@ func step(dt: float, target: Rect2, grid: WorldGrid, rng: RandomNumberGenerator)
 	elif aggro:
 		facing = 1 if dx >= 0.0 else -1
 		if gap.x <= float(def.get("attack_range", 1.0)) and gap.y <= 0.5:
-			if attack_cd <= 0.0:
+			if can_attack and attack_cd <= 0.0:
 				attack_cd = float(def.get("attack_cooldown", 1.0))
 				_set_state(State.ATTACK)
 				attacked = true
@@ -126,6 +130,9 @@ func hurt(damage: int, from_x: float, shape: WorldShape) -> bool:
 func kill() -> void:
 	hp = 0
 	dead = true
+	if encounter != null:
+		encounter.change("death")
+		encounter.shots.clear()
 	_set_state(State.DEAD)
 
 

@@ -89,7 +89,8 @@ static func breaks_block(r: Route) -> bool:
 static func preview(preset: Dictionary, products: Dictionary, no_product: int, blocked: int, bag: ItemContainer,
 		refine_room: float, refine_gain: Callable, category: Callable, costs: Dictionary = {}) -> Dictionary:
 	var out := {"keep": {}, "refine": {}, "refine_gain": 0.0, "discard": {}, "dissipate": maxi(0, no_product),
-		"world_drop": {}, "keep_block": {}, "blocked": maxi(0, blocked), "bag_free": 0, "product_cost": 0.0}
+		"world_drop": {}, "keep_block": {}, "blocked": maxi(0, blocked), "bag_free": 0, "product_cost": 0.0,
+		"routes": {}}
 	var room := maxf(0.0, refine_room)
 	var ids := products.keys()
 	ids.sort()
@@ -100,6 +101,10 @@ static func preview(preset: Dictionary, products: Dictionary, no_product: int, b
 			var fits := bag != null and bag.space_for(id) > 0
 			var r := route(preset, id, cat, fits, gain <= room + 1e-9)
 			var key: String = ROUTE_IDS[r]
+			# 每件产物按处理顺序的去向（表现层给逐格采集标记用；总数与上面的分类计数一致）
+			if not out["routes"].has(id):
+				out["routes"][id] = []
+			(out["routes"][id] as Array).append(key)
 			if out[key] is Dictionary:
 				out[key][id] = int(out[key].get(id, 0)) + 1
 			if breaks_block(r):

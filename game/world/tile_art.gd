@@ -23,6 +23,22 @@ var wall_cells := PackedInt32Array()
 ## 每种方块的连接组，0 表示只与同种相连
 var connect_group := PackedInt32Array()
 
+## ---- 大图案（第三批 H 组，@macro3 / @macro2） ----
+## 只铺在完整内部区：一个 n×n 块里每格都是同种方块、且每格的四邻都相连（掩码 15），否则退回普通内部块。
+## 世界按 n×n 的固定格网分块（逻辑坐标，从 0 起），每块按“世界种子 + 方块 + 块坐标”的哈希决定铺不铺、铺哪一幅：
+## 同一世界永远一样（稳定），换种子换布局；先判 3×3，再在没被 3×3 占的地方判 2×2，余处用原 9 张内部变体。
+## 邻格读不到（chunk 未加载）时当作不完整，加载后由 ChunkRenderer 重画附近几格。
+const MACRO_LEVELS := [3, 2]
+## 每块铺大图案的概率（百分比）
+const MACRO_CHANCE := {3: 30, 2: 35}
+## 一格变化最多影响多远的大图案：3×3 块边长 3 + 外圈 1，再加上 3×3 有无对相邻 2×2 的排斥（2×2 多伸出 1 格），
+## 共 4 格（审查 0035 F1：原来按 3 算，挖空后 4 格外的 2×2 没有重画，留下残片）
+const MACRO_REACH := 4
+## tile -> {n: [源 id, 幅数]}
+var macro_src: Dictionary = {}
+## 世界种子（ChunkRenderer 绑定网格时写入）
+var macro_seed := 0
+
 
 func _init(tile_count: int = 0) -> void:
 	fg_cells.resize(tile_count)
@@ -86,6 +102,76 @@ func fg_atlas(tile: int, mask: int, x: int, y: int) -> Vector2i:
 
 func wall_atlas(tile: int, mask: int) -> Vector2i:
 	return index_to_atlas(mask) if wall_cells[tile] >= MASK_CELLS else Vector2i.ZERO
+
+
+func has_macro(tile: int) -> bool:
+	return macro_src.has(tile)
+
+
+## 内部格 (x, y)（逻辑坐标，已取模）该画的大图案：返回 [源 id, 图集格]；不在大图案里返回空数组。
+## read(x, y) 返回该格完整格值，读不到返回 UNKNOWN。memo 用于同一次绘制里复用块的判定结果。
+func macro_cell(tile: int, x: int, y: int, width: int, read: Callable, memo: Dictionary = {}) -> Array:
+	var spec: Dictionary = macro_src.get(tile, {})
+	if spec.is_empty():
+		return []
+	for n: int in MACRO_LEVELS:
+		if not spec.has(n):
+			continue
+		var bx := floori(float(x) / n)
+		var by := floori(float(y) / n)
+		var v := _macro_block(tile, n, bx, by, width, read, memo)
+		if v < 0:
+			continue
+		if n == 2 and _covered_by_3(tile, x, y, width, read, memo):
+			continue
+		var src: Array = spec[n]
+		return [int(src[0]), Vector2i(v * n + (x - bx * n), y - by * n)]
+	return []
+
+
+## 2×2 块里只要有一格已被 3×3 占用，这一格就不画 2×2（3×3 优先）。
+func _covered_by_3(tile: int, x: int, y: int, width: int, read: Callable, memo: Dictionary) -> bool:
+	var spec: Dictionary = macro_src.get(tile, {})
+	if not spec.has(3):
+		return false
+	var bx := floori(float(x) / 2)
+	var by := floori(float(y) / 2)
+	for dy in 2:
+		for dx in 2:
+			var cx := bx * 2 + dx
+			var cy := by * 2 + dy
+			if _macro_block(tile, 3, floori(float(cx) / 3), floori(float(cy) / 3), width, read, memo) >= 0:
+				return true
+	return false
+
+
+## 块 (bx, by)（边长 n）铺第几幅大图案；不铺返回 -1。
+func _macro_block(tile: int, n: int, bx: int, by: int, width: int, read: Callable, memo: Dictionary) -> int:
+	var key := Vector4i(tile, n, bx, by)
+	if memo.has(key):
+		return memo[key]
+	var out := -1
+	var src: Array = macro_src[tile][n]
+	var h := ChunkGenerator.mix32(ChunkGenerator.mix32(ChunkGenerator.mix32(bx, by), tile * 131 + n), macro_seed)
+	if h % 100 < int(MACRO_CHANCE[n]) and (bx + 1) * n <= width and by >= 0 and _block_complete(tile, n, bx * n, by * n, read):
+		out = (h >> 8) % int(src[1])
+	memo[key] = out
+	return out
+
+
+## 块内每格都是 tile，块外一圈（不含角）都与 tile 相连：块内每格的掩码都是 15。
+func _block_complete(tile: int, n: int, x0: int, y0: int, read: Callable) -> bool:
+	for dy in n:
+		for dx in n:
+			var v: int = read.call(x0 + dx, y0 + dy)
+			if v == UNKNOWN or (v & Cell.INDEX_MASK) != tile:
+				return false
+	for i in n:
+		for q: Vector2i in [Vector2i(x0 + i, y0 - 1), Vector2i(x0 + i, y0 + n), Vector2i(x0 - 1, y0 + i), Vector2i(x0 + n, y0 + i)]:
+			var v: int = read.call(q.x, q.y)
+			if v == UNKNOWN or not fg_connects(tile, v):
+				return false
+	return true
 
 
 static func index_to_atlas(idx: int) -> Vector2i:

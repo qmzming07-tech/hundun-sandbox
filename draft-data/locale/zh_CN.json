@@ -2,6 +2,10 @@
   "schema_version": 1,
   "locale": "zh_CN",
   "strings": {
+    "creature.m13_jingji": "晶棘蛰",
+    "creature.m09_jiling": "汲灵螯",
+    "creature.m05_jianfeng": "剪风鳐",
+    "creature.m01_chiji": "赤脊甲兽",
     "creature.sand_crawler": "荒星砂甲虫",
     "creature.spirit_beast": "灵化兽",
     "item.lingshi.low": "下品灵石",
@@ -59,6 +63,7 @@
     "craft.panel": "制作",
     "source.tough_grass": "韧草丛",
     "source.condensed_dew": "凝露滴处",
-    "source.wind_plume": "风口蜕羽"
+    "source.wind_plume": "风口蜕羽",
+    "source.hard_thorn": "枯棘丛"
   }
 }

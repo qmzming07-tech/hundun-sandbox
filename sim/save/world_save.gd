@@ -6,7 +6,7 @@ extends RefCounted
 ##
 ## 文档结构（version 9）：
 ## {
-##   "kind": "world", "version": 8,
+##   "kind": "world", "version": 9,
 ##   "id": "w_…", "name": str,        # 稳定 ID 与显示名（v2）
 ##   "spawn_x": float | null,        # 世界的全局出生点 x（v2；null 表示按默认位置）
 ##   "world_time": float,            # 世界时间（秒，v2）

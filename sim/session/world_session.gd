@@ -254,6 +254,7 @@ func step(dt: float, intents: Dictionary, frozen: bool = false) -> void:
 	if actors.is_empty():
 		return
 	var target := actors[0]
+	creatures.spawn_x = spawn_x
 	for h: CreatureField.Hit in creatures.step(dt, target.body, target.rank, target.cultivation):
 		attacked.emit(target, h)
 		if h.knocked_out:
@@ -327,18 +328,6 @@ func respawn(a: Actor, altar_id: String) -> bool:
 	return altar_id.is_empty()
 
 
-func transfer_chest(a: Actor, box: WorldContainers.Entry, deposit: bool, index: int, reach: float) -> String:
-	if box == null or containers.at(box.cell) != box or not in_reach(a, box.cell, reach) or fallen != null:
-		return "unavailable"
-	var inv := a.cultivation.inventory
-	if InventoryTx.covering(inv) or InventoryTx.covering_container(box.container):
-		return PLACE_IN_TX
-	var src := inv.carry if deposit else box.container
-	var dst := box.container if deposit else inv.carry
-	return InventoryTx.run([src, dst], func() -> String:
-		return Inventory.move(src, index, dst))
-
-
 ## cell 是否在修士的出手距离 reach（格）以内。按最短路计算 x，跨接缝也对。
 func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 	var d := Vector2(grid.shape.delta_x(a.body.center().x, cell.x + 0.5), cell.y + 0.5 - a.body.center().y)
@@ -354,10 +343,11 @@ func source_blocked(cell: Vector2i) -> bool:
 	return grid.is_loaded(floori(float(cell.x) / cs), floori(float(cell.y) / cs)) and grid.get_fg(cell.x, cell.y) != TileRegistry.AIR
 
 
-## 这个世界还没生成过产地（新世界、或 v6 及更早的档）就按地形生成一次。出生点 spawn_x 要先设好。
+## 按地形生成还缺的产地种类：新世界与 v6 及更早的档生成全部；已生成过的世界只补产地表后来新加的种类
+## （如硬棘，ADR 0020），所以加产地不用升世界档。出生点 spawn_x 要先设好。
 ## 已改过的地形按当前网格判断（产地只放在空气格上，不顶掉玩家放的方块）。
 func ensure_sources() -> void:
-	if sources.seeded:
+	if sources.seeded and sources.missing_kinds().is_empty():
 		return
 	var gen := grid.generator
 	var probe := func(x: int, y: int) -> int:

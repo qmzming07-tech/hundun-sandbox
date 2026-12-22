@@ -8,7 +8,7 @@
   "seed": 424242,
   "generator": {
     "id": "huangxing.layers",
-    "version": 2
+    "version": 3
   },
   "shape": {
     "width_chunks": 8,
@@ -23,7 +23,10 @@
     "tile.ruin_brick",
     "tile.dense_basalt",
     "tile.lingshi_vein.low",
-    "tile.dimai_seal_rock"
+    "tile.dimai_seal_rock",
+    "tile.red_iron_ore",
+    "tile.xuan_sand",
+    "tile.amethyst"
   ],
   "chunks": [
     {

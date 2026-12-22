@@ -52,7 +52,7 @@ func _load(d: Dictionary) -> WorldSave.LoadResult:
 
 func test_kinds_come_from_data() -> void:
 	assert_eq(s.problems, PackedStringArray(), "数据没有问题")
-	assert_eq(s.source_kinds.keys().size(), 3)
+	assert_eq(s.source_kinds.keys().size(), 4)
 	assert_eq(_kind(GRASS).item, "item.tough_grass")
 	assert_true(_kind(GRASS).safe_spawn)
 

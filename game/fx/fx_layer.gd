@@ -11,12 +11,21 @@ const MAX_FX := 1600
 ## 背景墙上的焦痕贴花最多保留多少个（只在本次运行中保留，不进存档）
 const MAX_DECALS := 96
 const SCORCH_ID := "fx.scorch"
+## 焦痕余温（第三批 J 组）：命中时选编号 i，第 i 行 4 帧按 3 fps 播一次（约 1.33 秒），之后换成 fx.scorch 第 i 格
+const SCORCH_GLOW_ID := "fx.scorch_glow"
 const CHARGE_ID := "fx.charge"
 const GUARD_ID := "fx.rank_guard"
-## 位格抵挡放大、放慢、提亮（阶段 3 试玩反馈：原尺寸 64 像素、16 帧/秒，混在攻击里很难注意到）
-const GUARD_SCALE := 1.6
-const GUARD_FPS := 9.0
-const GUARD_GLOW := Color(1.35, 1.35, 1.35)
+## 三层防御（第三批 A 组定稿）：护体受击、护体破碎、护体重构（持续段循环 0–5，结束单播 6–7）、
+## 体魄受伤、重伤扬尘、命中火花。位格挡下用 fx.rank_guard（第三批金色竖纹，64×64，16 fps，身体中心对齐）。
+## 定稿素材按原尺寸、原帧率整数像素绘制，不再放大放慢（第二批旧青色罩的临时处理已去掉）。
+const GUARD_HIT_ID := "fx.guard_hit"
+const GUARD_BREAK_ID := "fx.guard_break"
+const GUARD_REBUILD_ID := "fx.guard_rebuild"
+const BODY_HIT_ID := "fx.body_hit"
+const HEAVY_WOUND_ID := "fx.heavy_wound"
+const HIT_SPARK_ID := "fx.hit_spark"
+## 位格挡下至少显示多久（阶段 3 试玩反馈：太快注意不到）。素材按原帧率播完后停在末帧补足时长
+const GUARD_MIN_LIFE := 0.8
 const GRAVITY_PX := 900.0
 const TILE := 16.0
 ## 程序画法用的调色板颜色：灰白尘、封纹紫、灵光
@@ -58,8 +67,13 @@ var charge_center := Vector2.ZERO
 var charge_progress := -1.0
 var charge_radius_px := 0.0
 
+## 护体重构：跟随角色身体中心（main 每帧写 rebuild_center）。null 表示没有在重构
+var rebuild_center := Vector2.ZERO
+var _rebuild: ArtClip
+var _rebuild_flip := false
+
 var _fx: Array[Fx] = []
-## 焦痕贴花：[左上角像素, 第几种]，画在背景墙与前景之间（见 _decal_node）
+## 焦痕贴花：[左上角像素, 第几种, 已过秒数, 所在格]，画在背景墙与前景之间（见 _decal_node）
 var _decals: Array = []
 var _decal_node: Node2D
 var _ramps: Dictionary = {}      # 方块序号 -> PackedColorArray（亮度升序）
@@ -130,25 +144,65 @@ func resisted(cell: Vector2i, _tile: int) -> void:
 	_push(a)
 
 
-## 位格抵挡：攻击打在角色身上，被其位格挡下（防守方不消耗灵机）。center 为身体中心（像素），
-## from_x 为来袭方的 x：素材按右侧来袭画，从左边来时水平翻转。阶段 3 有敌人后接入。
-## 素材按 GUARD_SCALE 放大、按 GUARD_FPS 放慢并提亮，底下再垫一圈灵光环，让“它伤不到我”一眼看得出。
+## 位格挡下：攻击打在角色身上，被其位格挡下（防守方不消耗灵机）。center 为身体中心（像素），
+## from_x 为来袭方的 x：素材按右侧来袭画，从左边来时水平翻转。金纹同屏只留一处（新的替换旧的）。
 func guarded(center: Vector2, from_x: float) -> void:
-	_push(_ring(center, CHARGE_COLOR, 34.0, 0.5))
-	var a := _anim(GUARD_ID, Vector2.ZERO, 0) if art != null and art.has(GUARD_ID) else null
+	var a := _anim_anchored(GUARD_ID, center, from_x < center.x)
 	if a == null:
-		a = _ring(center, CHARGE_COLOR, 22.0, 0.4)
-	else:
-		a.scale = GUARD_SCALE
-		a.fps = GUARD_FPS
-		a.life = float(a.frames) / a.fps
-		a.color = GUARD_GLOW
-		a.pos = center - Vector2(art.frame_size(GUARD_ID)) * GUARD_SCALE * 0.5
-	a.flip = from_x < center.x
+		_push(_ring(center, CHARGE_COLOR, 22.0, 0.4))
+		return
+	_fx = _fx.filter(func(f: Fx) -> bool: return f.art_id != GUARD_ID)
+	a.life = maxf(a.life, GUARD_MIN_LIFE)
 	_push(a)
 
 
+## 护体吸收了这一下（护体有实际损失、没有破碎）。
+func guard_hit(center: Vector2, from_x: float) -> void:
+	var a := _anim_anchored(GUARD_HIT_ID, center, from_x < center.x)
+	_push(a if a != null else _ring(center, Color("#9cc6d9"), 18.0, 0.3))
+
+
+## 护体在这一下被打破：播破碎，然后进入重构循环，直到 rebuild_done()。
+func guard_break(center: Vector2, from_x: float) -> void:
+	var a := _anim_anchored(GUARD_BREAK_ID, center, from_x < center.x)
+	_push(a if a != null else _ring(center, Color("#9cc6d9"), 30.0, 0.45))
+	rebuild_center = center
+	_rebuild_flip = from_x < center.x
+	_rebuild = ArtClip.new(art, GUARD_REBUILD_ID) if art != null and art.has(GUARD_REBUILD_ID) else null
+
+
+## 护体重构完成（Vitals 不再 rebuilding）：转入收尾 6–7 后消失。
+func rebuild_done() -> void:
+	if _rebuild != null:
+		_rebuild.release()
+
+
+func rebuilding_fx() -> bool:
+	return _rebuild != null and not _rebuild.finished()
+
+
+## 体魄受伤（伤害穿过护体到达本体）：对准角色受击点 hit_px（世界像素）。
+func body_hit(at: Vector2, from_x: float) -> void:
+	var a := _anim_anchored(BODY_HIT_ID, at, from_x < at.x)
+	_push(a if a != null else _ring(at, DENY_COLOR, 12.0, 0.25))
+
+
+## 重伤：扬尘固定在受击时的地面脚底点（世界像素），向远离来袭方的一侧擦出。素材按“向左擦出”画。
+func heavy_wound(foot: Vector2, from_x: float) -> void:
+	var a := _anim_anchored(HEAVY_WOUND_ID, foot, from_x < foot.x)
+	if a != null:
+		_push(a)
+
+
+## 命中火花：我方出手打中敌方的接触点。
+func hit_spark(at: Vector2, from_x: float) -> void:
+	var a := _anim_anchored(HIT_SPARK_ID, at, from_x > at.x)
+	if a != null:
+		_push(a)
+
+
 ## 背景墙上留一块焦痕（全力一击化尘后、该格还有背景墙时由 PowerController 调用）。cell 为格坐标。
+## 同一编号先播余温行（fx.scorch_glow 第 i 行），播完留下静态焦痕（fx.scorch 第 i 格），两者轮廓一致。
 func scorch(cell: Vector2i) -> void:
 	if art == null or not art.has(SCORCH_ID):
 		return
@@ -157,11 +211,36 @@ func scorch(cell: Vector2i) -> void:
 	for d: Array in _decals:
 		if (d[0] as Vector2).distance_squared_to(tl) < fs.x * fs.x * 0.36:
 			return   # 附近已有焦痕，避免叠成一片
-	_decals.append([tl, _rng.randi_range(0, art.frame_count(SCORCH_ID) - 1)])
+	_decals.append([tl, _rng.randi_range(0, art.frame_count(SCORCH_ID) - 1), 0.0, cell])
 	if _decals.size() > MAX_DECALS:
 		_decals.pop_front()
 	if _decal_node != null:
 		_decal_node.queue_redraw()
+
+
+## 背景墙没了（被破坏）：这一格上的焦痕一并去掉，不悬在空中。
+func forget_scorch(cell: Vector2i) -> void:
+	var n := _decals.size()
+	_decals = _decals.filter(func(d: Array) -> bool: return d[3] != cell)
+	if _decals.size() != n and _decal_node != null:
+		_decal_node.queue_redraw()
+
+
+## 余温还要播多久（秒）。
+func glow_seconds() -> float:
+	if art == null or not art.has(SCORCH_GLOW_ID):
+		return 0.0
+	return float(art.frames_per_row(SCORCH_GLOW_ID)) / maxf(1.0, art.fps(SCORCH_GLOW_ID))
+
+
+## 第 k 块焦痕此刻该画哪张图哪一帧：[素材 id, 帧号]（测试用）。
+func decal_frame(k: int) -> Array:
+	var d: Array = _decals[k]
+	var i := int(d[1])
+	var age := float(d[2])
+	if age < glow_seconds():
+		return [SCORCH_GLOW_ID, art.row_frame(SCORCH_GLOW_ID, i, floori(age * art.fps(SCORCH_GLOW_ID)))]
+	return [SCORCH_ID, i]
 
 
 ## 冲击波，center 为像素坐标。
@@ -204,6 +283,18 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
+	var glowing := false
+	var g := glow_seconds()
+	for d: Array in _decals:
+		if float(d[2]) < g:
+			d[2] = float(d[2]) + delta
+			glowing = true
+	if glowing and _decal_node != null:
+		_decal_node.queue_redraw()
+	if _rebuild != null:
+		_rebuild.advance(delta)
+		if _rebuild.finished():
+			_rebuild = null
 	var keep: Array[Fx] = []
 	for f in _fx:
 		f.age += delta
@@ -237,6 +328,15 @@ func _draw() -> void:
 			2:
 				var k := f.age / f.life
 				draw_arc(f.pos, f.radius * (0.3 + k), 0.0, TAU, 48, Color(f.color, 1.0 - k), 3.0 * (1.0 - k) + 1.0)
+	if _rebuild != null:
+		var src := art.frame_rect(GUARD_REBUILD_ID, _rebuild.frame)
+		var a := art.vec2(GUARD_REBUILD_ID, "anchor_px", src.size * 0.5)
+		var tl := (rebuild_center - a).round()
+		if _rebuild_flip:
+			draw_set_transform(Vector2(tl.x * 2.0 + src.size.x, 0.0), 0.0, Vector2(-1, 1))
+		draw_texture_rect_region(art.texture(GUARD_REBUILD_ID), Rect2(tl, src.size), src)
+		if _rebuild_flip:
+			draw_set_transform(Vector2.ZERO)
 	if charge_progress >= 0.0:
 		var k := clampf(charge_progress, 0.0, 1.0)
 		var r := lerpf(charge_radius_px, TILE * 0.8, k)
@@ -257,10 +357,11 @@ static func charge_frame(progress: float, frames: int) -> int:
 func _draw_decals() -> void:
 	if _decals.is_empty():
 		return
-	var tex := art.texture(SCORCH_ID)
-	for d: Array in _decals:
-		var src := art.frame_rect(SCORCH_ID, int(d[1]))
-		_decal_node.draw_texture_rect_region(tex, Rect2(d[0], src.size), src)
+	for k in _decals.size():
+		var f := decal_frame(k)
+		var id := str(f[0])
+		var src := art.frame_rect(id, int(f[1]))
+		_decal_node.draw_texture_rect_region(art.texture(id), Rect2(_decals[k][0], src.size), src)
 
 
 # ---- 内部 ----
@@ -317,6 +418,19 @@ func _anim(id: String, top_left: Vector2, tile: int) -> Fx:
 	f.frames = art.frame_count(id)
 	f.fps = maxf(1.0, art.fps(id))
 	f.life = float(f.frames) / f.fps
+	return f
+
+
+## 按登记的 anchor_px 对准 at 放置（没有 anchor_px 时用帧中心），整数像素对齐；flip 时以锚点为轴镜像。
+func _anim_anchored(id: String, at: Vector2, flip: bool) -> Fx:
+	if art == null or not art.has(id):
+		return null
+	var fs := Vector2(art.frame_size(id))
+	var a := art.vec2(id, "anchor_px", fs * 0.5)
+	if flip:
+		a.x = fs.x - a.x
+	var f := _anim(id, (at - a).round(), 0)
+	f.flip = flip
 	return f
 
 
