@@ -40,8 +40,8 @@ func test_cruise_is_net_zero_at_lowest_concentration() -> void:
 		assert_true(float(a.get("base_scale", 0.0)) >= 1.0, "%s 的基准浓度不得低于最低浓度 1" % a["id"])
 	assert_true(lowest < INF, "至少有一条灵气浓度")
 	var f := c.flight_params()
-	assert_eq(float(f["cruise_cost_per_s"]), c.absorb_rate(0, 1.0), "常速消耗 = 最低浓度纳灵速度")
-	assert_eq(FlightRule.net_per_s(f, FlightRule.Mode.CRUISE, c.absorb_rate(0, lowest)), 0.0)
+	assert_eq(float(f["cruise_cost_per_s"]), c.ambient_rate(0, 1.0), "常速消耗 = 最低浓度抵扣速度")
+	assert_eq(FlightRule.net_per_s(f, FlightRule.Mode.CRUISE, c.ambient_rate(0, lowest)), 0.0)
 
 
 func test_boost_never_cheaper_than_cruise_and_ground_free() -> void:

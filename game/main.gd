@@ -28,7 +28,7 @@ const BREAKTHROUGH_SHAKE := 0.8
 const BREAKTHROUGH_HITSTOP := 0.18
 const BREAKTHROUGH_ZOOM := 0.6
 const BREAKTHROUGH_ZOOM_HOLD := 0.9
-const BREAKTHROUGH_BANNER := 3.0
+const BREAKTHROUGH_BANNER := 4.0   # 三行上限要来得及读完
 ## 重要提示（突破、第一次同阶受伤）至少保留多久不被别的提示盖掉（秒）
 const IMPORTANT_MESSAGE_HOLD := 3.0
 ## 调试键 F6 一次给多少灵机、多少块灵石
@@ -80,6 +80,9 @@ var _fx: FxLayer
 var _lift_view: LiftView
 var _power_hud: PowerHud
 var _cult_hud: CultivationHud
+## 灵石品级（按位格从低到高），炼化与凝聚共用当前选中的一级（N 键切换）
+var _stone_ids: PackedStringArray = []
+var _stone_id := STONE_ID
 var _status_hud: StatusHud
 var _creature_view: CreatureView
 var _drops_view: DropsView
@@ -165,13 +168,13 @@ func _ready() -> void:
 		_fatal("修行参数有误：\n" + "\n".join(cult.problems()))
 		return
 	player = Actor.new("actor.local", rank, cult)
-	player.refine_item = data.entry(STONE_ID)
-	player.condense_item = data.entry(STONE_ID)
+	_stone_ids = cultivation.stone_grades(data.table("items"))
+	_select_stone(STONE_ID)
 	if _cli.has("conversion"):
 		cultivation.set_conversion(float(_cli["conversion"]))
 	if _cli.has("lingji"):
 		cultivation.lingji = clampf(float(_cli["lingji"]), 0.0, cultivation.capacity())
-	cultivation.sub_rank_changed.connect(_on_sub_rank_changed)
+	cultivation.broke_through.connect(_on_broke_through)
 	registry = TileRegistry.from_world_data(data)
 	if not registry.errors.is_empty():
 		_fatal("方块表有误：\n" + "\n".join(registry.errors))
@@ -529,8 +532,11 @@ func _enter(cid: String, wid: String, draft: Variant = null) -> bool:
 	else:
 		session.put_at_spawn(player)
 	_after_teleport()
+	var notes: PackedStringArray = r.warnings.duplicate()
+	if probe_cult.load_clipped >= 1.0:
+		notes.append("灵机上限已按新的境界成长调整，超出的 %d 点灵机未保留" % floori(probe_cult.load_clipped))
 	_say("已进入：%s · %s（种子 %d）%s" % [character_name, world_name, grid.world_seed,
-		"" if r.warnings.is_empty() else "\n" + "\n".join(r.warnings)])
+		"" if notes.is_empty() else "\n" + "\n".join(notes)])
 	return true
 
 
@@ -853,6 +859,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_place_index = (_place_index + 1) % _place_choices.size()
 		var item := _place_choices[_place_index]
 		_say("放置：%s（随身 %d）" % [data.text(item), cultivation.item_count(item)])
+	elif event.is_action_pressed("stone_grade"):
+		_select_stone(_stone_ids[(_stone_ids.find(_stone_id) + 1) % _stone_ids.size()])
+		_say("炼化与凝聚：%s（随身 %d，炼化得 %d，凝聚要 %d）" % [data.text(_stone_id), cultivation.item_count(_stone_id),
+			roundi(cultivation.refine_gain(player.refine_item)), roundi(cultivation.condense_cost(player.condense_item))])
 	elif event.is_action_pressed("zoom_in"):
 		_cli.erase("zoom")
 		_zoom_index = mini(_zoom_index + 1, ZOOM_LEVELS.size() - 1)
@@ -1066,16 +1076,16 @@ func _update_cultivation(delta: float) -> void:
 			"need_still":
 				_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
 			"no_item":
-				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(STONE_ID))
+				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(_stone_id))
 			"lingji_full":
-				_say("灵机已满，炼化不进去了")
+				_say(_no_room_text())
 			"at_cap":
-				_say("转化率已到本阶段上限 %d%%（往后到九成九与一点真在阶段 4 开放）" % roundi(cultivation.stage_cap() * 100.0))
+				_say("外物积累已至极限（%s），灵机再多也推不动了，需寻得一点真" % Cultivation.format_bp(cultivation.stage_cap_bp()), IMPORTANT_MESSAGE_HOLD)
 			"no_lingji":
 				_say("没有灵机可以投入转化")
 			"refined":
 				_player_view.attach_fx("fx.refine")
-				_say("炼化一块%s，得灵机 %d" % [data.text(STONE_ID), roundi(float(e["amount"]))])
+				_say("炼化一块%s，得灵机 %d" % [data.text(_stone_id), roundi(float(e["amount"]))])
 			"rank":
 				_say("这块灵石的位格高于你，炼化不了")
 			"condensed":
@@ -1083,11 +1093,11 @@ func _update_cultivation(delta: float) -> void:
 				_player_view.release_fx("fx.condense")
 				_say("凝聚一枚%s，花灵机 %d（按住 Z）" % [data.text(str(e["item"])), roundi(cultivation.condense_cost(player.condense_item))])
 			"condense_no_lingji":
-				_say("灵机不够凝聚%s（要 %d）" % [data.text(STONE_ID), roundi(cultivation.condense_cost(player.condense_item))])
+				_say("灵机不够凝聚%s（要 %d）" % [data.text(_stone_id), roundi(cultivation.condense_cost(player.condense_item))])
 			"condense_bag_full":
 				_say("随身包满了，凝聚的灵石放不下")
 			"condense_rank", "not_condensable":
-				_say("现在的位格凝聚不了%s" % data.text(STONE_ID))
+				_say("现在的位格凝聚不了%s" % data.text(_stone_id))
 
 
 ## 光标处的采集预览，每 0.15 秒或光标换格时刷新一次。
@@ -1101,6 +1111,20 @@ func _update_gather_preview(delta: float) -> void:
 	var p := power.preview(_hover_cell) if show else {}
 	_power_hud.preview_text = power.preview_text_of(p)
 	_preview_routes = p.get("cells_routes", [])
+
+
+func _select_stone(id: String) -> void:
+	_stone_id = id
+	player.refine_item = data.entry(id)
+	player.condense_item = data.entry(id)
+
+
+## 接不住整块灵石时说清楚原因：这一品级本来就超过现在的灵机上限，还是只是余量不够。
+func _no_room_text() -> String:
+	var gain := roundi(cultivation.refine_gain(player.refine_item))
+	if gain > cultivation.capacity() + 1e-6:
+		return "%s一块有灵机 %d，超过现在的灵机上限，还炼化不了（N 键换品级）" % [data.text(_stone_id), gain]
+	return "灵机余量接不住整块%s（要空出 %d），先用掉一些再炼化" % [data.text(_stone_id), gain]
 
 
 func _action_of(a: String) -> String:
@@ -1119,7 +1143,8 @@ func _refresh_cult_hud(delta: float) -> void:
 	_cult_hud.guard_rebuilding = cultivation.vitals.rebuilding()
 	_cult_hud.vitality = cultivation.vitality
 	_cult_hud.max_vitality = cultivation.max_vitality()
-	_cult_hud.stones = cultivation.item_count(STONE_ID)
+	_cult_hud.stones = cultivation.item_count(_stone_id)
+	_cult_hud.stone_name = data.text(_stone_id)
 	_cult_hud.activity = activity
 	_cult_hud.refine_progress = 0.0 if cultivation.refine_left < 0.0 else 1.0 - cultivation.refine_left / maxf(0.001, cultivation.refine_seconds())
 	_cult_hud.refresh(delta)
@@ -1188,7 +1213,9 @@ func _refresh_status_hud(delta: float) -> void:
 	h.holding = power.lift.holding()
 	h.full_ready = power.cooldown_left <= 0.0
 	h.activity = activity
-	h.stones = cultivation.item_count(STONE_ID)
+	h.stones = cultivation.item_count(_stone_id)
+	h.stone_grade = data.text(_stone_id).left(1)
+	h.growth = cultivation.growth_ratio()
 	h.quota = cultivation.quota.value
 	h.quota_max = cultivation.quota.max_value
 	h.carry = cultivation.inventory.carry
@@ -1208,17 +1235,25 @@ func _rank_text() -> String:
 	return data.text(str(cultivation.realm.get("name_key", "")))
 
 
-func _on_sub_rank_changed(_old: int, _new: int) -> void:
-	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), _new])
+func _on_broke_through(change: Dictionary) -> void:
+	player.behavior.milestone("breakthrough.%s.%d" % [str(cultivation.realm.get("id", "")), int(change["new_sub_rank"])])
 	_say("突破：%s！转化率 %d%%" % [_rank_text(), floori(cultivation.conversion_bp / 100.0)], IMPORTANT_MESSAGE_HOLD)
 	feel.shake(BREAKTHROUGH_SHAKE)
 	feel.hitstop(BREAKTHROUGH_HITSTOP)
 	feel.punch_zoom(BREAKTHROUGH_ZOOM, BREAKTHROUGH_ZOOM_HOLD)
 	if _cult_hud != null:
-		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER)
+		_cult_hud.banner("突破 · " + _rank_text(), BREAKTHROUGH_BANNER, _growth_text(change))
 	if _fx != null:
 		var c := body.center() * TileSetFactory.TILE_PX
 		_fx.shockwave(c, true)
+
+
+## 突破横幅第二行：三项上限“旧值 → 新值”。
+static func _growth_text(change: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	for k: Array in [["灵机上限", "lingji"], ["体魄上限", "vitality"], ["护体上限", "guard"]]:
+		parts.append("%s %d → %d" % [k[0], roundi(float(change["before"][k[1]])), roundi(float(change["after"][k[1]]))])
+	return "\n".join(parts)
 
 
 ## 敌人打主角：被位格挡下（不耗灵机）或同阶伤到体魄。

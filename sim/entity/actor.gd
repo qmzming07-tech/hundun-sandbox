@@ -2,7 +2,7 @@ class_name Actor
 extends RefCounted
 ## 一位可操控的修士：身体、运动、位格、修行状态与正在进行的修行动作（纳灵、炼化、凝聚、修炼）。
 ## 飞行收支（B1）：每个运动步按 FlightRule 结算，高速付不起就降回常速；当地浓度（基准 × aura_scale + 附近灵石脉）
-## 每 VEIN_SCAN_INTERVAL 秒扫描一次，主动纳灵与飞行中的被动纳灵共用。
+## 每 VEIN_SCAN_INTERVAL 秒扫描一次，主动纳灵与飞行抵扣共用。灵机自行恢复见 can_recover（ADR 0022）。
 ##
 ## 不读输入设备、不显示文字：表现层把按键整理成 Intent 交进来，Actor 返回事件码（见 update_activity），
 ## 由表现层决定怎么提示。为以后的多人合作做准备，世界里可以有多个 Actor，各自以 id 区分（审查 0004 F7）。
@@ -76,9 +76,9 @@ func apply_flight_params() -> void:
 	motor.boost_accel_mult = float(f.get("boost_accel_mult", motor.boost_accel_mult))
 
 
-## 当地被动纳灵速度（飞行抵扣与主动纳灵共用）。
+## 当地浓度抵扣飞行消耗的速度（只抵不入账）。
 func passive_rate() -> float:
-	return cultivation.absorb_rate(veins_near, aura_scale) if cultivation != null else 0.0
+	return cultivation.ambient_rate(veins_near, aura_scale) if cultivation != null else 0.0
 
 
 ## 隔一段时间扫描一次附近灵石脉。count_veins(center: Vector2i, radius: int, limit: int) -> int。
@@ -91,6 +91,12 @@ func scan_aura(dt: float, count_veins: Callable) -> void:
 	_vein_scan_left = VEIN_SCAN_INTERVAL * (cultivation.scan_scale() if activity == "absorb" else 1.0)
 	var limit := int(cultivation.params.get("absorb", {}).get("max_veins", 40))
 	veins_near = int(count_veins.call(Vector2i(body.center().floor()), cultivation.absorb_radius(), limit))
+
+
+## 此刻灵机能否自行恢复（ADR 0022）：着地、行走、跳落、战斗中都可以，悬停不动也可以；
+## 在空中移动或高速飞行时不行——常速飞行只保证收支平衡，不靠飞行刷灵机与修为（规格书第 1 章）。
+func can_recover() -> bool:
+	return not body.flying or (flight_mode != FlightRule.Mode.BOOST and body.velocity.length() < STILL_SPEED)
 
 
 func is_still() -> bool:
@@ -154,6 +160,9 @@ func update_activity(dt: float, intent: Intent, allowed: bool, count_veins: Call
 	if want != activity and want != "":
 		ev.append_array(_explain_start(want))
 	activity = want
+	# 主动纳灵的速度已经包含自行恢复，不重复加
+	if activity != "absorb" and can_recover():
+		cultivation.recover(dt, aura_scale)
 	match activity:
 		"absorb":
 			var before := _vein_scan_left
@@ -178,11 +187,13 @@ func update_activity(dt: float, intent: Intent, allowed: bool, count_veins: Call
 				activity = ""
 		"convert":
 			var before := floori(cultivation.conversion_bp / 100.0)
+			var sub := cultivation.rank.sub_rank
 			cultivation.convert_step(dt)
 			var gained := floori(cultivation.conversion_bp / 100.0) - before
 			if gained > 0:
 				behavior.record("convert.percent", gained)
-			if not cultivation.can_convert():
+			# 突破后停下，松开再按才继续：否则刚回满的灵机当场又被投进去
+			if cultivation.rank.sub_rank != sub or not cultivation.can_convert():
 				_auto_stopped = activity
 				activity = ""
 	return ev

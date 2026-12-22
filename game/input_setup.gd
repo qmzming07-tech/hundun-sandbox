@@ -30,6 +30,7 @@ const KEYS := {
 	"refine": [KEY_V],
 	"cultivate": [KEY_X],
 	"condense": [KEY_Z],
+	"stone_grade": [KEY_N],
 	"debug_lingji": [KEY_F6],
 	"debug_materials": [KEY_F8],
 	"craft_panel": [KEY_B],

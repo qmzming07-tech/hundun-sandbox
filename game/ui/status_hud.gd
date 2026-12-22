@@ -25,6 +25,9 @@ const ABILITY_TEXT := {"converge": "化尘 · 收敛", "full_power": "化尘 · 
 const RING_CENTER := Vector2(714, 44)
 const BAR_X := 802.0
 const BAR_W := 139.0
+## 状态条随境界变长（ADR 0022）：第一个小境界 BAR_W_MIN，stages 最后一条 BAR_W；突破时用 BAR_GROW_S 秒伸到新长度
+const BAR_W_MIN := 88.0
+const BAR_GROW_S := 0.8
 const BAR_Y := [24.0, 44.0, 64.0]
 const MINIMAP_RECT := Rect2(800, 83, 141, 84)
 ## 小地图：每个逻辑像素代表几格；每帧只采样几行（分摊开销，整张约 0.6 秒刷新一遍，不造成掉帧）
@@ -60,6 +63,10 @@ var full_ready := true
 ## "absorb" / "refine" / "convert" / "condense" / ""
 var activity := ""
 var stones := 0
+## 当前选中的灵石品级（“下”“中”“上”），标在炼化、凝聚两格上
+var stone_grade := ""
+## 境界成长 0–1（Cultivation.growth_ratio），决定三条状态条的长度
+var growth := 0.0
 var quota := 0.0
 var quota_max := 0.0
 var carry: ItemContainer
@@ -74,6 +81,7 @@ var panel_open := false
 var _canvas: Control
 var _lost := [0.0, 0.0, 0.0]   # 三条“刚损失”的比例（≥ 当前值）
 var _last := [-1.0, -1.0, -1.0]
+var _bar_w := -1.0
 var _minimap: ImageTexture
 var _minimap_img: Image
 var _minimap_row := 0
@@ -104,7 +112,20 @@ func to_screen(p: Vector2) -> Vector2:
 	return Vector2(x, p.y * SCALE).round()
 
 
+func bar_target() -> float:
+	return roundf(lerpf(BAR_W_MIN, BAR_W, clampf(growth, 0.0, 1.0)))
+
+
+func bar_width() -> float:
+	return roundf(_bar_w if _bar_w >= 0.0 else bar_target())
+
+
 func refresh(delta: float) -> void:
+	# 第一次显示直接到位；之后变长要看得见，变短（读另一个角色）立即到位
+	if _bar_w < 0.0 or _bar_w > bar_target():
+		_bar_w = bar_target()
+	else:
+		_bar_w = minf(bar_target(), _bar_w + (BAR_W - BAR_W_MIN) / BAR_GROW_S * delta)
 	var ratios := [_ratio(guard, max_guard), _ratio(vitality, max_vitality), _ratio(lingji, capacity)]
 	for i in 3:
 		# 损失段：值下降时停在旧值，再按 LOST_DECAY 追上；值回升时直接跟上
@@ -193,6 +214,8 @@ func _draw_hotbar() -> void:
 			if k >= 0:
 				UiDraw.blit(_canvas, ab_tex, art.frame_rect("ui.ability", k), at + Vector2.ONE * 2.0 * SCALE, SCALE, dim)
 			_text(at + Vector2(3, 13), str(s["key"]), 12, TEXT_DIM)
+			if str(s["ability"]) in ["refine", "condense"]:
+				_text(at + Vector2(SLOT_PX * SCALE - 44, SLOT_PX * SCALE - 4), stone_grade, 13, TEXT, HORIZONTAL_ALIGNMENT_RIGHT, 40)
 		elif carry != null and int(s["carry"]) < carry.size():
 			var stack := carry.at(int(s["carry"]))
 			if stack != null:
@@ -242,12 +265,12 @@ const BAR_LABEL := ["护体", "体魄", "灵机"]
 
 func _draw_bar(i: int) -> void:
 	var y: float = BAR_Y[i]
-	var frame_rect := Rect2(to_screen(Vector2(BAR_X, y - 5)), Vector2(BAR_W, 10) * SCALE)
+	var frame_rect := Rect2(to_screen(Vector2(BAR_X, y - 5)), Vector2(bar_width(), 10) * SCALE)
 	# 图标与名称在条左侧
 	UiDraw.blit(_canvas, art.texture("ui.bar_icon"), art.frame_rect("ui.bar_icon", i), to_screen(Vector2(BAR_X - 50, y - 5)), SCALE)
 	_text(to_screen(Vector2(BAR_X - 36, y + 6)), BAR_LABEL[i], 18, TEXT)
 	# 透明槽：外框内缩左右 4、上下 3
-	var slot := Rect2(frame_rect.position + Vector2(4, 3) * SCALE, Vector2(BAR_W - 8, 4) * SCALE)
+	var slot := Rect2(frame_rect.position + Vector2(4, 3) * SCALE, Vector2(bar_width() - 8, 4) * SCALE)
 	var ratios := [_ratio(guard, max_guard), _ratio(vitality, max_vitality), _ratio(lingji, capacity)]
 	var r: float = ratios[i]
 	var w := roundf(slot.size.x * r / SCALE) * SCALE
