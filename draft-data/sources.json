@@ -1,6 +1,6 @@
 {
   "table": "material_sources",
-  "note": "材料产地（B2c2，ADR 0017，规格书第 3 章“草、凝露和蜕羽设置每处存量上限，离区按时间差补足；建筑占用原产点则暂停，不能顶掉方块”）。产地点不是方块：登记在世界里的一格空气上（随世界档 v7），徒手收取不耗灵机、不占采集额度，只受存量限制。字段：item 产出物品；stock_max 每处存量上限；regen_seconds 补足一件需要的世界时间（秒）；placement 生成位置（surface = 地表上一格，ceiling = 地下空洞的顶下一格，cliff = 地表落差处的岩壁旁，在每段 spacing 列里找第一处落差）；spacing 生成时每隔多少列取一个候选；chance 候选成为产地的概率；min_depth / max_depth 只对 ceiling 有效（相对地表）；min_step 只对 cliff 有效（相邻两列地表高差下限）；safe_spawn 为真时世界保证出生点附近至少有一处。数值为 Claude 提案，试玩再调。",
+  "note": "材料产地（B2c2，ADR 0017，规格书第 3 章“草、凝露和蜕羽设置每处存量上限，离区按时间差补足；建筑占用原产点则暂停，不能顶掉方块”）。产地点不是方块：登记在世界里的一格空气上（随世界档 v7），徒手收取不耗灵机、不占采集额度，只受存量限制。字段：item 产出物品；stock_max 每处存量上限；regen_seconds 补足一件需要的世界时间（秒）；placement 生成位置（surface = 地表上一格，ceiling = 地下空洞的顶下一格，cliff = 地表落差处的岩壁旁，在每段 spacing 列里找第一处落差）；spacing 生成时每隔多少列取一个候选；chance 候选成为产地的概率；min_depth / max_depth 只对 ceiling 有效（相对地表）；min_step 只对 cliff 有效（相邻两列地表高差下限）；min_relief 只对 surface 有效（两侧 6 格的地表高差下限，用来只长在砾石坡上，省略为 0）；safe_spawn 为真时世界保证出生点附近至少有一处。数值为 Claude 提案，试玩再调。",
   "entries": [
     {
       "id": "source.tough_grass",
@@ -42,6 +42,20 @@
       "chance": 0.35,
       "min_step": 2,
       "note": "风翎：风口岩缝的蜕羽，生成在地表落差处的岩壁旁。"
+    },
+    {
+      "id": "source.hard_thorn",
+      "name_key": "source.hard_thorn",
+      "canon": "game_only",
+      "item": "item.hard_thorn",
+      "stock_max": 2,
+      "regen_seconds": 300,
+      "placement": "surface",
+      "spacing": 24,
+      "chance": 0.7,
+      "on_tiles": ["tile.weathered_sand", "tile.red_shale"],
+      "min_relief": 5,
+      "note": "硬棘：砾石坡枯棘，折枝留根。规格书只写了产地，再生为 Claude 提案（与韧草同规）。"
     }
   ]
 }

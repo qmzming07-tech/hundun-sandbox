@@ -197,6 +197,9 @@ func test_world_legacy_rejects_death_fields_and_v7_roundtrip() -> void:
 	var doc := _load("world_v7.json")
 	var expected := doc.duplicate(true)
 	expected.version = 8
+	# 重新写档时按当前生成器版本与当前方块表写出（ADR 0020 起生成器为 3、方块表多三种矿）；其余字段必须原样
+	expected.generator.version = TerrainGenerator.VERSION
+	expected.palette = Array(reg.palette())
 	for i in range(2):
 		var r := WorldSave.deserialize(doc, reg, SimFixture.make_terrain, cat, _source_kinds())
 		assert_true(r.ok)

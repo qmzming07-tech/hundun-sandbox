@@ -343,10 +343,11 @@ func source_blocked(cell: Vector2i) -> bool:
 	return grid.is_loaded(floori(float(cell.x) / cs), floori(float(cell.y) / cs)) and grid.get_fg(cell.x, cell.y) != TileRegistry.AIR
 
 
-## 这个世界还没生成过产地（新世界、或 v6 及更早的档）就按地形生成一次。出生点 spawn_x 要先设好。
+## 按地形生成还缺的产地种类：新世界与 v6 及更早的档生成全部；已生成过的世界只补产地表后来新加的种类
+## （如硬棘，ADR 0020），所以加产地不用升世界档。出生点 spawn_x 要先设好。
 ## 已改过的地形按当前网格判断（产地只放在空气格上，不顶掉玩家放的方块）。
 func ensure_sources() -> void:
-	if sources.seeded:
+	if sources.seeded and sources.missing_kinds().is_empty():
 		return
 	var gen := grid.generator
 	var probe := func(x: int, y: int) -> int:

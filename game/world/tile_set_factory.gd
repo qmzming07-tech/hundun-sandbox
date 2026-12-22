@@ -22,7 +22,8 @@ const WALL_FALLBACK := {
 }
 ## 互相视为相连的方块（同组之间不画边缘）。不在任何组里的方块只与同种方块相连。
 const CONNECT_GROUPS: Array = [
-	["tile.weathered_sand", "tile.red_shale", "tile.dense_basalt", "tile.lingshi_vein.low"],
+	["tile.weathered_sand", "tile.red_shale", "tile.dense_basalt", "tile.lingshi_vein.low",
+		"tile.red_iron_ore", "tile.xuan_sand", "tile.amethyst"],
 ]
 
 

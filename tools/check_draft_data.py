@@ -165,6 +165,8 @@ def check_sources(manifest: dict, draft: Path, ids: dict, lore_ids: set) -> list
             errors.append(f"{eid}：chance 必须在 [0, 1]")
         if e.get("placement") not in SOURCE_PLACEMENTS:
             errors.append(f"{eid}：placement 必须是 {sorted(SOURCE_PLACEMENTS)} 之一")
+        if not (isinstance(e.get("min_relief", 0), int) and not isinstance(e.get("min_relief", 0), bool) and e.get("min_relief", 0) >= 0):
+            errors.append(f"{eid}：min_relief 必须是非负整数")
         for t in e.get("on_tiles", []):
             if t not in lore_ids:
                 errors.append(f"{eid}：on_tiles 里的方块 {t} 不存在")
