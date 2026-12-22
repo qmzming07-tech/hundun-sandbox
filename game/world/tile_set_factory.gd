@@ -66,6 +66,8 @@ static func build(registry: TileRegistry) -> TileArt:
 			var idx := registry.index_of(id)
 			if idx > 0:
 				art.connect_group[idx] = group_id
+	art.blend = TileBlend.new(registry, art.connect_group, func(asset_id: String) -> Texture2D:
+		return _texture_or_null("%s/%s.png" % [GAME_DIR, asset_id]))
 	return art
 
 

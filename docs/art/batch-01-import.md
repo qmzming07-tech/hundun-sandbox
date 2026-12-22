@@ -6,7 +6,7 @@
 
 - `tools/check_assets.py`：35/35 通过，已发布到 `assets/game/`。
 - 已接入游戏：6 种方块的拼接图集、4 种背景墙、主角 6 个状态动画 + 破坏时的 cast、8 张视差背景、鼠标指针与选格框。
-- 未接入：7 种特效与 lift 动作（阶段 2 用），4 张可选贴片（未登记）。
+- 未接入：7 种特效与 lift 动作（阶段 2 用），4 张可选贴片（未登记）。2026-12-22 更新：过渡与内角已接入（[ADR 0021](../adr/0021-tile-blend.md)），前后对比见 [砂土与页岩](batch-01/ingame/blend-ore-before-after.png)、[页岩与玄岩](batch-01/ingame/blend-shale-before-after.png)；云层仍未接入。
 
 ## 游戏内截图（1280×720，种子 20261217，面板隐藏）
 

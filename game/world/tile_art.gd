@@ -22,6 +22,8 @@ var fg_cells := PackedInt32Array()
 var wall_cells := PackedInt32Array()
 ## 每种方块的连接组，0 表示只与同种相连
 var connect_group := PackedInt32Array()
+## 岩层过渡与内角的叠加贴片（TileSetFactory 建好后写入）
+var blend: TileBlend
 
 ## ---- 大图案（第三批 H 组，@macro3 / @macro2） ----
 ## 只铺在完整内部区：一个 n×n 块里每格都是同种方块、且每格的四邻都相连（掩码 15），否则退回普通内部块。
