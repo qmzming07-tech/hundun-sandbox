@@ -1168,6 +1168,8 @@ func _update_cultivation(delta: float) -> void:
 		match str(e["code"]):
 			"need_still":
 				_say("纳灵、炼化、修炼都要静下来（站定或悬停）")
+			"absorb_boosting":
+				_say("高速飞行时不能纳灵，先松开 Shift")
 			"no_item":
 				_say("没有%s可以炼化（化尘灵石脉或击败灵化兽获得）" % data.text(_stone_id))
 			"lingji_full":
@@ -1210,6 +1212,10 @@ func _select_stone(id: String) -> void:
 	_stone_id = id
 	player.refine_item = data.entry(id)
 	player.condense_item = data.entry(id)
+	# 换品级会从头凝聚，凝聚特效也重放
+	if _prev_activity == "condense":
+		_player_view.drop_fx("fx.condense")
+		_prev_activity = ""
 
 
 ## 接不住整块灵石时说清楚原因：这一品级本来就超过现在的灵机上限，还是只是余量不够。

@@ -76,6 +76,29 @@ const _KEYS_BY_VERSION := {5: _V5_CULTIVATION_KEYS, 6: _V6_CULTIVATION_KEYS, 7: 
 	9: _V9_CULTIVATION_KEYS, 10: _V10_CULTIVATION_KEYS}
 
 
+## 各源版本写档时转化率可能的范围（整数基点，含两端）。超出的只能是坏档，明确拒绝，不截成合法修为（审查 0048 F4）。
+## 与字段表一样固定当时的值，不引用会变的 stage_cap；升版本时加一行，没登记的版本拒绝读档。
+## v2–v4 的小数转化率上限同为 90%，迁移成基点后按 v5 的范围查。
+const _BP_RANGE_BY_VERSION := {5: [5000, 9000], 6: [5000, 9000], 7: [5000, 9000], 8: [5000, 9000], 9: [5000, 9900],
+	10: [5000, 9900]}
+
+
+## 核对修为基点在源版本的合法范围内。返回错误信息，空字符串表示合法。
+## 缺字段或不是整数的留给 Cultivation.apply_dict 报错。
+static func conversion_range_error(source_version: int, cd: Variant) -> String:
+	if not cd is Dictionary:
+		return ""
+	var bp: Variant = (cd as Dictionary).get("conversion_bp")
+	if not (typeof(bp) in [TYPE_INT, TYPE_FLOAT]) or not is_finite(float(bp)):
+		return ""
+	var lim: Variant = _BP_RANGE_BY_VERSION.get(maxi(source_version, STRICT_STRUCTURE_SINCE))
+	if lim == null:
+		return "角色档 v%d 没有登记修为范围" % source_version
+	if float(bp) < float(lim[0]) or float(bp) > float(lim[1]):
+		return "修为超出角色档 v%d 的合法范围（%d–%d 基点），存档可能已损坏" % [source_version, lim[0], lim[1]]
+	return ""
+
+
 ## 源版本的必填字段表。严格版本没登记时返回 null（调用方拒绝读档，不降为宽松）。
 static func required_cultivation_keys(source_version: int) -> Variant:
 	if source_version >= STRICT_STRUCTURE_SINCE:
@@ -298,6 +321,9 @@ static func apply(doc: Variant, cultivation: Cultivation = null, behavior: Behav
 			var keys: Variant = required_cultivation_keys(source_version)
 			if keys == null:
 				r.error = "角色档 v%d 没有登记必填字段表（不按宽松规则读）" % source_version
+				return r
+			r.error = conversion_range_error(source_version, cd)
+			if r.error != "":
 				return r
 			r.error = cultivation.apply_dict(cd, keys, tmp_inv)
 			if r.error != "":
