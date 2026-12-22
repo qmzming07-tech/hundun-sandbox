@@ -1,0 +1,79 @@
+{
+  "packet": "9002",
+  "reviewer": "Claude Opus 5.5",
+  "verdict": "changes_requested",
+  "summary": "PR #39（Codex，K/L 四种生灵与 C1 局部遭遇），基于 #31 的 9e19c40，送审头 d85873c（526cd54 只加审查包）。0 blocker、2 major、6 minor。验证：隔离工作树全量 tools/run_tests.sh 通过，Godot 530 例 0 失败，绕星完成、脚本错误 0；另把本分支分别与美术链顶端 #36（claude/art-batch-03-hij，含 #33）和当前 main（含 B3 #32/#38、创角 #37）做试合并，均无文本冲突，全量测试分别 550 例、597 例 0 失败，脚本错误 0。与 #35（岩匣 2×1）试合并也无冲突，两者只共同涉及 items.json 与 check_draft_data.py 的不同位置。美术链本身（#36 与 main）在 game/main.gd 有既有冲突，与本 PR 无关。art/manifest.json 删掉四条 pending_ids 符合原注释“C1 建表后删掉本条”，链上后续 PR 未再改这一段。对照规格书 v0.9 第 4 章：位格按作者决定全为蜕凡（甲兽、鳐初期 sub_rank 1，螯、蛰中期 sub_rank 2），数据可改，canon 均标 game_only；敌方出手走 CombatRule，未绕过位格判定（红线 1 满足）；预警有锁定时刻且锁定后只用坐标快照，镜头外预警标记截在屏幕边缘；四种反制（侧飞与撞墙硬直、敛息与遮挡拉升、变高度或填堵与枯水休眠、岩壁挡刺与拆附着块休眠）都有局部测试；脱战按最短环绕距离回巢、每段攻击只结算一次、同时预警上限 2、boss_warning 推迟新起手均已实现。T14、T15 的局部逻辑已覆盖，常速与高速手感待试玩；T16、T17 属于 C2 首领 B01，本 PR 明确未纳入，不算本 PR 缺陷。需要修改的两点：遭遇生成不看栖息地与出生安全区（F1），敛息键 Ctrl 与加速 Shift 同按会触发中文 Windows 的输入法切换（F2）。合并前还需按链顺序把目标从 claude/art-batch-03-bd 改到 main 后再复测。",
+  "findings": [
+    {
+      "id": "F1",
+      "severity": "major",
+      "category": "correctness",
+      "file": "sim/entity/creature_field.gd",
+      "line": 391,
+      "issue": "_spawn_encounter 只按 habitat 的地形形状挑位置（nest、pool 要平地，wall 要旁边有墙，air 在地面上 6 格），在玩家左右 44–72 格、上下 20 格内随便找，不看所在区域。结果是四种生灵各 1 只从开局起就围着玩家刷新：汲灵螯会在荒漠平地上生成并画出一块虚拟浅水，晶棘蛰不靠矿脉或晶洞，甲兽、剪风鳐也在出生点旁出现；离远被清掉后又立刻在玩家附近补生成。这与第 4 章“按栖息地激活，表中每组是物种池，不同时铺满”“荒漠要有安静的长距离飞行”“出生点和初始落脚方向保留一条无敌意通路”“第一轮先见地表单体，再见可以绕过的空中巡猎”以及 M09 属地下水系、M13 属晶洞与矿脉的分布不符。KL.md 写明“默认四者同时存在上限各 1”，但规格没有授权这种全图常驻。",
+      "suggestion": "给 encounter 数据加栖息地条件（例如 M01 地表砾石、M05 高空或峡谷、M09 地下且有连续底床、M13 附近有矿脉或晶簇，可复用 count_veins），并加出生点安全半径与开局顺序（先地表单体、后空中）。补一条测试：出生点附近与普通荒漠平地不生成 M09、M13。"
+    },
+    {
+      "id": "F2",
+      "severity": "major",
+      "category": "correctness",
+      "file": "game/input_setup.gd",
+      "line": 14,
+      "issue": "敛息绑定按住 Ctrl，加速是 Shift，跳跃是空格。T14 要求高速接近后再敛息，玩家必然同时按 Ctrl+Shift 或 Ctrl+空格；在中文 Windows 上这两组分别是切换输入法与开关中文输入法的系统热键，按住时会弹出或切换输入法，而本地试玩在 Windows 上进行。现有测试与 capture_kl.gd 都是直接改 concealed 或注入动作，测不到真实按键。",
+      "suggestion": "换成一个空闲字母键或鼠标侧键，避免与移动、加速、跳跃组成系统热键，或改为按一下切换；改完在本地 Windows 实机按住加速和跳跃同时敛息各试一次。"
+    },
+    {
+      "id": "F3",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/entity/creature_field.gd",
+      "line": 214,
+      "issue": "复生冷却只在 strike 击杀时写入。晶棘蛰失去附着后由 tick 内 c.kill() 退出，不写冷却，下一次 _try_spawn 立刻在附近补一只；冷却只存在本次会话，读档或换世界即清空（KL.md 已说明）。目前退出不掉落，没有刷取收益，但会让“拆附着块使其休眠”变成“立刻换一只”。",
+      "suggestion": "附着丢失退出时也写入 cfg.respawn 冷却；跨读档保存可等遭遇需要存档时再做。"
+    },
+    {
+      "id": "F4",
+      "severity": "minor",
+      "category": "architecture",
+      "file": "sim/entity/encounter.gd",
+      "line": 98,
+      "issue": "模拟层写死了按当前美术像素换算的发射偏移（Vector2(18, -19) / 16、11.0 / 16.0），以及多处调参常数（贴身震动 2.5 格、水波高度 0.65、晶刺扇角 ±0.46、脱战 leash × 1.5、离附着 wake × 3、拉升速度 walk_speed × 2、巢区余量 0.5）。KL.md 已提示换图要同步改代码，但这违反“不硬编码数值”的约定，也让作者无法只改数据调手感。",
+      "suggestion": "把发射点（以格为单位）和上述参数移到 creatures.json 的 encounter 字段，由 check_encounter 校验范围。"
+    },
+    {
+      "id": "F5",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/entity/creature_field.gd",
+      "line": 141,
+      "issue": "同时预警上限只统计带 encounter 的生灵；原有砂甲虫、灵化兽不计入，也不受 boss_warning 推迟。规格是“同一玩家身边最多两只普通怪同时进入攻击预警”。KL.md 已写明“只计本组”。",
+      "suggestion": "旧灰盒敌人迁到遭遇框架之前，至少让它们的起手也检查 boss_warning 并计入预警名额，或在 ADR 0019 记一笔作为已知差距。"
+    },
+    {
+      "id": "F6",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "game/creature/creature_view.gd",
+      "line": 51,
+      "issue": "预警圈与方向线只在 _draw_formal 里画；某个阶段缺美术时走 _draw_creature 灰盒分支，预警标记也一起消失。现在四种生灵各阶段的图都齐，但以后补物种或改阶段名时会出现第 4 章列为退回条件的“失去预警”。",
+      "suggestion": "把预警标记拆成独立函数，两条绘制分支都调用。"
+    },
+    {
+      "id": "F7",
+      "severity": "minor",
+      "category": "correctness",
+      "file": "sim/entity/encounter.gd",
+      "line": 218,
+      "issue": "KL.md 说“首次起手不从屏幕外直接造成伤害”，代码里没有对应检查，只靠感知距离（最大 15 格）小于默认视野半宽。玩家放大镜头后视野变小，剪风鳐的锁线和俯冲（攻击距离 18 格）可以从画面外开始；有边缘预警标记，但与文档描述不一致。",
+      "suggestion": "要么在模拟层按镜头外首次起手延后，要么把 KL.md 改成“镜头外起手有边缘预警”。"
+    },
+    {
+      "id": "F8",
+      "severity": "minor",
+      "category": "tests",
+      "file": "tests/sim/test_creature_field.gd",
+      "issue": "T14 要求常速和高速两种接近，新增测试只覆盖静止或常速与敛息，没有用加速飞行速度穿过感知圈的用例（预警是否仍触发、俯冲能否追上、是否出现背后补刀）。",
+      "suggestion": "加一条以 boost 速度横穿甲兽和鳐感知圈的测试，断言最多一次预警、无镜头外直接命中。"
+    }
+  ]
+}
