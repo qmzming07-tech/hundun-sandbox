@@ -3,7 +3,7 @@
 
 以红绫（char.player.<动作>）同一帧为底：脸、头发、手、脚一个像素不动，只换衣装——
 月白宽袖长袍、深蓝腰封配金扣、腰间金饰、发间金簪，去掉红飘带与红发带。
-下裳和宽袖按每帧的关键点（下面的 SKIRT / SLEEVE 表）用曲面取样画出，再加描边。
+下裳用一小块布的模拟画出（ROBE 表给风和衣长），宽袖按关键点（SLEEVE 表）画，再加描边。
 规格见 docs/art/yuebai-spec.md，说明见 docs/art/yuebai/README.md。
 
 用法：python3 tools/gen_player_yuebai.py [--out 目录]     # 默认写 assets/source/，再跑 check_assets.py --apply
@@ -54,41 +54,30 @@ def wave(n: int, i: int, phase: float = 0.0) -> float:
     return math.sin(2 * math.pi * (i / n + phase))
 
 
-def loop(n: int, fn) -> list:
-    return [fn(i) for i in range(n)]
-
-
-# 下裳：每帧 (后襟底, 前襟底, 后缘外鼓, 前缘外鼓, 腰线覆盖或 None)。底点为帧内绝对坐标，腰线默认由金扣位置推出。
-def _s(back, front, bulge_back=1.0, bulge_front=1.0, waist=None):
-    return back, front, bulge_back, bulge_front, waist
-
-
-STAND = _s((16, 50), (36, 50))
-SKIRT: dict[str, list] = {
-    "idle": loop(6, lambda i: _s((16 + .9 * wave(6, i), 50), (36, 50))),
-    "walk": loop(8, lambda i: _s((13 + 1.2 * wave(4, i), 48 + .6 * wave(4, i, .25)), ((39, 38, 36, 37)[i % 4], 48))),
-    "run": loop(12, lambda i: _s((4 + 1.2 * wave(6, i), 45 + 1.5 * wave(6, i, .25)),
-                                 ((39, 38, 36, 38, 40, 40)[i % 6], (44, 46, 46, 44, 41, 42)[i % 6]), 1.5, 2.5)),
-    "turn": [_s((20, 50), (41, 49), 1, 1, ((22, 34), (34, 34))), _s((10, 48), (36, 50))],
-    "jump": [_s((15, 51), (37, 47)), _s((14, 47), (40, 37), 1, 4), _s((13, 45), (40, 37), 1, 4), _s((11, 43), (40, 37), 1, 4)],
-    "fall": loop(4, lambda i: _s((6 + wave(4, i), 39 + 1.2 * wave(4, i, .25)), (36, 46), -1, 1)),
-    "land": [_s((9, 52), (41, 50), 2, 2), _s((11, 50), (41, 49), 1, 2)],
-    "fly": loop(8, lambda i: _s((2, 31 + 1.4 * wave(8, i)), (20 + .8 * wave(8, i, .3), 44), 2, 3)),
-    "fly_fast": loop(6, lambda i: _s((2, 26 + 1.2 * wave(6, i)), (11, 37 + .6 * wave(6, i, .3)), 0, 1.5, ((23, 25), (34, 28)))),
-    "cast": [_s((14, 50), (36, 49)), _s((13, 50), (37, 48)), _s((7, 46), (38, 48)), _s((6, 46), (40, 47), 1, 2),
-             _s((9, 49), (40, 47), 1, 2), _s((11, 50), (40, 48), 1, 2), _s((13, 50), (38, 49)), STAND],
-    "lift": loop(4, lambda i: _s((7 + .8 * wave(4, i), 45), (40, 48), 1, 2, ((23, 36), (34, 36)))),
-    "absorb": loop(4, lambda i: _s((13 + wave(4, i), 50), (36, 50), 1, 1, ((21, 34), (33, 34)))),
-    "condense": loop(4, lambda i: _s((13 + wave(4, i), 50), (36, 50), 1, 1, ((21, 34), (33, 34)))) +
-                [_s((13, 50), (36, 50), 1, 1, ((21, 34), (33, 34))), STAND],
-    "meditate_in": [_s((12, 50), (40, 49), 1, 2, ((21, 38), (34, 38))), _s((11, 53), (41, 52), 1, 2, ((21, 43), (34, 43))),
-                    _s((8, 54), (45, 54), 3, 7, ((20, 47), (34, 46)))],
-    "meditate": loop(4, lambda i: _s((8 + .6 * wave(4, i), 54), (45, 54), 3, 7, ((20, 47 - (i == 2)), (34, 46 - (i == 2))))),
-    "guard": [_s((13, 50), (36, 50)), _s((8, 48), (36, 50)), _s((11, 49), (36, 50))],
-    "hurt": [_s((11, 49), (36, 50)), _s((9, 49), (36, 50)), _s((12, 50), (36, 50))],
-    "hurt_heavy": [_s((10, 50), (40, 49), 1, 2), _s((9, 51), (40, 50), 1, 2), _s((8, 54), (39, 54), 2, 2),
-                   _s((8, 54), (39, 54), 2, 2), _s((9, 51), (40, 50), 1, 2), STAND],
+# 下裳是一块布：挂在腰线上，受重力、迎面风和腿的推挤，逐帧模拟（见 simulate）。
+# 每个动作的 (迎面风速 像素/秒，向左为正；向下风速；衣长；飘动幅度)
+ROBE: dict[str, tuple[float, float, float, float]] = {
+    "idle": (14, 0, 15.5, 10), "walk": (55, 0, 15.5, 14), "run": (105, -10, 17, 60), "turn": (34, 0, 15.5, 0),
+    "jump": (30, 30, 16, 20), "fall": (45, -60, 16, 40), "land": (24, -8, 15.5, 10),
+    "fly": (105, -6, 19, 70), "fly_fast": (230, -20, 21, 80), "cast": (60, 0, 15.5, 20), "lift": (70, -30, 15.5, 24),
+    "absorb": (24, 0, 15.5, 16), "condense": (30, 0, 15.5, 20), "meditate_in": (10, -20, 15, 0), "meditate": (0, 0, 15, 0),
+    "guard": (60, 0, 15.5, 10), "hurt": (110, 0, 15.5, 10), "hurt_heavy": (80, -20, 15.5, 10),
 }
+# 腰线看不见或倾斜的帧：((后腰 x, y), (前腰 x, y))。其余由金扣位置推出
+WAIST: dict[str, list] = {
+    "turn": [((22, 34), (34, 34)), None],
+    "fly": [((24, by + 3), (36, by + 2)) for by in (25, 25, 24, 24, 24, 25, 25, 25)],
+    "fly_fast": [((23, 25), (33, 29))] * 6,
+    "lift": [((23, 36), (34, 36))] * 4,
+    "absorb": [((21.5, 34), (33, 34))] * 4,
+    "condense": [((21.5, 34), (33, 34))] * 5 + [None],
+    "meditate_in": [((21.5, 38), (34, 38)), ((21.5, 43), (34, 43)), ((20, 47), (34, 46))],
+    "meditate": [((20, 47), (34, 46)), ((20, 47), (34, 46)), ((20, 46), (34, 45)), ((20, 47), (34, 46))],
+}
+# 盘坐时袍子铺在腿上，不挂垂，直接给轮廓：(后襟底, 前襟底, 后缘外鼓, 前缘外鼓)
+SEATED = ((8, 54.6), (44.5, 54.6), 3, 5.5)
+ENDS_IDLE = ("cast", "condense", "hurt_heavy")
+LOOPS = ("idle", "walk", "run", "fly", "fly_fast", "fall", "lift", "absorb", "meditate")
 
 # 宽袖：每个动作首帧的 (肘, 腕, 袖口垂向)。其余帧随最近的袖口（没有露出袖口时随头部）平移。
 SLEEVE: dict[str, list] = {
@@ -254,53 +243,227 @@ class Canvas:
                     self.put(q, OUTLINE, "fixed")
 
 
-def draw_skirt(canvas: Canvas, base: Base, spec, phase: float) -> None:
-    back, front, bulge_back, bulge_front, waist = spec
-    if waist is None:
-        bx, by = base.buckle
-        waist = ((bx - 9.5, by + 2.5), (bx + 2, by + 2.5))
-    (wb, wf) = waist
+def waist_of(name: str, index: int, base: Base) -> tuple[Point, Point]:
+    given = WAIST.get(name, [])
+    if index < len(given) and given[index]:
+        return given[index]
+    bx, by = base.buckle
+    return (bx - 9.5, by + 2.5), (bx + 2, by + 2.5)
 
-    def at(u: float, v: float) -> Point:
-        a = bezier(wb, back, bulge_back, v)
-        b = bezier(wf, front, -bulge_front, v)
-        sag = 1.3 * math.sin(math.pi * u) * v + .5 * v ** 3 * math.sin(2 * math.pi * (2.5 * u + phase))
-        return a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u + sag
 
-    shape = surface(at)
-    for p, (u, v) in shape.items():
-        fold = (u * 2.7 + .1 + .16 * math.sin(2.4 * v + 2 * math.pi * phase)) % 1.0
-        if fold < .34:
-            tone = 3
-        elif fold < .82 or v < .3:
-            tone = 2
-        elif fold < .93 or v < .6:
-            tone = 1
-        else:
-            tone = 0
-        if u < .14:
-            tone = min(tone, 1 if v > .25 else 2)      # 后襟翻出的背面
-        if v > .93:
-            tone = max(0, min(tone, 2) - 1)            # 底边压一道暗
-        canvas.put(p, FROST[tone], "cloth")
-    canvas.outline(shape)
-    # 右衽前襟：从腰侧斜向后落到底边的一道深色襟边
-    for i in range(81):
-        t = i / 80
-        x, y = at(.98 - .50 * t ** .8, .02 + .96 * t)
-        p = (math.floor(x), math.floor(y))
-        if p in shape:
+BACK_COLS, FRONT_COLS, ROWS = 6, 5, 9      # 后襟、前襟各几条经线，每条几节
+COLS = BACK_COLS + FRONT_COLS
+SEAM = (.60, .50)                          # 后襟止于、前襟起于腰线的哪里，重叠处就是开衩
+
+
+def column_u(col: int) -> float:
+    if col < BACK_COLS:
+        return SEAM[0] * col / (BACK_COLS - 1)
+    return SEAM[1] + (1 - SEAM[1]) * (col - BACK_COLS) / (FRONT_COLS - 1)
+
+
+def leg_edges(base: Base, waist: tuple[Point, Point]) -> dict[int, tuple[float, float]]:
+    """腿在每一行的后缘与前缘，布不能陷进去。"""
+    top = max(waist[0][1], waist[1][1])
+    dark = {p for p, c in base.px.items() if p[1] > top and p not in base.hair and c != OUTLINE and c not in CLOTH_IN and c not in SKIN and c not in RED}
+    rows: dict[int, list[int]] = {}
+    for g in groups(dark):
+        if max(y for _, y in g) >= top + 9:      # 够到小腿的才是腿，其余是发梢
+            for x, y in g:
+                rows.setdefault(y, []).append(x)
+    return {y: (min(xs) - 1.0, max(xs) + 2.0) for y, xs in rows.items()}
+
+
+def simulate(name: str, bases: list[Base]) -> list[list[list[Point]]]:
+    """逐帧模拟下裳，返回每帧 [经线][节] 的位置。循环动作先空跑几圈，取稳定后的一圈，首尾自然相接。"""
+    wind_x, wind_y, length, flutter = ROBE[name]
+    count = len(bases)
+    fps, holds = clip_of(name)
+    looped = name in LOOPS
+    waists = [waist_of(name, i, b) for i, b in enumerate(bases)]
+    edges = [leg_edges(b, w) for b, w in zip(bases, waists)]
+    segment = [length * (1.12 - .16 * column_u(c)) / ROWS for c in range(COLS)]      # 后襟略长
+    pos, prev = [], []
+    for c in range(COLS):
+        u = column_u(c)
+        x, y = [waists[0][0][k] + (waists[0][1][k] - waists[0][0][k]) * u for k in (0, 1)]
+        pos.append([[x + (u - .5) * j * .8, y + segment[c] * j] for j in range(ROWS + 1)])
+        prev.append([list(p) for p in pos[-1]])
+    steps = 10
+    out: list = [None] * count
+    cycles = 7 if looped else 1
+    order = [i for _ in range(cycles) for i in range(count)]
+    if not looped:
+        order = [0] * 14 + order       # 先在首帧静置
+    clock = 0.0
+    period = sum(holds) / fps
+    for n, i in enumerate(order):
+        before = order[n - 1] if n else i
+        dt = holds[i] / fps / steps
+        for k in range(steps):
+            t = (k + 1) / steps
+            clock += dt
+            waist = [[waists[before][e][a] * (1 - t) + waists[i][e][a] * t for a in (0, 1)] for e in (0, 1)]
+            for c in range(COLS):
+                u = column_u(c)
+                for j in range(1, ROWS + 1):
+                    p, q = pos[c][j], prev[c][j]
+                    ripple = math.sin(2 * math.pi * clock / period - .75 * j + 1.6 * u) * flutter * j / ROWS
+                    vx, vy = (p[0] - q[0]) / dt, (p[1] - q[1]) / dt
+                    gust = wind_x if name != "turn" or i else -wind_x      # 转身首帧还朝着另一边
+                    shield = 1.0 if c < BACK_COLS else .85 if name.startswith("fly") else .3      # 前襟贴着腿，少受风
+                    drag = 5.0 if c < BACK_COLS else 8.0
+                    ax = -5.0 * gust * shield - drag * vx + ripple
+                    ay = 420 + 5.0 * (wind_y - vy) + ripple * (2 if wind_x > 90 else 1)
+                    q[0], q[1] = p[0], p[1]
+                    p[0] += vx * dt + ax * dt * dt
+                    p[1] += vy * dt + ay * dt * dt
+            for _ in range(8):
+                for c in range(COLS):
+                    u = column_u(c)
+                    pos[c][0][:] = [waist[0][a] + (waist[1][a] - waist[0][a]) * u for a in (0, 1)]
+                    for j in range(ROWS):
+                        link(pos[c][j], pos[c][j + 1], segment[c], j == 0)
+                    for span in (2, 3):         # 布有一点筋骨，不会揉成一团
+                        for j in range(ROWS + 1 - span):
+                            rest = segment[c] * span * .94
+                            if math.dist(pos[c][j], pos[c][j + span]) < rest:
+                                link(pos[c][j], pos[c][j + span], rest, j == 0, .7)
+                for c in range(COLS - 1):
+                    if c == BACK_COLS - 1:
+                        continue       # 开衩：前后襟不相连
+                    for j in range(1, ROWS + 1):
+                        gap = 13 * (column_u(c + 1) - column_u(c)) * (1 + (.95 if name == "run" else .55) * j / ROWS)
+                        link(pos[c][j], pos[c + 1][j], gap, False, .35)
+                for j in range(1, ROWS + 1):        # 腿把前后缘撑开
+                    for c, side in ((0, 0), (1, 0), (COLS - 1, 1), (COLS - 2, 1)):
+                        p = pos[c][j]
+                        a, b = edges[before].get(round(p[1])), edges[i].get(round(p[1]))
+                        if a and b:
+                            edge = a[side] * (1 - t) + b[side] * t
+                            reach = segment[c] * j * .8         # 布就这么长，推不到更远
+                            edge = max(edge, pos[c][0][0] - reach) if side == 0 else min(edge, pos[c][0][0] + reach)
+                            inner = 0 if c in (0, COLS - 1) else 2.5
+                            was = p[0]
+                            p[0] = min(p[0], edge + inner) if side == 0 else max(p[0], edge - inner)
+                            prev[c][j][0] += (p[0] - was) * (.9 if side == 0 else 1.0)      # 腿推布，但不把布弹出去
+                    for c in range(COLS):
+                        pos[c][j][1] = min(pos[c][j][1], 53.0)
+        out[i] = [[(p[0], p[1]) for p in col] for col in pos]
+    return out
+
+
+def link(p, q, rest: float, pinned: bool, stiff: float = 1.0) -> None:
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    dist = math.hypot(dx, dy) or 1e-6
+    k = (dist - rest) / dist * stiff
+    if pinned:
+        q[0] -= dx * k
+        q[1] -= dy * k
+    else:
+        p[0] += dx * k / 2
+        p[1] += dy * k / 2
+        q[0] -= dx * k / 2
+        q[1] -= dy * k / 2
+
+
+def clip_of(name: str) -> tuple[float, list[int]]:
+    spec = json.loads((ROOT / "art/manifest.json").read_text(encoding="utf-8"))["assets"][PREFIX + name]
+    return spec["fps"], spec.get("frame_hold", [1] * spec["count"])
+
+
+def sample(cols: list, s: float, v: float) -> Point:
+    """经线组上的点：经线之间线性、沿经线按节插值。"""
+    c = min(len(cols) - 2, int(s * (len(cols) - 1)))
+    j = min(ROWS - 1, int(v * ROWS))
+    a, b = s * (len(cols) - 1) - c, v * ROWS - j
+    def at(col):
+        p, q = col[j], col[j + 1]
+        return p[0] + (q[0] - p[0]) * b, p[1] + (q[1] - p[1]) * b
+    p, q = at(cols[c]), at(cols[c + 1])
+    return p[0] + (q[0] - p[0]) * a, p[1] + (q[1] - p[1]) * a
+
+
+def draw_panel(canvas: Canvas, at, folds: float, offset: float, front: bool, flat: bool = False) -> dict:
+    """画一片衣襟：褶从腰间散开，越往下越深；褶谷处底边略短，露出一点背面。"""
+    def hem(s: float, v: float) -> Point:
+        return at(s, v) if flat else at(s, min(1.0, v * (.955 + .045 * math.cos(2 * math.pi * (s * folds + offset)))))
+
+    shape = surface(hem)
+    for p, (s, v) in shape.items():
+        f = (s * folds + offset) % 1.0            # 0 为褶脊
+        ridge = math.cos(2 * math.pi * f)
+        level = 2.05 + ridge * (.35 + .95 * v) - (.35 if f > .5 else 0) - (.0 if front else .35)
+        if v > .92:
+            level -= .8
+        canvas.put(p, FROST[max(0, min(3, round(level)))], "cloth")
+    return shape
+
+
+def draw_skirt(canvas: Canvas, cloth: list, waist, seated: bool) -> None:
+    if seated:
+        back, front, bulge_back, bulge_front = SEATED
+
+        def whole(u: float, v: float) -> Point:
+            a, b = bezier(waist[0], back, bulge_back, v), bezier(waist[1], front, -bulge_front, v)
+            return a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u
+        panels = [(lambda s, v: whole(s * .55, v), 1.6, .2, False), (lambda s, v: whole(.45 + s * .55, v), 1.5, .9, True)]
+    else:
+        back_cols, front_cols = cloth[:BACK_COLS], cloth[BACK_COLS:]
+        panels = [(lambda s, v: sample(back_cols, s, v), 2.0, .15, False), (lambda s, v: sample(front_cols, s, v), 1.5, .95, True)]
+    shapes = []
+    for at, folds, offset, is_front in panels:
+        shape = draw_panel(canvas, at, folds, offset, is_front, seated)
+        canvas.outline(shape)
+        shapes.append((shape, at))
+    # 前后襟相叠处不用黑线，用深一档的布色，看起来是同一件袍子
+    both = set(shapes[0][0]) | set(shapes[1][0])
+    for p in set(shapes[0][0]) - set(shapes[1][0]):
+        if canvas.color[p] == OUTLINE:
             canvas.put(p, FROST[0], "cloth")
-    # 腰封垂下的深蓝绦带与金饰
+    for p in shapes[1][0]:
+        if canvas.color.get(p) == OUTLINE:
+            canvas.put(p, FROST[0], "cloth")
+    # 腰封垂下的深蓝绦带与金饰，随前襟摆动
+    shape, at = shapes[1]
     for i in range(41):
         t = i / 40
-        x, y = at(.52 - .06 * t, .04 + .60 * t)
+        x, y = at(.30, .03 + .60 * t)
         p = (math.floor(x), math.floor(y))
         if p in shape:
             canvas.put(p, SASH[1] if t < .55 else GOLD_OUT[2] if t < .72 else GOLD_OUT[1] if t < .9 else GOLD_OUT[0], "trim")
         q = (p[0] - 1, p[1])
-        if t < .55 and q in shape:
+        if t < .55 and q in both:
             canvas.put(q, SASH[0], "trim")
+
+
+def draw_trousers(canvas: Canvas, base: Base, waist, hidden: set) -> None:
+    """原来被红绫下摆挡住的大腿：腰线到露出的裤腿之间补成裤色，袍子掀开时不露空。"""
+    points = [waist[0], waist[1]] + [p for p, c in base.px.items() if waist[0][1] < p[1] < waist[0][1] + 22
+                                    and canvas.part.get(p) == "fixed" and c != OUTLINE and p not in base.hair]
+    hull = convex(points)
+    fill = {p for p in hidden if inside(hull, p)}
+    for p in fill:
+        canvas.put(p, HAIR_DARK, "fixed")
+    for _ in range(3):      # 裤子里零星的小洞
+        for p in [q for q in hidden if q not in canvas.color and sum(n in canvas.color for n in around(q)) >= 3]:
+            canvas.put(p, HAIR_DARK, "fixed")
+
+
+def convex(points: list) -> list:
+    pts = sorted(set(points))
+    def half(seq):
+        out: list = []
+        for p in seq:
+            while len(out) > 1 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0:
+                out.pop()
+            out.append(p)
+        return out[:-1]
+    return half(pts) + half(pts[::-1])
+
+
+def inside(hull: list, p) -> bool:
+    return all((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0 for a, b in zip(hull, hull[1:] + hull[:1]))
 
 
 def draw_sleeve(canvas: Canvas, elbow: Point, wrist: Point, drape: Point) -> None:
@@ -311,20 +474,24 @@ def draw_sleeve(canvas: Canvas, elbow: Point, wrist: Point, drape: Point) -> Non
         nx, ny = -nx, -ny
 
     def at(u: float, w: float) -> Point:
-        grow = u ** 1.4
-        cap = math.sqrt(1 - (1 - min(1.0, u / .22)) ** 2)       # 肩肘一端收圆
+        grow = u ** 1.9                                          # 上臂窄，到腕口才放开
+        cap = math.sqrt(1 - (1 - min(1.0, u / .22)) ** 2)        # 肩肘一端收圆
         top = (2.4 - .4 * u) * (.25 + .75 * cap)
-        return (elbow[0] + .5 + dx * u - nx * top * (1 - w) + (nx * 2.2 * cap * (1 - grow) + drape[0] * grow) * w,
-                elbow[1] + .5 + dy * u - ny * top * (1 - w) + (ny * 2.2 * cap * (1 - grow) + drape[1] * grow) * w)
+        back = 2.6 * u * w ** 2.2                                # 袖口下角往回收，不成直角
+        belly = .7 * math.sin(math.pi * u) * w + .5 * math.sin(2 * math.pi * (1.5 * u + .2)) * w ** 3
+        x = elbow[0] + .5 + dx * u - nx * top * (1 - w) + (nx * 2.2 * cap * (1 - grow) + drape[0] * grow) * w
+        y = elbow[1] + .5 + dy * u - ny * top * (1 - w) + (ny * 2.2 * cap * (1 - grow) + drape[1] * grow) * w
+        return x - dx / length * back + nx * belly, y - dy / length * back + ny * belly
 
     shape = surface(at)
     for p, (u, w) in shape.items():
-        fold = (w * 1.9 + u * .7) % 1.0
-        tone = 3 if w < .24 else 2 if fold < .62 else 1
+        # 褶从肘弯散向袖口
+        ridge = math.cos(2 * math.pi * (w * 1.7 - .1)) * (.35 + .65 * u)
+        tone = 3 if w < .2 else max(1, min(3, round(1.9 + ridge * .8 - .4 * w)))
         if w > .86:
-            tone = 1 if u < .8 else 0
+            tone = 1 if u < .7 else 0
         part, color = "cloth", FROST[tone]
-        if u > .9:
+        if u > .92:
             part, color = "trim", SASH[1] if w < .55 else SASH[0]    # 袖口深蓝镶边
         canvas.put(p, color, part)
     canvas.outline(shape)
@@ -347,10 +514,10 @@ def draw_pin(canvas: Canvas, base: Base) -> None:
         canvas.put(q, GOLD_OUT[2], "trim")
 
 
-def render(name: str, index: int, count: int, base: Base, first: Base) -> Canvas:
+def render(name: str, index: int, count: int, base: Base, first: Base, cloth: list) -> Canvas:
     canvas = Canvas()
-    spec = SKIRT[name][index]
-    waist_y = spec[4][0][1] if spec[4] else base.buckle[1] + 2.5
+    waist = waist_of(name, index, base)
+    waist_y = waist[0][1]
     old_skirt = set()
     # 1. 头发、脸、上身、腿
     for p, c in base.px.items():
@@ -390,7 +557,8 @@ def render(name: str, index: int, count: int, base: Base, first: Base) -> Canvas
                 if not any(q in canvas.color and canvas.color[q] != OUTLINE for q in around(p)):
                     canvas.drop(p)
     # 4. 下裳盖住腿的上半，再把腰封放回最上面
-    draw_skirt(canvas, base, spec, index / count)
+    draw_trousers(canvas, base, waist, old_skirt | ribbon)
+    draw_skirt(canvas, cloth, waist, name.startswith("meditate") and waist_y > 44.5)
     for p in belt:
         c = base.px[p]
         if c in GOLD:
@@ -438,9 +606,13 @@ def build(name: str) -> tuple[Image.Image, Image.Image]:
     sheet = Image.open(SOURCE / f"{PREFIX}{name}.png").convert("RGBA")
     count = sheet.width // SIZE
     bases = [Base(sheet.crop((i * SIZE, 0, (i + 1) * SIZE, SIZE))) for i in range(count)]
+    cloth = simulate(name, bases)
+    if name in ENDS_IDLE:      # 收势回到站立：末帧直接用待机首帧的下裳，接上待机时不跳
+        idle = Image.open(SOURCE / f"{PREFIX}idle.png").convert("RGBA")
+        cloth[-1] = simulate("idle", [Base(idle.crop((i * SIZE, 0, (i + 1) * SIZE, SIZE))) for i in range(idle.width // SIZE)])[0]
     art, parts = Image.new("RGBA", sheet.size), Image.new("RGBA", sheet.size)
     for i, base in enumerate(bases):
-        canvas = render(name, i, count, base, bases[0])
+        canvas = render(name, i, count, base, bases[0], cloth[i])
         for (x, y), color in canvas.color.items():
             art.putpixel((i * SIZE + x, y), (*color, 255))
             parts.putpixel((i * SIZE + x, y), (*PART[canvas.part[x, y]], 255))
@@ -453,7 +625,7 @@ def main() -> None:
     parser.add_argument("names", nargs="*", default=[])
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    for name in args.names or SKIRT:
+    for name in args.names or ROBE:
         art, parts = build(name)
         art.save(args.out / f"{OUT_PREFIX}{name}.png")
         parts.save(args.out / f"{OUT_PREFIX}{name}@parts.png")

@@ -450,7 +450,7 @@ class PlayerPartsTest(TmpDir):
     def test_yuebai_keeps_face_and_feet(self):
         """月白每一帧的脸与红绫逐像素相同；站立与跑步的脚底行也相同，跑动才不打滑。"""
         from tools import gen_player_yuebai as gen
-        for name in gen.SKIRT:
+        for name in gen.ROBE:
             old = Image.open(gen.SOURCE / f"char.player.{name}.png").convert("RGBA")
             new = Image.open(gen.SOURCE / f"char.player_yuebai.{name}.png").convert("RGBA")
             self.assertEqual(old.size, new.size)
