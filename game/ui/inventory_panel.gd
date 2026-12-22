@@ -4,7 +4,8 @@ extends CanvasLayer
 ## 布局按 960×540 逻辑像素、每个逻辑像素画成 SCALE 个屏幕像素（T26 面板缩放即改 SCALE）；文字原生分辨率。
 ##
 ## 交互：悬停看详情、点一下固定详情（再点或 Esc 取消）；按住拖动到别的格子 = 移动 / 合并 / 互换；
-## 右键 = 快捷操作（随身包 ↔ 打开的岩匣或储物袋页之间移动；装备类物品穿上；装备位卸下）；
+## 拖到“随身背包 / 储物袋”页签上 = 存进那一页（装备、丹药也能这样收进储物袋）；
+## 右键 = 快捷操作（随身包 ↔ 打开的岩匣或储物袋页之间移动；装备类物品穿上；丹药服用；装备位卸下）；
 ## 一键整理、全部取回。所有操作只发请求（InventoryOps 在模拟层执行并包进 InventoryTx），界面不直接改库存。
 ## Esc 逐层返回：固定的详情 → 岩匣 → 整个界面。
 
@@ -283,6 +284,10 @@ func _release_left() -> void:
 		var to := _slot_at(_mouse)
 		if not to.is_empty():
 			request_move(str(from["ref"]), int(from["i"]), str(to["ref"]), int(to["i"]))
+			return
+		var page: String = {"tab_carry": "carry", "tab_bag": "bag"}.get(_button_at(_mouse), "")
+		if page != "" and page != str(from["ref"]):
+			request_move(str(from["ref"]), int(from["i"]), page, -1)
 		return
 	# 单击：固定 / 取消固定详情
 	if _pinned.get("ref") == from["ref"] and _pinned.get("i") == from["i"]:
@@ -323,7 +328,7 @@ func request_move(src: String, i: int, dst: String, j: int) -> void:
 	_result(InventoryOps.move(session, actor, src, i, dst, j))
 
 
-## 右键：装备位 → 卸下；岩匣 → 取到随身包；当前页 → 有岩匣时放进岩匣，装备类物品穿上，否则在随身包与储物袋间移动。
+## 右键：装备位 → 卸下；岩匣 → 取到随身包；当前页 → 有岩匣时放进岩匣，装备类物品穿上，丹药服用，否则在随身包与储物袋间移动。
 func quick_action(ref: String, i: int) -> void:
 	var c := _container(ref)
 	if c == null or c.at(i) == null:
@@ -336,6 +341,8 @@ func quick_action(ref: String, i: int) -> void:
 		_result(InventoryOps.move(session, actor, ref, i, chest_ref, -1))
 	elif data != null and actor.cultivation.inventory.catalog.equip_slot(c.at(i).id) != "":
 		_result(InventoryOps.equip(session, actor, ref, i))
+	elif actor.cultivation.is_pill(c.at(i).id):
+		_result(InventoryOps.use(session, actor, ref, i))
 	elif ref == "carry" and _container("bag") != null:
 		_result(InventoryOps.move(session, actor, ref, i, "bag", -1))
 	elif ref == "bag":
@@ -394,6 +401,9 @@ func _draw_bag() -> void:
 	var c := _container(tab)
 	if c != null:
 		_text(S(BAG_RECT.position + Vector2(122, 19)), "%d / %d" % [c.size() - c.free_slots(), c.size()], 18, TEXT)
+	var waiting := actor.cultivation.inventory.pending.size()
+	if waiting > 0:
+		_text(S(BAG_RECT.position + Vector2(158, 19)), "待领 %d 类" % waiting, 16, WARN)
 	_button("sort", "一键整理")
 	_button("craft", "制作")
 	for s: Array in _slots():
@@ -533,6 +543,8 @@ func _quick_hint(ref: String, id: String) -> String:
 		return "放进岩匣"
 	if actor.cultivation.inventory.catalog.equip_slot(id) != "":
 		return "装备"
+	if actor.cultivation.is_pill(id):
+		return "服用"
 	if ref == "carry" and _container("bag") != null:
 		return "放进储物袋"
 	if ref == "bag":

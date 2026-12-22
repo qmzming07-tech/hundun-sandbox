@@ -70,3 +70,32 @@ func test_b_toggles_bag_off_while_open() -> void:
 	main._unhandled_input(_key("craft_panel"))
 	assert_false(main.bag_open(), "背包开着时 B 仍能关掉它")
 	_cleanup()
+
+
+## 作者定（2026-12-22）：正式背包取代 B3 文字版行囊，I 与 B 同义，不再有第二套界面。
+func test_i_and_b_open_the_same_bag() -> void:
+	for open: String in ["toggle_pack", "craft_panel"]:
+		for close: String in ["toggle_pack", "craft_panel"]:
+			main._unhandled_input(_key(open))
+			assert_true(main.bag_open(), "%s 打开正式背包" % open)
+			assert_eq(main._journey, null)
+			main._unhandled_input(_key(close))
+			assert_false(main.bag_open(), "%s 关闭" % close)
+	_cleanup()
+
+
+func test_closing_by_button_folds_craft_panel_and_waits_for_mouse_release() -> void:
+	main._inv_panel.toggle()
+	main._craft_panel.visible = true
+	main._wait_release = false
+	main._inv_panel._click_button("equip_close")
+	assert_false(main.bag_open())
+	assert_false(main._craft_panel.visible, "点叉关闭时制作面板一起收起")
+	assert_true(main._wait_release, "点叉的那次按住不会变成挖掘")
+	_cleanup()
+
+
+func test_open_chest_key_without_target_only_hints() -> void:
+	main._unhandled_input(_key("open_chest"))
+	assert_false(main._modal_open())
+	_cleanup()

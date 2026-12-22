@@ -327,18 +327,6 @@ func respawn(a: Actor, altar_id: String) -> bool:
 	return altar_id.is_empty()
 
 
-func transfer_chest(a: Actor, box: WorldContainers.Entry, deposit: bool, index: int, reach: float) -> String:
-	if box == null or containers.at(box.cell) != box or not in_reach(a, box.cell, reach) or fallen != null:
-		return "unavailable"
-	var inv := a.cultivation.inventory
-	if InventoryTx.covering(inv) or InventoryTx.covering_container(box.container):
-		return PLACE_IN_TX
-	var src := inv.carry if deposit else box.container
-	var dst := box.container if deposit else inv.carry
-	return InventoryTx.run([src, dst], func() -> String:
-		return Inventory.move(src, index, dst))
-
-
 ## cell 是否在修士的出手距离 reach（格）以内。按最短路计算 x，跨接缝也对。
 func in_reach(a: Actor, cell: Vector2i, reach: float) -> bool:
 	var d := Vector2(grid.shape.delta_x(a.body.center().x, cell.x + 0.5), cell.y + 0.5 - a.body.center().y)

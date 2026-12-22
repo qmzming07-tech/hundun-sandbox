@@ -93,12 +93,18 @@ func test_seam_altar_only_on_death_and_removed_fallback() -> void:
 func test_chest_transfers_revalidate_and_reject_stale_box() -> void:
 	var box := s.containers.create(Vector2i(81, 63), "item.rock_chest")
 	inv.add(LOW, 7)
-	assert_eq(s.transfer_chest(a, box, true, 0, 14), "")
+	var ref := InventoryOps.world_ref(box.cell)
+	InventoryTx.run([box.container], func() -> String:
+		assert_eq(InventoryOps.move(s, a, "carry", 0, ref), InventoryOps.ERR_IN_TX, "岩匣在外层事务里时拒绝")
+		return "abort")
+	assert_eq(InventoryOps.move(s, a, "carry", 0, ref), "")
+	assert_eq(box.container.count(LOW), 7)
 	assert_eq(s.placer.dismantle(a, box.cell), FacilityPlacer.NOT_EMPTY)
-	assert_eq(s.transfer_chest(a, box, false, 0, 14), "")
+	assert_eq(InventoryOps.move(s, a, ref, 0, "carry"), "")
 	assert_eq(inv.count(LOW), 7)
 	assert_eq(s.placer.dismantle(a, box.cell), "")
-	assert_ne(s.transfer_chest(a, box, true, 0, 14), "")
+	assert_eq(InventoryOps.move(s, a, "carry", 0, ref), InventoryOps.ERR_NO_CONTAINER)
+	assert_eq(inv.count(LOW), 7)
 
 
 func test_origin_limits_and_restore() -> void:
@@ -126,18 +132,19 @@ func test_equipment_pill_and_nonempty_bag_save() -> void:
 	var c := a.cultivation
 	for item: String in ["item.xingyun_robe", "item.xuansha_belt", BAG]:
 		inv.add(item, 1)
-		assert_eq(c.slot_action("carry", 0, "use"), "")
+		assert_eq(InventoryOps.equip(s, a, "carry", 0), "")
 	assert_eq(c.max_vitality(), 120.0)
 	assert_eq(c.max_guard(), 96.0)
 	c.vitals.reset()
 	inv.add(LOW, 9)
-	assert_eq(c.slot_action("carry", 0, "move"), "")
+	assert_eq(InventoryOps.move(s, a, "carry", 0, "bag"), "")
 	assert_eq(inv.bags()[0].count(LOW), 9)
 	inv.add("item.guiyuan_pill", 2)
 	c.lingji = c.capacity()
-	assert_ne(c.slot_action("carry", 0, "use"), "")
+	assert_eq(InventoryOps.use(s, a, "carry", 0), "灵机已满")
+	assert_eq(inv.count("item.guiyuan_pill"), 2)
 	c.lingji -= 50.0
-	assert_eq(c.slot_action("carry", 0, "use"), "")
+	assert_eq(InventoryOps.use(s, a, "carry", 0), "")
 	assert_eq(c.lingji, c.capacity() - 10.0)
 	assert_eq(inv.count("item.guiyuan_pill"), 1)
 	c.refine_stones = true
@@ -148,9 +155,9 @@ func test_equipment_pill_and_nonempty_bag_save() -> void:
 	assert_eq(c.guard, 96.0)
 	assert_eq(c.vitality, 120.0)
 	assert_eq(inv.bags()[0].count(LOW), 9)
-	assert_eq(c.slot_action("apparel", 0, "off"), "")
+	assert_eq(InventoryOps.unequip(s, a, "apparel", 0), "")
 	assert_eq(c.guard, 80.0)
-	assert_eq(c.slot_action("apparel", 1, "off"), "")
+	assert_eq(InventoryOps.unequip(s, a, "apparel", 1), "")
 	assert_eq(c.vitality, 100.0)
 
 

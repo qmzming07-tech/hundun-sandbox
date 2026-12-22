@@ -79,3 +79,62 @@ func test_failed_move_reports_and_keeps_inventory() -> void:
 	panel.request_move("carry", j, "bag", 0)
 	assert_eq(inv.to_dict(), before, "储物袋放不进储物袋，库存不变")
 	assert_ne(panel.status_text, "", "失败原因显示在面板上")
+
+
+func test_gear_bonus_follows_every_way_of_wearing() -> void:
+	var c := a.cultivation
+	var carry := c.inventory.carry
+	var base := c.max_guard()
+	carry.add("item.xingyun_robe", 1)
+	panel.quick_action("carry", 0)
+	assert_eq(c.max_guard(), base + 16.0, "右键穿上：护体上限立刻加")
+	c.vitals.reset()
+	panel.quick_action("equip:apparel", 0)
+	assert_eq(c.max_guard(), base, "右键卸下：上限恢复")
+	assert_eq(c.guard, base, "当前护体截到新上限")
+	panel.request_move("carry", 0, "equip:apparel", 2)
+	assert_eq(c.max_guard(), base + 16.0, "拖到装备位同样生效")
+	panel.request_move("equip:apparel", 2, "carry", 5)
+	assert_eq(c.max_guard(), base, "拖回随身包同样生效")
+
+
+func test_right_click_takes_pill() -> void:
+	var c := a.cultivation
+	c.inventory.carry.add("item.guiyuan_pill", 2)
+	assert_eq(panel._quick_hint("carry", "item.guiyuan_pill"), "服用")
+	c.lingji = c.capacity()
+	panel.quick_action("carry", 0)
+	assert_eq(c.inventory.count("item.guiyuan_pill"), 2, "满池不耗")
+	assert_ne(panel.status_text, "")
+	c.lingji -= 50.0
+	panel.quick_action("carry", 0)
+	assert_eq(c.lingji, c.capacity() - 10.0)
+	assert_eq(c.inventory.count("item.guiyuan_pill"), 1)
+
+
+## 右键对装备和丹药是穿戴、服用，要收进储物袋就拖到页签上。
+func test_drop_on_tab_stores_into_that_page() -> void:
+	var inv := a.cultivation.inventory
+	inv.carry.add("item.storage_bag", 1)
+	panel.quick_action("carry", 0)
+	inv.carry.add("item.xingyun_robe", 1)
+	_drag("carry", 0, "tab_bag")
+	assert_eq(inv.bags()[0].count("item.xingyun_robe"), 1)
+	assert_true(inv.carry.is_empty())
+	_drag("bag", 0, "tab_carry")
+	assert_eq(inv.carry.count("item.xingyun_robe"), 1)
+	assert_true(inv.bags()[0].is_empty())
+
+
+func _drag(ref: String, i: int, button: String) -> void:
+	panel._press = {"ref": ref, "i": i, "at": Vector2.ZERO}
+	panel._dragging = true
+	panel._mouse = panel.SR(panel._buttons()[button]).get_center()
+	panel._release_left()
+
+
+func test_no_inventory_change_while_fallen() -> void:
+	a.cultivation.inventory.carry.add("item.xingyun_robe", 1)
+	s.fallen = a
+	assert_eq(InventoryOps.equip(s, a, "carry", 0), InventoryOps.ERR_FALLEN)
+	assert_eq(a.cultivation.inventory.carry.count("item.xingyun_robe"), 1)

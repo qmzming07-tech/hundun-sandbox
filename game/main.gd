@@ -67,7 +67,6 @@ var world_name := WorldSave.DEFAULT_NAME
 var _start_screen: StartScreen
 var _journey: JourneyPanel
 var _wait_release := false
-var _pack_zoom := 1.0
 var autopilot := Autopilot.new()
 var feel := CameraFeel.new(DEFAULT_SEED)
 var settings := GameSettings.new()
@@ -278,6 +277,10 @@ func _ready() -> void:
 	add_child(_inv_panel)
 	_inv_panel.setup(session, player, data)
 	_inv_panel.craft_toggled.connect(func() -> void: _craft_panel.toggle())
+	# 不管怎么关（按键、Esc、点叉）：制作面板一起收起，并等鼠标松开再接收挖掘与放置
+	_inv_panel.closed.connect(func() -> void:
+		_craft_panel.visible = false
+		_clear_strokes())
 	_craft_panel.craft_requested.connect(_on_craft_requested)
 	_craft_panel.fetch_requested.connect(_on_fetch_requested)
 	_craft_panel.cancel_requested.connect(func() -> void:
@@ -570,7 +573,7 @@ func _load_character_only(cid: String, draft: Variant = null) -> bool:
 
 # ---- 每帧 ----
 
-## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣与 B3 的行囊、历程面板用同一条判定）：
+## 模态界面打开时世界暂停（审查 0033 F1：正式背包、岩匣与 B3 的重生、采集面板用同一条判定）：
 ## 不推进模拟（敌人、世界时间、采集额度、制作），也不把输入透传给世界。
 func _modal_open() -> bool:
 	return _start_screen != null or _journey != null or bag_open()
@@ -726,15 +729,14 @@ func _save_screenshot(path: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# 正式背包开着：只有 B（开关）与 Esc（逐层返回）起作用，其余输入不透传给世界（审查 0033 F1）
+	# 正式背包开着：只有 B / I（开关）与 Esc（逐层返回）起作用，其余输入不透传给世界（审查 0033 F1）
 	if bag_open():
-		if event.is_action_pressed("craft_panel"):
+		if event.is_action_pressed("craft_panel") or event.is_action_pressed("toggle_pack"):
 			_inv_panel.toggle()
-			_craft_panel.visible = false
-		elif event.is_action_pressed("ui_cancel") and _inv_panel.back() and not _inv_panel.visible:
-			_craft_panel.visible = false
+		elif event.is_action_pressed("ui_cancel"):
+			_inv_panel.back()
 		return
-	if _journey != null and not _journey.retrying_save and session.fallen == null and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("toggle_pack")):
+	if _journey != null and not _journey.retrying_save and session.fallen == null and event.is_action_pressed("ui_cancel"):
 		_close_journey()
 		return
 	if _start_screen != null or _journey != null:
@@ -746,14 +748,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_clear_strokes()
 			_show_start_screen()
 		return
-	if event.is_action_pressed("toggle_pack") and not _build.active():
-		_open_pack()
-		return
 	if event.is_action_pressed("open_gather") and not _build.active():
 		_open_gather()
 		return
 	if event.is_action_pressed("open_chest") and not _build.active():
-		_open_chest(_mouse_cell())
+		if not _try_open_chest(_mouse_cell()):
+			_say("请靠近并指向岩匣，再按 O 或右键")
 		return
 	if _build.active() and _build_input(event):
 		return
@@ -809,17 +809,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_say("调试：灵机 +%d、下品灵石 +%d（F6）" % [DEBUG_LINGJI, DEBUG_STONES])
 	elif event.is_action_pressed("debug_materials"):
 		_debug_materials()
-	elif event.is_action_pressed("craft_panel"):
-		# 第三批 F 组：B 开关背包（紧凑版 V2 原型），左下的制作面板随背包一起开关
+	elif event.is_action_pressed("craft_panel") or event.is_action_pressed("toggle_pack"):
+		# 第三批 F 组：B / I 开关背包（紧凑版 V2 原型），左下的制作面板随背包一起开关
 		if _inv_panel.has_art():
 			_inv_panel.toggle()
-			if not _inv_panel.visible:
-				_craft_panel.visible = false
 		else:
 			_craft_panel.toggle()
-	elif event.is_action_pressed("ui_cancel") and _inv_panel.back():
-		if not _inv_panel.visible:
-			_craft_panel.visible = false
 	elif event.is_action_pressed("build_mode"):
 		_build.owner_id = character_id
 		_build.toggle()
@@ -1274,8 +1269,6 @@ func _clear_strokes() -> void:
 
 
 func _close_journey() -> void:
-	if is_instance_valid(_journey._grids):
-		_pack_zoom = _journey.zoom
 	_journey.queue_free()
 	_journey = null
 	_clear_strokes()
@@ -1296,17 +1289,6 @@ func _revive(id: String) -> void:
 	if fallback:
 		_say("归息台失效，已回到初始安全点并存档")
 	_close_journey()
-
-
-func _open_pack() -> void:
-	_journey = JourneyPanel.new()
-	add_child(_journey)
-	_journey.zoom = _pack_zoom
-	_journey.pack(cultivation, data)
-	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
-	_journey.slot_action.connect(func(kind: String, index: int, command: String) -> void:
-		var err := cultivation.slot_action(kind, index, command)
-		_journey.refresh_pack(cultivation, data, err))
 
 
 func _sync_route() -> void:
@@ -1336,21 +1318,6 @@ func _open_gather() -> void:
 		cultivation.set_refine_stones(enabled)
 		_sync_route()
 		_close_journey())
-
-
-func _open_chest(cell: Vector2i) -> void:
-	var box := session.containers.at(cell)
-	if box == null or not _in_reach(cell):
-		_say("请靠近并指向岩匣，再按 O")
-		return
-	_journey = JourneyPanel.new()
-	add_child(_journey)
-	_journey.chest()
-	_journey.refresh(cultivation.inventory, box.container, data)
-	_journey.closed.connect(_close_journey, CONNECT_ONE_SHOT)
-	_journey.transfer.connect(func(deposit: bool, index: int) -> void:
-		var err := session.transfer_chest(player, box, deposit, index, REACH_CELLS)
-		_journey.refresh(cultivation.inventory, box.container, data, err))
 
 
 ## 出手打到敌人：被挡下放位格无效特效，击杀放化尘。
